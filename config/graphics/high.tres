@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="GraphicsProfile" format=3]
+
+[ext_resource type="Script" path="res://src/rendering/graphics_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Hoch"
+msaa = 2
+anisotropy = 4
+directional_shadow_size = 4096
+directional_shadow_distance = 220.0
+positional_shadow_size = 4096
+shadow_filter = 3
+contact_shadows = true
+ssao = true
+ssao_quality = 2
+ssil = true
+ssil_quality = 1
+ssr = true
+ssr_max_steps = 48
+volumetric_fog = true
+mesh_lod_threshold = 1.0
+view_distance = 4000.0

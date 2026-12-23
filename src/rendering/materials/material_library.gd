@@ -1,0 +1,114 @@
+class_name MaterialLibrary
+extends RefCounted
+## Erzeugt und verwaltet alle gemeinsam genutzten Materialien.
+##
+## Gleiche Materialien werden geteilt, damit der Renderer Zeichenaufrufe bündeln
+## kann. Meshes mit Texturen verwenden UV-Koordinaten in Metern.
+
+signal _batch_finished
+
+const PAINT_YELLOW: StringName = &"paint_yellow"
+const CHROME: StringName = &"chrome"
+const RUBBER: StringName = &"rubber"
+const GLASS: StringName = &"glass"
+const LAMP: StringName = &"lamp"
+
+static var _shared: MaterialLibrary
+
+var _materials: Dictionary[StringName, BaseMaterial3D] = {}
+var _world_mapped: Dictionary[StringName, BaseMaterial3D] = {}
+var _open_jobs: int = 0
+var _total_jobs: int = 0
+
+
+static func shared() -> MaterialLibrary:
+	if _shared == null:
+		_shared = MaterialLibrary.new()
+	return _shared
+
+
+## Erzeugt alle fehlenden Materialien auf Hintergrundthreads.
+func build(progress: LoadProgress, tree: SceneTree) -> void:
+	_create_plain_materials()
+	var missing: Array[SurfaceRecipe] = SurfaceRecipes.all().filter(_is_missing)
+	if missing.is_empty():
+		await tree.process_frame
+		return
+	_open_jobs = missing.size()
+	_total_jobs = missing.size()
+	progress.report(0.0, "Oberflächen werden berechnet")
+	for recipe: SurfaceRecipe in missing:
+		Jobs.submit(
+			SurfaceCache.load_or_generate.bind(recipe), _on_images_ready.bind(recipe, progress)
+		)
+	await _batch_finished
+
+
+func get_material(id: StringName) -> BaseMaterial3D:
+	assert(_materials.has(id), "Material fehlt oder wurde noch nicht erzeugt: %s" % id)
+	return _materials[id]
+
+
+## Variante mit Projektion aus Weltkoordinaten, für Meshes ohne passende UVs.
+func get_world_mapped(id: StringName) -> BaseMaterial3D:
+	if not _world_mapped.has(id):
+		var material: BaseMaterial3D = get_material(id).duplicate()
+		material.uv1_triplanar = true
+		material.uv1_world_triplanar = true
+		_world_mapped[id] = material
+	return _world_mapped[id]
+
+
+func _is_missing(recipe: SurfaceRecipe) -> bool:
+	return not _materials.has(recipe.id)
+
+
+func _on_images_ready(
+	images: SurfaceImages, recipe: SurfaceRecipe, progress: LoadProgress
+) -> void:
+	var material: ORMMaterial3D = ORMMaterial3D.new()
+	material.resource_name = recipe.id
+	material.albedo_texture = ImageTexture.create_from_image(images.albedo)
+	material.normal_enabled = true
+	material.normal_texture = ImageTexture.create_from_image(images.normal)
+	material.orm_texture = ImageTexture.create_from_image(images.orm)
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	material.uv1_scale = Vector3.ONE / recipe.tile_size
+	_materials[recipe.id] = material
+
+	_open_jobs -= 1
+	progress.report(1.0 - _open_jobs / float(_total_jobs), "Oberflächen werden berechnet")
+	if _open_jobs == 0:
+		_batch_finished.emit()
+
+
+func _create_plain_materials() -> void:
+	if _materials.has(PAINT_YELLOW):
+		return
+	var paint: StandardMaterial3D = _plain(PAINT_YELLOW, Color(0.9, 0.58, 0.05), 0.45)
+	paint.clearcoat_enabled = true
+	paint.clearcoat = 1.0
+	paint.clearcoat_roughness = 0.04
+
+	var chrome: StandardMaterial3D = _plain(CHROME, Color(0.77, 0.78, 0.78), 0.08)
+	chrome.metallic = 1.0
+
+	_plain(RUBBER, Color(0.12, 0.12, 0.125), 0.85)
+
+	var glass: StandardMaterial3D = _plain(GLASS, Color(0.12, 0.16, 0.15, 0.16), 0.02)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var lamp: StandardMaterial3D = _plain(LAMP, Color.WHITE, 0.5)
+	lamp.emission_enabled = true
+	lamp.emission = Color(1.0, 0.86, 0.66)
+	lamp.emission_energy_multiplier = 6.0
+
+
+func _plain(id: StringName, color: Color, roughness: float) -> StandardMaterial3D:
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.resource_name = id
+	material.albedo_color = color
+	material.roughness = roughness
+	_materials[id] = material
+	return material

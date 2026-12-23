@@ -1,0 +1,90 @@
+; Engine configuration file.
+; Wird vom Godot-Editor verwaltet; Erläuterungen zu den Werten: docs/ARCHITEKTUR.md
+
+config_version=5
+
+[application]
+
+config/name="Bus-Simulator Ochtendung–Bassenheim"
+config/description="Realistischer 3D-Bus-Simulator auf Basis von OpenStreetMap-Daten."
+config/version="0.1.0"
+run/main_scene="res://src/app/main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="BusSimulatorGodot"
+config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.043, 0.051, 0.063, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+Settings="*res://src/core/settings/settings_service.gd"
+Display="*res://src/rendering/display_service.gd"
+Graphics="*res://src/rendering/graphics_service.gd"
+Jobs="*res://src/core/jobs/job_service.gd"
+SceneLoader="*res://src/core/loading/scene_loader.gd"
+
+[debug]
+
+gdscript/warnings/untyped_declaration=2
+gdscript/warnings/unsafe_property_access=2
+gdscript/warnings/unsafe_method_access=2
+gdscript/warnings/unsafe_call_argument=2
+gdscript/warnings/unassigned_variable=2
+gdscript/warnings/unused_variable=2
+gdscript/warnings/unused_parameter=2
+gdscript/warnings/unused_private_class_variable=2
+gdscript/warnings/unused_local_constant=2
+gdscript/warnings/unreachable_code=2
+gdscript/warnings/shadowed_variable=2
+gdscript/warnings/shadowed_variable_base_class=2
+gdscript/warnings/shadowed_global_identifier=2
+gdscript/warnings/narrowing_conversion=2
+gdscript/warnings/integer_division=2
+gdscript/warnings/incompatible_ternary=2
+gdscript/warnings/int_as_enum_without_cast=2
+gdscript/warnings/standalone_expression=2
+gdscript/warnings/static_called_on_instance=2
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/window_width_override=1600
+window/size/window_height_override=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[layer_names]
+
+3d_physics/layer_1="Gelaende"
+3d_physics/layer_2="Strasse"
+3d_physics/layer_3="Bauwerke"
+3d_physics/layer_4="Fahrzeuge"
+3d_physics/layer_5="Personen"
+3d_physics/layer_6="Ausloeser"
+
+[physics]
+
+common/physics_ticks_per_second=120
+common/max_physics_steps_per_frame=12
+common/physics_jitter_fix=0.0
+common/physics_interpolation=true
+3d/physics_engine="Jolt Physics"
+3d/default_gravity=9.81
+3d/default_linear_damp=0.0
+3d/default_angular_damp=0.0
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+textures/default_filters/anisotropic_filtering_level=4
+anti_aliasing/quality/use_debanding=true
+lights_and_shadows/directional_shadow/16_bits=false
+lights_and_shadows/contact_shadow/enabled=true
+occlusion_culling/use_occlusion_culling=true
+environment/defaults/default_clear_color=Color(0.043, 0.051, 0.063, 1)
+
+[threading]
+
+worker_pool/low_priority_thread_ratio=0.75

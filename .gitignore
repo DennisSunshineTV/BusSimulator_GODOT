@@ -1,0 +1,12 @@
+# Godot
+.godot/
+*.translation
+export_credentials.cfg
+/build/
+
+# Betriebssystem / Editoren
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

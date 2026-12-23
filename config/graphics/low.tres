@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="GraphicsProfile" format=3]
+
+[ext_resource type="Script" path="res://src/rendering/graphics_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+display_name = "Niedrig"
+render_scale = 0.75
+scaling_mode = 1
+msaa = 1
+screen_space_aa = 2
+anisotropy = 2
+directional_shadow_size = 2048
+directional_shadow_distance = 90.0
+shadow_normal_bias = 2.5
+positional_shadow_size = 1024
+shadow_filter = 1
+glow = false
+mesh_lod_threshold = 2.5
+view_distance = 1500.0

@@ -1,0 +1,53 @@
+class_name LaunchOptions
+extends RefCounted
+## Wertet die Kommandozeilenargumente nach [code]--[/code] aus.
+
+## Leistungsanzeige beim Start einblenden.
+var overlay: bool = false
+var benchmark: bool = false
+var benchmark_seconds: float = 8.0
+var capture_views: bool = false
+## Erzwungene Qualitätsstufe (low, medium, high, ultra) für automatisierte Läufe.
+var quality: String = ""
+var run_tests: bool = false
+## Einzelne Testgruppe (unit, integration); leer führt alle aus.
+var suite: String = ""
+
+static var _current: LaunchOptions
+
+
+static func current() -> LaunchOptions:
+	if _current == null:
+		_current = parse(OS.get_cmdline_user_args())
+	return _current
+
+
+static func parse(arguments: PackedStringArray) -> LaunchOptions:
+	var options: LaunchOptions = LaunchOptions.new()
+	for argument: String in arguments:
+		var option: String = argument.get_slice("=", 0)
+		var value: String = argument.substr(option.length() + 1)
+		match option:
+			"--benchmark":
+				options.benchmark = true
+			"--benchmark-seconds":
+				if value.is_valid_float():
+					options.benchmark_seconds = clampf(value.to_float(), 1.0, 600.0)
+			"--capture-views":
+				options.capture_views = true
+			"--overlay":
+				options.overlay = true
+			"--quality":
+				options.quality = value.to_upper()
+			"--tests":
+				options.run_tests = true
+			"--suite":
+				options.suite = value
+			_:
+				GameLog.warning("Start", "Unbekanntes Argument: %s" % argument)
+	return options
+
+
+## Automatisierte Läufe dürfen die Einstellungen des Spielers nicht verändern.
+func is_automated() -> bool:
+	return benchmark or capture_views or run_tests

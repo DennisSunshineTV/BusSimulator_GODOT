@@ -1,0 +1,96 @@
+extends Node
+## Autoload [code]Jobs[/code]: verteilt Rechenarbeit auf Threads und führt die
+## Ergebnisse mit festem Zeitbudget pro Bild im Hauptthread zusammen.
+##
+## Grundlage für ruckelfreies World-Streaming: [code]work[/code] berechnet Daten im
+## Hintergrund (kein Zugriff auf den Szenenbaum), [code]finish[/code] erhält das
+## Ergebnis im Hauptthread und darf Nodes erzeugen.
+
+## Zeitbudget für [code]finish[/code]-Aufrufe im laufenden Spiel.
+const DEFAULT_BUDGET_USEC: int = 2000
+## Großzügiges Budget, solange der Ladebildschirm sichtbar ist.
+const LOADING_BUDGET_USEC: int = 12000
+
+var frame_budget_usec: int = DEFAULT_BUDGET_USEC
+
+var _max_running: int = maxi(1, OS.get_processor_count() - 2)
+var _waiting: Array[BackgroundJob] = []
+var _running: Array[BackgroundJob] = []
+var _ready_jobs: Array[BackgroundJob] = []
+var _needs_sorting: bool = false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _process(_delta: float) -> void:
+	_collect_finished_work()
+	_start_waiting()
+	_complete_within_budget()
+
+
+func _exit_tree() -> void:
+	_waiting.clear()
+	for job: BackgroundJob in _running:
+		job.join()
+	_running.clear()
+	_ready_jobs.clear()
+
+
+## Reiht einen Auftrag ein. Kleinere [param priority] kommt zuerst an die Reihe.
+func submit(work: Callable, finish: Callable, priority: float = 0.0) -> BackgroundJob:
+	var job: BackgroundJob = BackgroundJob.new(work, finish, priority)
+	_waiting.append(job)
+	_needs_sorting = true
+	return job
+
+
+## Nach einer Änderung von [member BackgroundJob.priority] aufrufen.
+func resort() -> void:
+	_needs_sorting = true
+
+
+func pending_count() -> int:
+	return _waiting.size() + _running.size() + _ready_jobs.size()
+
+
+func _collect_finished_work() -> void:
+	for index: int in range(_running.size() - 1, -1, -1):
+		var job: BackgroundJob = _running[index]
+		if not job.is_work_done():
+			continue
+		job.join()
+		_running.remove_at(index)
+		if job.state == BackgroundJob.State.READY:
+			_ready_jobs.append(job)
+			_needs_sorting = true
+
+
+func _start_waiting() -> void:
+	if _needs_sorting:
+		# Absteigend sortiert, damit pop_back() den dringendsten Auftrag in O(1) liefert.
+		_waiting.sort_custom(_is_less_urgent)
+		_ready_jobs.sort_custom(_is_less_urgent)
+		_needs_sorting = false
+	while _running.size() < _max_running and not _waiting.is_empty():
+		var job: BackgroundJob = _waiting.pop_back()
+		if job.state == BackgroundJob.State.CANCELLED:
+			continue
+		job.start()
+		_running.append(job)
+
+
+func _complete_within_budget() -> void:
+	var deadline: int = Time.get_ticks_usec() + frame_budget_usec
+	while not _ready_jobs.is_empty():
+		var job: BackgroundJob = _ready_jobs.pop_back()
+		if job.state == BackgroundJob.State.CANCELLED:
+			continue
+		job.complete()
+		if Time.get_ticks_usec() >= deadline:
+			break
+
+
+func _is_less_urgent(a: BackgroundJob, b: BackgroundJob) -> bool:
+	return a.priority > b.priority

@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/debug/lookdev/lookdev_stage.gd" id="1"]
+[ext_resource type="PackedScene" path="res://src/rendering/environment/environment_rig.tscn" id="2"]
+[ext_resource type="Script" path="res://src/debug/free_camera.gd" id="3"]
+
+[node name="LookdevStage" type="Node3D"]
+script = ExtResource("1")
+
+[node name="EnvironmentRig" parent="." instance=ExtResource("2")]
+
+[node name="FreeCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.9925, 0.1219, 0, -0.1219, 0.9925, 0, 2.2, 4)
+current = true
+fov = 60.0
+near = 0.05
+script = ExtResource("3")
