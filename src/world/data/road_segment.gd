@@ -1,0 +1,44 @@
+class_name RoadSegment
+extends Resource
+## Straßenabschnitt zwischen zwei Knoten des Straßennetzes.
+
+@export var road_class: WorldTypes.RoadClass
+@export var surface: WorldTypes.Surface
+## Mittellinie im Abstand weniger Meter, bereits geglättet und mit Höhe.
+@export var points: PackedVector3Array
+## Fahrbahnbreite in Metern ohne Gehwege.
+@export var width: float
+@export var lanes: int = 1
+@export var oneway: bool = false
+@export var name: String = ""
+@export var ref: String = ""
+@export var speed_limit: int = 50
+@export var lit: bool = false
+@export var in_town: bool = false
+@export var bridge: bool = false
+@export var tunnel: bool = false
+## Gehwegbreiten in Fahrtrichtung der Punkte; 0 = kein Gehweg.
+@export var sidewalk_left: float = 0.0
+@export var sidewalk_right: float = 0.0
+@export var start_node: int = -1
+@export var end_node: int = -1
+## Länge, die am Anfang und Ende zur Kreuzungsfläche gehört.
+@export var start_trim: float = 0.0
+@export var end_trim: float = 0.0
+## Richtung am Übergang zum folgenden Abschnitt (Null: aus den Punkten ableiten).
+@export var start_tangent: Vector2
+@export var end_tangent: Vector2
+## Wartepflicht gegenüber der kreuzenden Straße am jeweiligen Ende.
+@export var yields_at_start: bool = false
+@export var yields_at_end: bool = false
+
+
+func is_drivable() -> bool:
+	return WorldTypes.is_drivable(road_class)
+
+
+func length() -> float:
+	var total: float = 0.0
+	for index: int in range(1, points.size()):
+		total += points[index - 1].distance_to(points[index])
+	return total

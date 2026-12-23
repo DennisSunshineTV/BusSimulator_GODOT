@@ -1,0 +1,232 @@
+class_name GroundBuilder
+extends RefCounted
+## Bodenarten und Geländehöhen im Weltraster, angepasst an Straßen und Gewässer.
+
+## Gelände liegt unter der Fahrbahn, damit es nie durch die Straßendecke stößt.
+const _ROAD_BED_DEPTH: float = 0.25
+const _CORE_MARGIN: float = 3.0
+const _SLOPE_WIDTH: float = 12.0
+const _CORE_WEIGHT: float = 1000.0
+const _STREAM_DEPTH: float = 0.9
+const _FIELD_KINDS: Array[WorldTypes.Ground] = [
+	WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FIELD_SOIL, WorldTypes.Ground.FIELD_STUBBLE
+]
+## Später Genanntes überdeckt Früheres.
+const _LAYERS: Array[Dictionary] = [
+	{"landuse": ["residential", "farmyard", "cemetery", "religious", "allotments"],
+		"amenity": ["school", "kindergarten", "hospital", "nursing_home"]},
+	{"landuse": ["farmland"]},
+	{"landuse": ["meadow", "orchard", "vineyard", "greenfield"], "natural": ["grassland", "heath"]},
+	{"landuse": ["industrial", "commercial", "retail", "railway", "construction", "landfill"]},
+	{"landuse": ["forest"], "natural": ["wood", "scrub"]},
+	{"landuse": ["grass", "village_green", "recreation_ground"],
+		"leisure": ["park", "pitch", "playground", "garden", "golf_course"]},
+	{"landuse": ["quarry"], "natural": ["bare_rock", "scree"]},
+	{"amenity": ["parking", "bus_station", "fuel"], "place": ["square"]},
+	{"natural": ["water"], "waterway": ["riverbank"], "landuse": ["basin", "reservoir"]},
+]
+const _BUILT_UP: PackedStringArray = [
+	"residential", "commercial", "retail", "industrial", "farmyard", "cemetery", "religious"
+]
+
+var raster: Raster
+var ground: PackedByteArray = []
+var heights: PackedFloat32Array = []
+
+var _built_up: PackedByteArray = []
+
+
+func _init(area: Rect2, step: float) -> void:
+	raster = Raster.new(area, step)
+	ground.resize(raster.cell_count())
+	_built_up.resize(raster.cell_count())
+	heights.resize(raster.cell_count())
+
+
+func paint_areas(areas: Array[OsmExtract.Area]) -> void:
+	for layer: Dictionary in _LAYERS:
+		for area: OsmExtract.Area in areas:
+			if not _matches(area, layer):
+				continue
+			raster.fill_polygon(ground, area.outer, area.holes, _ground_of(area))
+			if area.tag("landuse") in _BUILT_UP:
+				raster.fill_polygon(_built_up, area.outer, area.holes, 1)
+
+
+func is_built_up(position: Vector2) -> bool:
+	var cell: Vector2i = Vector2i(((position - raster.origin) / raster.step).round())
+	cell = cell.clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
+	return _built_up[cell.y * raster.size.x + cell.x] == 1
+
+
+func sample_elevation(elevation: ElevationModel) -> void:
+	var task: int = WorkerThreadPool.add_group_task(
+		_sample_row.bind(elevation, heights), raster.size.y
+	)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+
+
+## Formt Dämme und Einschnitte: im Straßenbereich genau, daneben auslaufend.
+func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void:
+	var weights: PackedFloat32Array = []
+	var sums: PackedFloat32Array = []
+	var blends: PackedFloat32Array = []
+	for list: PackedFloat32Array in [weights, sums, blends] as Array[PackedFloat32Array]:
+		list.resize(raster.cell_count())
+	for segment: RoadSegment in segments:
+		if segment.bridge:
+			continue
+		var core: float = segment.width * 0.5
+		if segment.is_drivable():
+			core += maxf(segment.sidewalk_left, segment.sidewalk_right) + _CORE_MARGIN
+		else:
+			core += 1.0
+		var reach: float = core + (_SLOPE_WIDTH if segment.is_drivable() else 5.0)
+		for index: int in range(1, segment.points.size()):
+			_grade_line(
+				segment.points[index - 1], segment.points[index], core, reach, weights, sums, blends
+			)
+	for junction: RoadJunction in junctions:
+		for point: Vector3 in junction.outline:
+			_grade_line(junction.center, point, 4.5, 14.0, weights, sums, blends)
+	for cell: int in heights.size():
+		if weights[cell] > 0.0:
+			var target: float = sums[cell] / weights[cell] - _ROAD_BED_DEPTH
+			heights[cell] = lerpf(heights[cell], target, blends[cell])
+	_uncover_roads(segments)
+
+
+
+## Neben Brücken treffen hohe Dämme auf tiefer liegende Straßen. Die untere
+## Straße bleibt in jedem Fall frei.
+func _uncover_roads(segments: Array[RoadSegment]) -> void:
+	for segment: RoadSegment in segments:
+		if segment.bridge or not segment.is_drivable():
+			continue
+		var reach: float = segment.width * 0.5 + raster.step
+		for index: int in range(1, segment.points.size()):
+			var a: Vector3 = segment.points[index - 1]
+			var b: Vector3 = segment.points[index]
+			raster.visit_near_line(
+				Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
+				func(cell: int, _distance: float, along: float) -> void:
+					heights[cell] = minf(heights[cell], lerpf(a.y, b.y, along) - _ROAD_BED_DEPTH * 0.6)
+			)
+
+func carve_streams(streams: Array[LinearFeature]) -> void:
+	var depths: PackedFloat32Array = []
+	depths.resize(heights.size())
+	for stream: LinearFeature in streams:
+		var half: float = stream.width * 0.5
+		for index: int in range(1, stream.points.size()):
+			var a: Vector3 = stream.points[index - 1]
+			var b: Vector3 = stream.points[index]
+			raster.visit_near_line(
+				Vector2(a.x, a.z), Vector2(b.x, b.z), half + 6.0,
+				func(cell: int, distance: float, _along: float) -> void:
+					var depth: float = _STREAM_DEPTH * (1.0 - smoothstep(half, half + 6.0, distance))
+					depths[cell] = maxf(depths[cell], depth)
+			)
+	for cell: int in heights.size():
+		if ground[cell] & WorldData.OCCUPIED_BIT == 0:
+			heights[cell] -= depths[cell]
+
+
+func mark_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void:
+	for segment: RoadSegment in segments:
+		var reach: float = segment.width * 0.5 + 0.5
+		if segment.is_drivable():
+			reach += maxf(segment.sidewalk_left, segment.sidewalk_right) + 0.7
+		for index: int in range(1, segment.points.size()):
+			_mark_line(segment.points[index - 1], segment.points[index], reach)
+	for junction: RoadJunction in junctions:
+		for point: Vector3 in junction.outline:
+			_mark_line(junction.center, point, 2.5)
+
+
+func mark_buildings(buildings: Array[BuildingData]) -> void:
+	for building: BuildingData in buildings:
+		var count: int = building.footprint.size()
+		for index: int in count:
+			var a: Vector2 = building.footprint[index]
+			var b: Vector2 = building.footprint[(index + 1) % count]
+			_mark_line(Vector3(a.x, 0.0, a.y), Vector3(b.x, 0.0, b.y), 2.5)
+
+
+func height_at(position: Vector2) -> float:
+	var local: Vector2 = (position - raster.origin) / raster.step
+	var column: int = clampi(floori(local.x), 0, raster.size.x - 2)
+	var row: int = clampi(floori(local.y), 0, raster.size.y - 2)
+	var cell: int = row * raster.size.x + column
+	var x: float = clampf(local.x - column, 0.0, 1.0)
+	return lerpf(
+		lerpf(heights[cell], heights[cell + 1], x),
+		lerpf(heights[cell + raster.size.x], heights[cell + raster.size.x + 1], x),
+		clampf(local.y - row, 0.0, 1.0)
+	)
+
+
+static func _matches(area: OsmExtract.Area, layer: Dictionary) -> bool:
+	for key: String in layer:
+		if area.tag(key) in (layer[key] as Array):
+			return true
+	return false
+
+
+static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
+	if area.tag("natural") == "water" or area.tag("waterway") == "riverbank":
+		return WorldTypes.Ground.WATER
+	if area.tag("amenity") in ["parking", "bus_station", "fuel"] or area.tag("place") == "square":
+		return WorldTypes.Ground.PAVED
+	if area.tag("natural") in ["wood", "scrub"]:
+		return WorldTypes.Ground.FOREST
+	if area.tag("natural") in ["bare_rock", "scree"]:
+		return WorldTypes.Ground.ROCK
+	match area.tag("landuse"):
+		"farmland":
+			return _FIELD_KINDS[posmod(area.id, _FIELD_KINDS.size())]
+		"forest":
+			return WorldTypes.Ground.FOREST
+		"industrial", "commercial", "retail", "railway", "construction", "landfill":
+			return WorldTypes.Ground.GRAVEL
+		"quarry":
+			return WorldTypes.Ground.ROCK
+		"basin", "reservoir":
+			return WorldTypes.Ground.WATER
+		"meadow", "orchard", "vineyard", "greenfield":
+			return WorldTypes.Ground.MEADOW
+	return WorldTypes.Ground.MEADOW if area.tag("natural") != "" else WorldTypes.Ground.LAWN
+
+
+func _sample_row(row: int, elevation: ElevationModel, target: PackedFloat32Array) -> void:
+	elevation.sample_row(raster.position_of(0, row), raster.step, raster.size.x, target, row)
+
+
+func _grade_line(
+	a: Vector3, b: Vector3, core: float, reach: float,
+	weights: PackedFloat32Array, sums: PackedFloat32Array, blends: PackedFloat32Array
+) -> void:
+	raster.visit_near_line(
+		Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
+		func(cell: int, distance: float, along: float) -> void:
+			var blend: float = 1.0 - smoothstep(core, reach, distance)
+			# Nahe Straßen dominieren, sonst zieht eine Nachbarstraße das Planum schief.
+			var weight: float = _CORE_WEIGHT / (1.0 + distance * distance) if distance < core else blend
+			weights[cell] += weight
+			sums[cell] += weight * lerpf(a.y, b.y, along)
+			blends[cell] = maxf(blends[cell], blend)
+	)
+
+
+func _mark_line(a: Vector3, b: Vector3, reach: float) -> void:
+	raster.visit_near_line(
+		Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
+		func(cell: int, _distance: float, _along: float) -> void:
+			ground[cell] = ground[cell] | WorldData.OCCUPIED_BIT
+	)
+
+
+func ground_type_at(position: Vector2) -> WorldTypes.Ground:
+	var cell: Vector2i = Vector2i(((position - raster.origin) / raster.step).round())
+	cell = cell.clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
+	return (ground[cell.y * raster.size.x + cell.x] & ~WorldData.OCCUPIED_BIT) as WorldTypes.Ground

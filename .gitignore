@@ -10,3 +10,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Quelldaten der Spielwelt (tools/download_sources.ps1)
+/data/source/*
+!/data/source/.gdignore

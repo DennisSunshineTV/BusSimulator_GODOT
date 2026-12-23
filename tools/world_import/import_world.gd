@@ -1,0 +1,149 @@
+extends Node
+## Erzeugt die Spielwelt aus den Quelldaten in [code]data/source[/code].
+##
+## Aufruf: [code]godot --headless --path . res://tools/world_import/import_world.tscn[/code]
+
+const _SOURCE: String = "res://data/source"
+const _LATITUDE: float = 50.354
+const _LONGITUDE: float = 7.425
+## Spielgebiet innerhalb des geladenen OSM-Ausschnitts (Meter um den Ursprung).
+const _AREA: Rect2 = Rect2(-4600.0, -2640.0, 9200.0, 5280.0)
+const _GRID_STEP: float = 4.0
+const _HORIZON_AREA: Rect2 = Rect2(-14000.0, -12000.0, 28000.0, 24000.0)
+const _HORIZON_STEP: float = 200.0
+const _ATTRIBUTION: String = (
+	"Kartendaten © OpenStreetMap-Mitwirkende (ODbL 1.0, openstreetmap.org/copyright)\n"
+	+ "Höhendaten: Copernicus DEM GLO-30 © DLR e.V. 2010–2014 und © Airbus Defence and Space "
+	+ "GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und "
+	+ "die ESA; alle Rechte vorbehalten"
+)
+
+var _started: int = Time.get_ticks_msec()
+
+
+func _ready() -> void:
+	var world: WorldData = _import()
+	var result: Error = FAILED
+	if world != null:
+		DirAccess.make_dir_recursive_absolute(WorldData.PATH.get_base_dir())
+		result = ResourceSaver.save(world, WorldData.PATH, ResourceSaver.FLAG_COMPRESS)
+		_step("Gespeichert: %s" % error_string(result))
+	get_tree().quit(0 if result == OK else 1)
+
+
+func _import() -> WorldData:
+	var projection: GeoProjection = GeoProjection.new(_LATITUDE, _LONGITUDE)
+	var dem: GeoTiff = GeoTiff.open(_SOURCE.path_join("copernicus_dem.tif"))
+	if dem == null:
+		printerr("Höhenmodell fehlt oder ist unlesbar. Zuerst tools/download_sources.ps1 ausführen.")
+		return null
+	var extract: OsmExtract = OsmExtract.load_directory(_SOURCE.path_join("osm"), projection)
+	var areas: Array[OsmExtract.Area] = extract.areas()
+	_step("OSM: %d Wege, %d Flächen" % [extract.ways.size(), areas.size()])
+
+	var elevation: ElevationModel = ElevationModel.new(dem, projection, _AREA.grow(400.0))
+	elevation.remove_buildings()
+	elevation.remove_forest_canopy(areas.filter(_is_forest))
+	_step("Höhenmodell bereinigt")
+
+	var ground: GroundBuilder = GroundBuilder.new(_AREA, _GRID_STEP)
+	ground.paint_areas(areas)
+	ground.sample_elevation(elevation)
+	_step("Bodenraster %s" % ground.raster.size)
+
+	var objects: ObjectBuilder = ObjectBuilder.new(extract, _AREA)
+	objects.collect_buildings(areas, ground)
+	var network: RoadNetworkBuilder = RoadNetworkBuilder.new(extract, elevation, _AREA)
+	network.build()
+	objects.fit_roads(network.segments, ground)
+	var crossroads: JunctionBuilder = JunctionBuilder.new(network, extract)
+	crossroads.build()
+	_step("Straßen: %d Abschnitte, %d Kreuzungen" % [
+		network.segments.size(), crossroads.junctions.size()
+	])
+
+	ground.grade_roads(network.segments, crossroads.junctions)
+	ground.mark_roads(network.segments, crossroads.junctions)
+	ground.mark_buildings(objects.buildings)
+	objects.collect_lines(ground)
+	ground.carve_streams(objects.lines.filter(_is_stream))
+	_step("Gelände angepasst")
+
+	objects.ground_buildings(ground)
+	objects.index_roads(network.segments)
+	objects.collect_points(ground)
+	objects.furnish_roads(network.segments, ground)
+	objects.collect_bus_stops(ground)
+	_step("Objekte: %d Gebäude, %d Punkte, %d Haltestellen, %d Linienwege" % [
+		objects.buildings.size(), objects.points.size(),
+		objects.bus_stops.size(), objects.bus_routes.size()
+	])
+
+	var world: WorldData = WorldData.new()
+	world.attribution = _ATTRIBUTION
+	world.origin = Vector2(_LATITUDE, _LONGITUDE)
+	_store_grid(world, ground)
+	_store_horizon(world, dem, projection)
+	world.roads = network.segments
+	world.junctions = crossroads.junctions
+	world.buildings = objects.buildings
+	world.points = objects.points
+	world.bus_stops = objects.bus_stops
+	world.bus_routes = objects.bus_routes
+	world.linear_features = objects.lines
+	for area: OsmExtract.Area in areas:
+		if area.tag("natural") == "water" and _AREA.has_point(area.outer[0]):
+			world.water_areas.append(_level_polygon(area.outer, ground))
+	for segment: RoadSegment in world.roads:
+		segment.remove_meta(&"sidewalk")
+	return world
+
+
+func _store_grid(world: WorldData, ground: GroundBuilder) -> void:
+	world.grid_origin = ground.raster.origin
+	world.grid_size = ground.raster.size
+	world.grid_step = ground.raster.step
+	world.ground = ground.ground
+	var lowest: float = INF
+	for height: float in ground.heights:
+		lowest = minf(lowest, height)
+	world.height_base = floorf(lowest) - 1.0
+	world.heights.resize(ground.heights.size() * 2)
+	for cell: int in ground.heights.size():
+		world.heights.encode_u16(
+			cell * 2, roundi((ground.heights[cell] - world.height_base) * 100.0)
+		)
+
+
+func _store_horizon(world: WorldData, dem: GeoTiff, projection: GeoProjection) -> void:
+	var raster: Raster = Raster.new(_HORIZON_AREA, _HORIZON_STEP)
+	world.horizon_origin = raster.origin
+	world.horizon_size = raster.size
+	world.horizon_step = raster.step
+	for row: int in raster.size.y:
+		for column: int in raster.size.x:
+			var geographic: Vector2 = projection.unproject(raster.position_of(column, row))
+			world.horizon_heights.append(dem.sample(geographic.x, geographic.y))
+
+
+## Wasserflächen sind eben: Pegel knapp unter dem tiefsten Uferpunkt.
+func _level_polygon(ring: PackedVector2Array, ground: GroundBuilder) -> PackedVector3Array:
+	var level: float = INF
+	for point: Vector2 in ring:
+		level = minf(level, ground.height_at(point))
+	var result: PackedVector3Array = []
+	for point: Vector2 in ring:
+		result.append(Vector3(point.x, level - 0.1, point.y))
+	return result
+
+
+static func _is_forest(area: OsmExtract.Area) -> bool:
+	return area.tag("landuse") == "forest" or area.tag("natural") == "wood"
+
+
+static func _is_stream(line: LinearFeature) -> bool:
+	return line.kind == WorldTypes.LineKind.STREAM
+
+
+func _step(text: String) -> void:
+	print("%6.1f s  %s" % [(Time.get_ticks_msec() - _started) / 1000.0, text])

@@ -1,0 +1,26 @@
+class_name WorldTypes
+extends RefCounted
+## Aufzählungen des Weltdatenmodells. Werte werden gespeichert: nur hinten ergänzen.
+
+enum RoadClass {
+	MOTORWAY, LINK, MAIN, MINOR, LOCAL, LIVING, SERVICE, TRACK, PATH, STEPS
+}
+enum Surface { ASPHALT, PAVING, COBBLE, GRAVEL, DIRT, CONCRETE }
+enum Ground {
+	MEADOW, LAWN, FIELD_CROP, FIELD_SOIL, FIELD_STUBBLE, FOREST, GRAVEL, PAVED, ROCK, WATER
+}
+enum BuildingKind {
+	HOUSE, APARTMENTS, GARAGE, FARM, INDUSTRIAL, CHURCH, CANOPY, PUBLIC, SHED
+}
+enum RoofShape { FLAT, GABLED, HIPPED, SHED }
+enum PointKind {
+	TREE, LAMP, GIVE_WAY, STOP_SIGN, CITY_LIMIT, CROSSING, POWER_TOWER, POWER_POLE, BENCH
+}
+enum LineKind { STREAM, FENCE, WALL, HEDGE, POWER_MAJOR, POWER_MINOR }
+
+## Klassen, auf denen Kraftfahrzeuge regulär fahren. Nur sie bilden Kreuzungen.
+const LAST_DRIVABLE_CLASS: RoadClass = RoadClass.SERVICE
+
+
+static func is_drivable(road_class: RoadClass) -> bool:
+	return road_class <= LAST_DRIVABLE_CLASS
