@@ -11,9 +11,13 @@ const DEFAULT_BUDGET_USEC: int = 2000
 ## Großzügiges Budget, solange der Ladebildschirm sichtbar ist.
 const LOADING_BUDGET_USEC: int = 12000
 
+## Gleichzeitige Aufträge beim Weltaufbau. Gemessen: Mit mehr als vier Threads
+## bremsen sich Kachelaufträge über gemeinsam gelesene Daten gegenseitig aus.
+const STREAMING_THREADS: int = 4
+
 var frame_budget_usec: int = DEFAULT_BUDGET_USEC
 
-var _max_running: int = maxi(1, OS.get_processor_count() - 2)
+var _max_running: int = STREAMING_THREADS
 var _waiting: Array[BackgroundJob] = []
 var _running: Array[BackgroundJob] = []
 var _ready_jobs: Array[BackgroundJob] = []
@@ -44,6 +48,11 @@ func submit(work: Callable, finish: Callable, priority: float = 0.0) -> Backgrou
 	_waiting.append(job)
 	_needs_sorting = true
 	return job
+
+
+## Unabhängige Rechenaufträge (Texturen) dürfen alle Kerne nutzen.
+func use_all_cores(enabled: bool) -> void:
+	_max_running = maxi(1, OS.get_processor_count() - 2) if enabled else STREAMING_THREADS
 
 
 ## Nach einer Änderung von [member BackgroundJob.priority] aufrufen.

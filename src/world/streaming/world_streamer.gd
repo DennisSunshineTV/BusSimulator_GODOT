@@ -19,6 +19,7 @@ const _UPDATE_DISTANCE: float = 24.0
 var _layers: Array[TileLayer] = []
 var _entries: Array[Dictionary] = []
 var _tiles: Rect2i
+var _distance_scale: float = 1.0
 var _last_focus: Vector3 = Vector3.INF
 
 
@@ -54,6 +55,15 @@ static func tile_of(place: Vector2) -> Vector2i:
 
 static func tile_rect(tile: Vector2i) -> Rect2:
 	return Rect2(Vector2(tile) * TILE_SIZE, Vector2(TILE_SIZE, TILE_SIZE))
+
+
+func set_distance_scale(factor: float) -> void:
+	_distance_scale = factor
+	refresh()
+
+
+func _radius_of(layer: TileLayer) -> float:
+	return layer.radius * (_distance_scale if layer.scales_with_quality else 1.0)
 
 
 ## Erzwingt die Neubewertung, etwa nach geänderten Ladeentfernungen.
@@ -101,14 +111,15 @@ static func _distance(tile: Vector2i, center: Vector2) -> float:
 func _request_near(index: int, center: Vector2) -> void:
 	var layer: TileLayer = _layers[index]
 	var tiles: Dictionary = _entries[index]
-	var extent: Vector2 = Vector2(layer.radius, layer.radius)
+	var radius: float = _radius_of(layer)
+	var extent: Vector2 = Vector2(radius, radius)
 	var low: Vector2i = tile_of(center - extent).max(_tiles.position)
 	var high: Vector2i = tile_of(center + extent).min(_tiles.end - Vector2i.ONE)
 	for x: int in range(low.x, high.x + 1):
 		for y: int in range(low.y, high.y + 1):
 			var tile: Vector2i = Vector2i(x, y)
 			var distance: float = _distance(tile, center)
-			if distance > layer.radius:
+			if distance > radius:
 				continue
 			if tiles.has(tile):
 				var known: Entry = tiles[tile]
@@ -125,7 +136,7 @@ func _request_near(index: int, center: Vector2) -> void:
 func _unload_distant(index: int, center: Vector2) -> void:
 	var tiles: Dictionary = _entries[index]
 	for tile: Vector2i in tiles.keys():
-		if _distance(tile, center) <= _layers[index].radius + _UNLOAD_MARGIN:
+		if _distance(tile, center) <= _radius_of(_layers[index]) + _UNLOAD_MARGIN:
 			continue
 		var entry: Entry = tiles[tile]
 		entry.job.cancel()

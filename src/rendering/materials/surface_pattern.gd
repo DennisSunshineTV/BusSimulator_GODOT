@@ -2,7 +2,7 @@ class_name SurfacePattern
 extends RefCounted
 ## Regelmäßiges Verlegemuster (Pflaster, Ziegel, Dachpfannen) für ein [SurfaceRecipe].
 
-enum Style { STONES, ROOF_TILES }
+enum Style { STONES, ROOF_TILES, RUBBLE }
 
 var style: Style = Style.STONES
 var columns: int = 1
@@ -22,6 +22,13 @@ static func stones(p_columns: int, p_rows: int, p_joint: float, p_tint: float) -
 	pattern.rows = p_rows
 	pattern.joint = p_joint
 	pattern.tint_weight = p_tint
+	return pattern
+
+
+## Unregelmäßiges Schichtmauerwerk mit verschieden langen, gerundeten Steinen.
+static func rubble(p_columns: int, p_rows: int, p_joint: float, p_tint: float) -> SurfacePattern:
+	var pattern: SurfacePattern = stones(p_columns, p_rows, p_joint, p_tint)
+	pattern.style = Style.RUBBLE
 	return pattern
 
 
@@ -46,6 +53,9 @@ func accumulate(size: int, height: PackedFloat32Array, tint: PackedFloat32Array)
 	var shades: PackedFloat32Array = []
 	for index: int in columns * rows:
 		shades.append((hash(index * 7919 + 13) & 0xFFFF) / 65535.0)
+	if style == Style.RUBBLE:
+		_accumulate_rubble(size, height, tint)
+		return
 	for y: int in size:
 		var v: float = (y + 0.5) / size * rows
 		var row: int = int(v)
@@ -72,3 +82,45 @@ func accumulate(size: int, height: PackedFloat32Array, tint: PackedFloat32Array)
 			tint[index] += shade * tint_weight * (level if dark_joints else 1.0)
 			if dark_joints:
 				tint[index] += level * 0.6
+
+
+func _accumulate_rubble(
+	size: int, height: PackedFloat32Array, tint: PackedFloat32Array
+) -> void:
+	# Kachelbares Zellmuster: je Zelle ein verschobener Mittelpunkt, Fuge an der
+	# Mittelsenkrechten zum nächsten Nachbarn.
+	var centers: PackedVector2Array = []
+	var shades: PackedFloat32Array = []
+	for index: int in columns * rows:
+		var noise: int = hash(index * 6151 + 29)
+		centers.append(Vector2(
+			0.5 + ((noise & 0xFF) / 255.0 - 0.5) * 0.7,
+			0.5 + (((noise >> 8) & 0xFF) / 255.0 - 0.5) * 0.55
+		))
+		shades.append(((noise >> 16) & 0xFF) / 255.0)
+	for y: int in size:
+		var v: float = (y + 0.5) / size * rows
+		var row: int = int(v)
+		for x: int in size:
+			var u: float = (x + 0.5) / size * columns
+			var column: int = int(u)
+			var first: float = INF
+			var second: float = INF
+			var shade: float = 0.0
+			for dy: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					var cell: int = posmod(row + dy, rows) * columns + posmod(column + dx, columns)
+					var center: Vector2 = centers[cell]
+					var distance: float = Vector2(
+						column + dx + center.x - u, row + dy + center.y - v
+					).length()
+					if distance < first:
+						second = first
+						first = distance
+						shade = shades[cell]
+					elif distance < second:
+						second = distance
+			var level: float = smoothstep(0.0, joint, second - first)
+			var index: int = y * size + x
+			height[index] += level * height_weight
+			tint[index] += shade * tint_weight * level + level * 0.6

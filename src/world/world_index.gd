@@ -21,6 +21,7 @@ static func create(world: WorldData) -> WorldIndex:
 	for junction: RoadJunction in world.junctions:
 		_add(index.junctions, junction.center, junction)
 	for building: BuildingData in world.buildings:
+		building.update_bounds()
 		var corner: Vector2 = building.footprint[0]
 		_add(index.buildings, Vector3(corner.x, 0.0, corner.y), building)
 	for point: WorldPoint in world.points:
@@ -73,3 +74,26 @@ func _add_line(line: LinearFeature) -> void:
 static func _tile_between(points_in: PackedVector3Array, step: int) -> Vector2i:
 	var middle: Vector3 = (points_in[step - 1] + points_in[step]) * 0.5
 	return WorldStreamer.tile_of(Vector2(middle.x, middle.z))
+
+
+## Richtung von [param place] zur nächsten befahrbaren Straße; Null, wenn keine nah ist.
+func direction_to_road(place: Vector2) -> Vector2:
+	var nearest: Vector2 = Vector2.ZERO
+	var best: float = INF
+	var home: Vector2i = WorldStreamer.tile_of(place)
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			var tile: Vector2i = home + Vector2i(x, y)
+			if WorldStreamer.tile_rect(tile).grow(20.0).has_point(place) or best == INF:
+				for part: Vector3i in items(roads, tile):
+					var geometry: RoadGeometry = geometries[part.x]
+					if not geometry.segment.is_drivable():
+						continue
+					for index: int in range(part.y, part.z + 1):
+						var point: Vector3 = geometry.points[index]
+						var offset: Vector2 = Vector2(point.x, point.z) - place
+						var distance: float = offset.length_squared()
+						if distance < best:
+							best = distance
+							nearest = offset
+	return nearest.normalized()

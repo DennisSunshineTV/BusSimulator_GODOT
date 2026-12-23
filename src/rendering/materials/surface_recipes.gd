@@ -23,13 +23,14 @@ const SIDEWALK: StringName = &"sidewalk"
 const ROOF_TILES: StringName = &"roof_tiles"
 const BRICK: StringName = &"brick"
 const WOOD: StringName = &"wood"
+const STONE_WALL: StringName = &"stone_wall"
 
 
 static func all() -> Array[SurfaceRecipe]:
 	return [
 		_asphalt(), _concrete(), _plaster(), _grass(), _fabric(), _lawn(), _crop(), _soil(),
 		_stubble(), _forest_floor(), _gravel(), _rock(), _paving(), _cobble(), _sidewalk(),
-		_roof_tiles(), _brick(), _wood(),
+		_roof_tiles(), _brick(), _wood(), _stone_wall(),
 	]
 
 
@@ -243,19 +244,31 @@ static func _roof_tiles() -> SurfaceRecipe:
 	], 103)
 	recipe.roughness_low = 0.95
 	recipe.roughness_high = 0.7
-	recipe.pattern = SurfacePattern.roof_tiles(8, 7, 0.4)
+	recipe.pattern = SurfacePattern.roof_tiles(8, 7, 0.14)
 	_soften_layers(recipe, 0.12)
 	return recipe
 
 
 static func _brick() -> SurfaceRecipe:
 	var recipe: SurfaceRecipe = _soil_like(BRICK, 2.0, 0.006, [
-		Color(0.55, 0.52, 0.48), Color(0.45, 0.24, 0.18), Color(0.52, 0.29, 0.21),
-		Color(0.6, 0.36, 0.27)
+		Color(0.62, 0.59, 0.54), Color(0.5, 0.3, 0.24), Color(0.57, 0.36, 0.28),
+		Color(0.65, 0.43, 0.34)
 	], 107)
 	recipe.resolution = 1024
 	recipe.pattern = SurfacePattern.stones(8, 26, 0.14, 0.4)
 	_soften_layers(recipe, 0.2)
+	return recipe
+
+
+## Bruchsteinmauerwerk aus Basalt und Tuff mit hellen Mörtelfugen.
+static func _stone_wall() -> SurfaceRecipe:
+	var recipe: SurfaceRecipe = _soil_like(STONE_WALL, 2.4, 0.02, [
+		Color(0.68, 0.65, 0.59), Color(0.44, 0.42, 0.39), Color(0.54, 0.5, 0.45),
+		Color(0.66, 0.6, 0.51)
+	], 115)
+	recipe.resolution = 1024
+	recipe.pattern = SurfacePattern.rubble(5, 10, 0.2, 0.7)
+	_soften_layers(recipe, 0.5)
 	return recipe
 
 

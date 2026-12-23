@@ -43,7 +43,9 @@ func build(progress: LoadProgress, tree: SceneTree) -> void:
 		Jobs.submit(
 			SurfaceCache.load_or_generate.bind(recipe), _on_images_ready.bind(recipe, progress)
 		)
+	Jobs.use_all_cores(true)
 	await _batch_finished
+	Jobs.use_all_cores(false)
 
 
 func get_material(id: StringName) -> BaseMaterial3D:
@@ -134,6 +136,14 @@ func create_texture_arrays(ids: Array[StringName]) -> Array[Texture2DArray]:
 		texture.create_from_images(list)
 		result.append(texture)
 	return result
+
+
+## Mittlere lineare Helligkeit der Farbtextur; nur vor [method release_images] gültig.
+func mean_luminance(id: StringName) -> float:
+	var copy: Image = _images[id].albedo.duplicate()
+	copy.clear_mipmaps()
+	copy.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
+	return maxf(copy.get_pixel(0, 0).srgb_to_linear().get_luminance(), 0.01)
 
 
 ## Kachelgröße einer Oberfläche in Metern.

@@ -16,6 +16,7 @@ func _init(world: WorldData, material: Material, stride: int, p_radius: float) -
 	_stride = stride
 	_skirt = 1.0 + stride
 	radius = p_radius
+	scales_with_quality = stride < 8
 
 
 func build(tile: Vector2i) -> Variant:

@@ -3,6 +3,8 @@ extends GameScene
 ## Die Spielwelt Ochtendung – Bassenheim.
 
 const _START_STOP: String = "Plaidter Straße"
+## Sichtweite, auf die die Ladeentfernungen der Ebenen ausgelegt sind.
+const _REFERENCE_VIEW: float = 4000.0
 const _LOAD_SHARE: float = 0.1
 const _MATERIAL_SHARE: float = 0.4
 
@@ -32,6 +34,8 @@ func prepare(progress: LoadProgress) -> void:
 	_place_camera()
 	_add_horizon()
 	streamer.setup(data.bounds(), _create_layers())
+	Graphics.profile_changed.connect(_apply_profile)
+	_apply_profile(Graphics.profile)
 	add_child(streamer)
 	streamer.update_focus(camera.global_position)
 	while not streamer.is_idle():
@@ -64,7 +68,14 @@ func _create_layers() -> Array[TileLayer]:
 	return [
 		far, middle, near,
 		RoadLayer.new(data, index, _materials, 2200.0),
+		BuildingLayer.new(data, index, _materials, false, 3500.0),
+		BuildingLayer.new(data, index, _materials, true, 260.0),
 	]
+
+
+## Sichtweiten der Inhalte folgen der Qualitätsstufe.
+func _apply_profile(profile: GraphicsProfile) -> void:
+	streamer.set_distance_scale(clampf(profile.view_distance / _REFERENCE_VIEW, 0.5, 1.5))
 
 
 func _add_horizon() -> void:
@@ -110,11 +121,13 @@ func show_view(view: TestView) -> void:
 		await get_tree().process_frame
 
 
-## Messfahrt entlang der Hauptstrecke von Ochtendung nach Bassenheim.
-func place_benchmark_camera(fraction: float) -> void:
+## Messfahrt mit 100 km/h quer durch Ochtendung.
+func place_benchmark_camera(seconds: float) -> void:
+	const SPEED: float = 27.8
 	camera.set_process(false)
-	var from: Vector2 = Vector2(-2480, 540).lerp(Vector2(2500, -660), fraction)
-	var ahead: Vector2 = from + Vector2(60, -14)
+	var direction: Vector2 = Vector2(0.94, -0.34).normalized()
+	var from: Vector2 = Vector2(-2750.0, 640.0) + direction * SPEED * seconds
+	var ahead: Vector2 = from + direction * 60.0
 	camera.look_at_from_position(_above(from, 6.0), _above(ahead, 3.0))
 
 

@@ -29,6 +29,9 @@ const _SUN_DEGREES_PER_SECOND: float = 12.0
 var _materials: MaterialLibrary = MaterialLibrary.shared()
 var _benchmark_path: Curve3D
 
+## Dauer einer Kamerarunde im Benchmark.
+const _LAP_SECONDS: float = 8.0
+
 
 func prepare(progress: LoadProgress) -> void:
 	await _materials.build(progress, get_tree())
@@ -65,11 +68,12 @@ func show_view(view: TestView) -> void:
 	await get_tree().process_frame
 
 
-func place_benchmark_camera(fraction: float) -> void:
+func place_benchmark_camera(seconds: float) -> void:
 	if _benchmark_path == null:
 		_benchmark_path = create_camera_path()
 	var length: float = _benchmark_path.get_baked_length()
-	camera.look_at_from_position(_benchmark_path.sample_baked(fraction * length, true), CAMERA_TARGET)
+	var travelled: float = fposmod(seconds / _LAP_SECONDS, 1.0) * length
+	camera.look_at_from_position(_benchmark_path.sample_baked(travelled, true), CAMERA_TARGET)
 
 
 ## Kreisbahn um den Prüfstand für den Benchmark.

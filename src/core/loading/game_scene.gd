@@ -20,6 +20,6 @@ func show_view(_view: TestView) -> void:
 	await get_tree().process_frame
 
 
-## Setzt die Kamera auf ihre Position der Messfahrt (0–1).
-func place_benchmark_camera(_fraction: float) -> void:
+## Setzt die Kamera auf ihre Position der Messfahrt nach so vielen Sekunden.
+func place_benchmark_camera(_seconds: float) -> void:
 	pass

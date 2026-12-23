@@ -1,0 +1,80 @@
+shader_type spatial;
+// Wände und Dächer aller Gebäude.
+// UV: x waagerecht, y aufwärts (Meter, Wände: Höhe über Erdgeschossboden).
+// COLOR: Grundfarbe (sRGB). CUSTOM0: Baustoff, Zufallswert, Oberkante, Sockelhöhe.
+
+const int LAYER_COUNT = 8;
+const int ROOF_TILES = 4;
+const int SHEET_METAL = 7;
+
+uniform sampler2DArray albedo_maps : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray normal_maps : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray orm_maps : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
+uniform float tile_sizes[LAYER_COUNT];
+// Gleicht die mittlere Helligkeit einfärbbarer Texturen aus.
+uniform float gains[LAYER_COUNT];
+
+varying vec3 world_position;
+varying vec3 world_normal;
+varying flat vec4 surface;
+
+void vertex() {
+	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	surface = CUSTOM0;
+}
+
+void fragment() {
+	int layer = int(surface.x + 0.5);
+	vec3 uv = vec3(vec2(UV.x, -UV.y) / tile_sizes[layer] + surface.y * 7.0, float(layer));
+	vec3 albedo = texture(albedo_maps, uv).rgb * gains[layer];
+	vec3 orm = texture(orm_maps, uv).rgb;
+	vec2 bump = texture(normal_maps, uv).xy * 2.0 - 1.0;
+	vec3 tint = pow(COLOR.rgb, vec3(2.2));
+	vec3 normal = normalize(world_normal);
+	vec3 right = abs(normal.y) < 0.99 ? normalize(cross(vec3(0.0, 1.0, 0.0), normal)) : vec3(1.0, 0.0, 0.0);
+	vec3 upward = cross(normal, right);
+	float roughness = orm.g;
+	float metallic = 0.0;
+
+	vec2 noise = texture(macro_noise, vec2(UV.x, UV.y * 0.8) / 6.0 + surface.y).rg;
+	if (layer == SHEET_METAL) {
+		// Trapezblech mit 25 cm Raster.
+		float phase = fract(UV.x * 4.0);
+		float slope = smoothstep(0.3, 0.36, phase) * (1.0 - smoothstep(0.4, 0.46, phase))
+			- smoothstep(0.8, 0.86, phase) * (1.0 - smoothstep(0.9, 0.96, phase));
+		float detail = 1.0 - smoothstep(0.05, 0.2, fwidth(UV.x));
+		bump = vec2(slope * 0.8 * detail, 0.0);
+		albedo = vec3(mix(0.93, 1.05, noise.r));
+		roughness = 0.42;
+		metallic = 0.25;
+	} else if (layer == ROOF_TILES) {
+		// Moos und Ruß in unregelmäßigen Flecken.
+		float moss = smoothstep(0.52, 0.8, noise.r) * 0.35;
+		albedo *= mix(0.82, 1.12, noise.g);
+		tint = mix(tint, vec3(0.09, 0.1, 0.055), moss);
+		bump *= 1.3;
+	} else {
+		albedo *= mix(0.94, 1.05, noise.r);
+	}
+	albedo *= tint;
+
+	bool is_wall = abs(normal.y) < 0.3 && surface.z < 99.0;
+	if (is_wall) {
+		// Regenfahnen unter der Traufe, Spritzwasser am Sockel.
+		float streaks = texture(macro_noise, vec2(UV.x / 2.3, UV.y / 40.0) + surface.y * 3.0).g;
+		float below_eaves = smoothstep(2.2, 0.0, surface.z - UV.y);
+		albedo *= 1.0 - 0.2 * below_eaves * smoothstep(0.45, 0.75, streaks);
+		float splash = smoothstep(0.9, 0.0, UV.y) * noise.g;
+		albedo = mix(albedo, albedo * vec3(0.72, 0.69, 0.62), splash * 0.6);
+		float plinth = 1.0 - smoothstep(-0.004, 0.004, UV.y - surface.w);
+		albedo = mix(albedo, vec3(0.24, 0.235, 0.225) * mix(0.85, 1.1, noise.r), plinth);
+	}
+	ALBEDO = albedo;
+	AO = orm.r;
+	ROUGHNESS = roughness;
+	METALLIC = metallic;
+	SPECULAR = 0.35;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(normal + right * bump.x + upward * bump.y), 0.0)).xyz);
+}

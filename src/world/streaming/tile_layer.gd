@@ -5,6 +5,8 @@ extends RefCounted
 
 ## Ladeentfernung in Metern vom Betrachter bis zum Kachelrand.
 var radius: float = 500.0
+## Ob die Ladeentfernung mit der Qualitätsstufe wächst und schrumpft.
+var scales_with_quality: bool = true
 ## Gröbere Ebene, die ausgeblendet wird, solange diese Kachel geladen ist.
 var replaces: TileLayer
 ## Dringlichkeit gegenüber anderen Ebenen; kleiner lädt früher.

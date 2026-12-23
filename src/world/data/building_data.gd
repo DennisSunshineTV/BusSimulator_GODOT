@@ -16,3 +16,12 @@ extends Resource
 @export var house_number: String = ""
 ## Unveränderliche Zufallsbasis aus der OSM-Kennung.
 @export var variation: int = 0
+
+## Umschließendes Rechteck; wird beim Aufbau des [WorldIndex] berechnet.
+var bounds: Rect2
+
+
+func update_bounds() -> void:
+	bounds = Rect2(footprint[0], Vector2.ZERO)
+	for point: Vector2 in footprint:
+		bounds = bounds.expand(point)

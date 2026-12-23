@@ -1,6 +1,7 @@
 class_name Benchmark
 extends Node
-## Misst alle Grafikprofile entlang derselben Kamerafahrt.
+## Misst alle Grafikprofile entlang derselben Kamerafahrt in Fahrzeugtempo, damit
+## auch das Nachladen der Umgebung in die Messung eingeht.
 ##
 ## Aufruf: [code]godot --path . -- --benchmark [--benchmark-seconds=8][/code]
 
@@ -58,7 +59,7 @@ func _fly(
 	var previous: int = started
 	var elapsed: float = 0.0
 	while elapsed < seconds:
-		_scene.place_benchmark_camera(elapsed / seconds)
+		_scene.place_benchmark_camera(elapsed)
 		await get_tree().process_frame
 		var now: int = Time.get_ticks_usec()
 		if frames != null:
