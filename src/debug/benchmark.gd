@@ -9,15 +9,11 @@ const _WARMUP_SECONDS: float = 1.5
 const _MIB: float = 1048576.0
 const _MAX_SAMPLES: int = 200000
 
-var _camera: Camera3D
-var _path: Curve3D
-var _target: Vector3
+var _scene: GameScene
 
 
-func _init(camera: Camera3D, path: Curve3D, target: Vector3) -> void:
-	_camera = camera
-	_path = path
-	_target = target
+func _init(scene: GameScene) -> void:
+	_scene = scene
 
 
 ## Führt die Messung durch und gibt zurück, ob das Ergebnis gespeichert wurde.
@@ -62,7 +58,7 @@ func _fly(
 	var previous: int = started
 	var elapsed: float = 0.0
 	while elapsed < seconds:
-		_place_camera(elapsed / seconds)
+		_scene.place_benchmark_camera(elapsed / seconds)
 		await get_tree().process_frame
 		var now: int = Time.get_ticks_usec()
 		if frames != null:
@@ -70,11 +66,6 @@ func _fly(
 			gpu.add(RenderingServer.viewport_get_measured_render_time_gpu(viewport))
 		previous = now
 		elapsed = (now - started) / 1000000.0
-
-
-func _place_camera(fraction: float) -> void:
-	var point: Vector3 = _path.sample_baked(fraction * _path.get_baked_length(), true)
-	_camera.look_at_from_position(point, _target)
 
 
 func _save(results: Array[Dictionary]) -> bool:

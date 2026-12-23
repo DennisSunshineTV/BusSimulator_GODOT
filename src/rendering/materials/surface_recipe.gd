@@ -16,6 +16,7 @@ var roughness_high: float = 0.8
 ## Abdunklung der Vertiefungen (0 = keine).
 var cavity: float = 0.5
 var layers: Array[NoiseLayer] = []
+var pattern: SurfacePattern
 
 
 func _init(p_id: StringName) -> void:
@@ -42,4 +43,6 @@ func fingerprint() -> String:
 			layer.noise.noise_type, layer.noise.fractal_type, layer.noise.fractal_octaves,
 			layer.noise.cellular_distance_function, layer.noise.cellular_return_type
 		])
+	if pattern != null:
+		parts.append_array(pattern.fingerprint())
 	return var_to_str(parts)

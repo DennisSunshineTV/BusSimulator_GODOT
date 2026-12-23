@@ -6,14 +6,15 @@ const _MAIN: PackedScene = preload("res://src/app/main.tscn")
 var _main: Main
 
 
-func _start() -> LookdevStage:
+func _start(scene: String) -> GameScene:
+	LaunchOptions.current().scene = scene
 	_main = _MAIN.instantiate()
 	add_child(_main)
 	await check_eventually(
 		func() -> bool: return SceneLoader.current_scene != null and not SceneLoader.is_loading,
 		20.0, "Startszene bereit"
 	)
-	return SceneLoader.current_scene as LookdevStage
+	return SceneLoader.current_scene
 
 
 func _send_key(key: Key, pressed: bool) -> void:
@@ -32,7 +33,7 @@ func _tap(key: Key) -> void:
 
 
 func test_overlay_and_profile_keys() -> void:
-	await _start()
+	await _start("lookdev")
 	var overlay: PerformanceOverlay = _main.get_node("PerformanceOverlay")
 	check(not overlay.visible, "Anzeige anfangs aus")
 	await _tap(KEY_F3)
@@ -49,7 +50,7 @@ func test_overlay_and_profile_keys() -> void:
 
 
 func test_free_camera_moves_and_stops() -> void:
-	var stage: LookdevStage = await _start()
+	var stage: LookdevStage = await _start("lookdev") as LookdevStage
 	var start: Vector3 = stage.camera.position
 	await _send_key(KEY_W, true)
 	await get_tree().create_timer(0.4).timeout
@@ -64,7 +65,7 @@ func test_free_camera_moves_and_stops() -> void:
 
 
 func test_sun_keys_move_the_sun() -> void:
-	var stage: LookdevStage = await _start()
+	var stage: LookdevStage = await _start("lookdev") as LookdevStage
 	var rig: EnvironmentRig = stage.get_node("EnvironmentRig")
 	var before: float = rig.sun_azimuth
 	await _send_key(KEY_RIGHT, true)
@@ -74,3 +75,19 @@ func test_sun_keys_move_the_sun() -> void:
 	check_near(
 		rig.sun_elevation, 55.0 * sin(deg_to_rad(rig.sun_azimuth - 90.0)), 0.01, "Sonnenbogen"
 	)
+
+
+func test_world_starts_and_streams() -> void:
+	var world: GameWorld = await _start("world") as GameWorld
+	check(world != null, "Spielwelt ist die Startszene")
+	if world == null:
+		return
+	check(world.streamer.is_idle(), "Umgebung vollständig geladen")
+	var before: int = world.streamer.loaded_tile_count()
+	check(before > 50, "Kacheln geladen (%d)" % before)
+	# Quer durch das Gebiet springen: alte Kacheln müssen verschwinden, neue kommen.
+	for target: Vector2 in [Vector2(2590, -640), Vector2(-2418, 500)] as Array[Vector2]:
+		world.streamer.set_process(false)
+		world.streamer.update_focus(Vector3(target.x, 200.0, target.y))
+		await check_eventually(world.streamer.is_idle, 20.0, "Kacheln um %s geladen" % target)
+		check(world.streamer.loaded_tile_count() < before * 2, "Entfernte Kacheln entladen")

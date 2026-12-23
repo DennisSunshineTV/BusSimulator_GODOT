@@ -164,7 +164,6 @@ func _build_junction(center: Vector3, arms: Array[Arm]) -> void:
 	junctions.append(junction)
 
 
-
 ## Dicht beieinander liegende Abzweige lassen keinen Platz für Ausrundungen und
 ## ergeben sich überschneidende Umrisse. Dann gilt die konvexe Hülle der Einmündungen.
 static func _repair_outline(junction: RoadJunction, arms: Array[Arm]) -> void:
@@ -183,11 +182,35 @@ static func _repair_outline(junction: RoadJunction, arms: Array[Arm]) -> void:
 	var hull: PackedVector2Array = Geometry2D.convex_hull(flat)
 	if hull.size() > 1 and hull[0] == hull[-1]:
 		hull.remove_at(hull.size() - 1)
+	var area: float = 0.0
+	for index: int in hull.size():
+		area += hull[index - 1].cross(hull[index])
+	if area > 0.0:
+		hull.reverse()
 	junction.outline.clear()
 	junction.corners.clear()
 	junction.corner_sidewalks.clear()
 	for point: Vector2 in hull:
 		junction.outline.append(Vector3(point.x, heights[point], point.y))
+	for index: int in junction.outline.size():
+		_add_hull_corner(junction, arms, junction.outline[index - 1], junction.outline[index])
+
+
+## Bordstein entlang einer Hüllkante, sofern dort keine Straße einmündet.
+static func _add_hull_corner(
+	junction: RoadJunction, arms: Array[Arm], from: Vector3, to: Vector3
+) -> void:
+	var sidewalks: Vector2 = Vector2.ZERO
+	for arm: Arm in arms:
+		if from.is_equal_approx(arm.edge_right) and to.is_equal_approx(arm.edge_left):
+			return
+		if from.is_equal_approx(arm.edge_left):
+			sidewalks.x = arm.sidewalk_left
+		if to.is_equal_approx(arm.edge_right):
+			sidewalks.y = arm.sidewalk_right
+	junction.corners.append(PackedVector3Array([from, to]))
+	junction.corner_sidewalks.append(sidewalks)
+
 
 static func _mark_priority(arm: Arm, best: WorldTypes.RoadClass) -> void:
 	var road_class: WorldTypes.RoadClass = arm.segment.road_class

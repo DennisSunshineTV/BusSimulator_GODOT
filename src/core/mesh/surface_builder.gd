@@ -1,0 +1,117 @@
+class_name SurfaceBuilder
+extends RefCounted
+## Sammelt Eckpunkte einer Mesh-Oberfläche. Für Hintergrundthreads geeignet.
+##
+## Dreiecke werden von vorn gesehen im Uhrzeigersinn erwartet (Godot-Konvention).
+
+var vertices: PackedVector3Array = []
+var normals: PackedVector3Array = []
+var uvs: PackedVector2Array = []
+var colors: PackedColorArray = []
+## Vier frei belegbare Werte je Eckpunkt (CUSTOM0 im Shader).
+var custom: PackedFloat32Array = []
+var indices: PackedInt32Array = []
+
+
+func is_empty() -> bool:
+	return indices.is_empty()
+
+
+func add_vertex(position: Vector3, normal: Vector3, uv: Vector2, color: Color = Color.WHITE) -> int:
+	vertices.append(position)
+	normals.append(normal)
+	uvs.append(uv)
+	colors.append(color)
+	return vertices.size() - 1
+
+
+func add_custom(value: Vector4) -> void:
+	custom.append(value.x)
+	custom.append(value.y)
+	custom.append(value.z)
+	custom.append(value.w)
+
+
+func add_triangle(a: int, b: int, c: int) -> void:
+	indices.append(a)
+	indices.append(b)
+	indices.append(c)
+
+
+## Ebenes Viereck; Ecken von vorn gesehen im Uhrzeigersinn, UV-Rechteck von a nach c.
+func add_quad(
+	a: Vector3, b: Vector3, c: Vector3, d: Vector3, uv: Rect2, color: Color = Color.WHITE
+) -> void:
+	var normal: Vector3 = (c - a).cross(b - a).normalized()
+	var first: int = add_vertex(a, normal, uv.position, color)
+	add_vertex(b, normal, Vector2(uv.end.x, uv.position.y), color)
+	add_vertex(c, normal, uv.end, color)
+	add_vertex(d, normal, Vector2(uv.position.x, uv.end.y), color)
+	add_triangle(first, first + 1, first + 2)
+	add_triangle(first, first + 2, first + 3)
+
+
+## Quader; [param basis] enthält die halben Kantenlängen als Achsen.
+func add_box(center: Vector3, basis: Basis, color: Color = Color.WHITE) -> void:
+	for axis: int in 3:
+		var n: Vector3 = basis[axis]
+		var u: Vector3 = basis[(axis + 1) % 3]
+		var v: Vector3 = basis[(axis + 2) % 3]
+		var size: Rect2 = Rect2(0.0, 0.0, u.length() * 2.0, v.length() * 2.0)
+		add_quad(center + n - u + v, center + n + u + v, center + n + u - v, center + n - u - v, size, color)
+		add_quad(center - n + u + v, center - n - u + v, center - n - u - v, center - n + u - v, size, color)
+
+
+func append_to(mesh: ArrayMesh, material: Material, with_tangents: bool = false) -> void:
+	if is_empty():
+		return
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var flags: int = 0
+	if not custom.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM0] = custom
+		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if with_tangents:
+		arrays[Mesh.ARRAY_TANGENT] = _tangents()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
+
+
+## Tangenten aus dem ersten UV-Dreieck je Eckpunkt; genügt für ebene Flächen.
+func _tangents() -> PackedFloat32Array:
+	var result: PackedFloat32Array = []
+	result.resize(vertices.size() * 4)
+	for index: int in range(0, indices.size(), 3):
+		var a: int = indices[index]
+		var b: int = indices[index + 1]
+		var c: int = indices[index + 2]
+		var edge1: Vector3 = vertices[b] - vertices[a]
+		var edge2: Vector3 = vertices[c] - vertices[a]
+		var uv1: Vector2 = uvs[b] - uvs[a]
+		var uv2: Vector2 = uvs[c] - uvs[a]
+		var area: float = uv1.cross(uv2)
+		if absf(area) < 0.0000001:
+			continue
+		var tangent: Vector3 = ((edge1 * uv2.y - edge2 * uv1.y) / area).normalized()
+		var bitangent: Vector3 = (edge2 * uv1.x - edge1 * uv2.x) / area
+		for corner: int in [a, b, c] as Array[int]:
+			var side: float = -1.0 if normals[corner].cross(tangent).dot(bitangent) > 0.0 else 1.0
+			result[corner * 4] = tangent.x
+			result[corner * 4 + 1] = tangent.y
+			result[corner * 4 + 2] = tangent.z
+			result[corner * 4 + 3] = side
+	return result
+
+
+## Dreiecke für Kollisionsformen.
+func faces() -> PackedVector3Array:
+	var result: PackedVector3Array = []
+	result.resize(indices.size())
+	for index: int in indices.size():
+		result[index] = vertices[indices[index]]
+	return result

@@ -27,6 +27,7 @@ const _SUN_DEGREES_PER_SECOND: float = 12.0
 @onready var _environment_rig: EnvironmentRig = $EnvironmentRig
 
 var _materials: MaterialLibrary = MaterialLibrary.shared()
+var _benchmark_path: Curve3D
 
 
 func prepare(progress: LoadProgress) -> void:
@@ -48,19 +49,27 @@ func _process(delta: float) -> void:
 		_set_sun(azimuth)
 
 
-static func create_views() -> Array[LookdevView]:
+func test_views() -> Array[TestView]:
 	return [
-		LookdevView.new("overview", Vector3(0, 2.2, 4), Vector3(0, 1.3, -6), 215.0),
-		LookdevView.new("materials", Vector3(1.6, 1.5, -2.2), Vector3(2.2, 1.05, -4.9), 215.0),
-		LookdevView.new("asphalt", Vector3(-2, 1.1, 1.5), Vector3(-2.6, 0, -0.6), 215.0),
-		LookdevView.new("shelter", Vector3(4.5, 1.7, -10.2), Vector3(-6, 1.4, -13), 215.0),
-		LookdevView.new("evening", Vector3(14, 2.6, 3), Vector3(-10, 1.2, -8), 262.0),
+		TestView.new("overview", Vector3(0, 2.2, 4), Vector3(0, 1.3, -6), 215.0),
+		TestView.new("materials", Vector3(1.6, 1.5, -2.2), Vector3(2.2, 1.05, -4.9), 215.0),
+		TestView.new("asphalt", Vector3(-2, 1.1, 1.5), Vector3(-2.6, 0, -0.6), 215.0),
+		TestView.new("shelter", Vector3(4.5, 1.7, -10.2), Vector3(-6, 1.4, -13), 215.0),
+		TestView.new("evening", Vector3(14, 2.6, 3), Vector3(-10, 1.2, -8), 262.0),
 	]
 
 
-func show_view(view: LookdevView) -> void:
+func show_view(view: TestView) -> void:
 	camera.look_at_from_position(view.position, view.target)
 	_set_sun(view.sun_azimuth)
+	await get_tree().process_frame
+
+
+func place_benchmark_camera(fraction: float) -> void:
+	if _benchmark_path == null:
+		_benchmark_path = create_camera_path()
+	var length: float = _benchmark_path.get_baked_length()
+	camera.look_at_from_position(_benchmark_path.sample_baked(fraction * length, true), CAMERA_TARGET)
 
 
 ## Kreisbahn um den Prüfstand für den Benchmark.

@@ -36,6 +36,7 @@ const _KINDS: Dictionary[String, WorldTypes.BuildingKind] = {
 const _TREE_ROW_SPACING: float = 9.0
 const _LAMP_SPACING: float = 34.0
 const _SAME_STOP_DISTANCE: float = 9.0
+const _TOWN_BUILDING_DISTANCE: float = 24.0
 
 var buildings: Array[BuildingData] = []
 var points: Array[WorldPoint] = []
@@ -365,7 +366,9 @@ func _is_free(position: Vector2, distance: float) -> bool:
 func _detect_town(segment: RoadSegment, ground: GroundBuilder) -> void:
 	var inside: int = 0
 	for point: Vector3 in segment.points:
-		inside += 1 if ground.is_built_up(Vector2(point.x, point.z)) else 0
+		var place: Vector2 = Vector2(point.x, point.z)
+		if ground.is_built_up(place) or not _is_free(place, _TOWN_BUILDING_DISTANCE):
+			inside += 1
 	segment.in_town = (
 		segment.road_class > WorldTypes.RoadClass.LINK and inside * 2 > segment.points.size()
 	)

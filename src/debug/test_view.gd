@@ -1,6 +1,6 @@
-class_name LookdevView
+class_name TestView
 extends RefCounted
-## Feste Kameraposition mit Sonnenstand.
+## Feste Kameraposition mit Sonnenstand für reproduzierbare Aufnahmen.
 
 var id: String
 var position: Vector3

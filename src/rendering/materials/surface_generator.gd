@@ -16,6 +16,8 @@ static func generate(recipe: SurfaceRecipe) -> SurfaceImages:
 	tint.resize(size * size)
 	for layer: NoiseLayer in recipe.layers:
 		_accumulate(layer, size, height, tint)
+	if recipe.pattern != null:
+		recipe.pattern.accumulate(size, height, tint)
 	_normalize(height)
 	_normalize(tint)
 

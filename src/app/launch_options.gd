@@ -9,9 +9,15 @@ var benchmark_seconds: float = 8.0
 var capture_views: bool = false
 ## Erzwungene Qualitätsstufe (low, medium, high, ultra) für automatisierte Läufe.
 var quality: String = ""
+## Startszene: world oder lookdev.
+var scene: String = "world"
+## Kommagetrennte Auswahl von Prüfansichten; leer nimmt alle auf.
+var views: String = ""
 var run_tests: bool = false
 ## Einzelne Testgruppe (unit, integration); leer führt alle aus.
 var suite: String = ""
+## Nur Testdateien, deren Name diesen Text enthält.
+var only: String = ""
 
 static var _current: LaunchOptions
 
@@ -37,12 +43,18 @@ static func parse(arguments: PackedStringArray) -> LaunchOptions:
 				options.capture_views = true
 			"--overlay":
 				options.overlay = true
+			"--scene":
+				options.scene = value
+			"--views":
+				options.views = value
 			"--quality":
 				options.quality = value.to_upper()
 			"--tests":
 				options.run_tests = true
 			"--suite":
 				options.suite = value
+			"--only":
+				options.only = value
 			_:
 				GameLog.warning("Start", "Unbekanntes Argument: %s" % argument)
 	return options

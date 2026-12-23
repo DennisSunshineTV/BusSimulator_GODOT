@@ -17,6 +17,8 @@ static var _shared: MaterialLibrary
 
 var _materials: Dictionary[StringName, BaseMaterial3D] = {}
 var _world_mapped: Dictionary[StringName, BaseMaterial3D] = {}
+## Bilddaten bleiben erhalten, bis die Texturfelder des Geländes gebaut sind.
+var _images: Dictionary[StringName, SurfaceImages] = {}
 var _open_jobs: int = 0
 var _total_jobs: int = 0
 
@@ -75,6 +77,7 @@ func _on_images_ready(
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	material.uv1_scale = Vector3.ONE / recipe.tile_size
 	_materials[recipe.id] = material
+	_images[recipe.id] = images
 
 	_open_jobs -= 1
 	progress.report(1.0 - _open_jobs / float(_total_jobs), "Oberflächen werden berechnet")
@@ -112,3 +115,44 @@ func _plain(id: StringName, color: Color, roughness: float) -> StandardMaterial3
 	material.roughness = roughness
 	_materials[id] = material
 	return material
+
+
+## Fasst Oberflächen zu Texturfeldern zusammen:
+## Farbe, Normalen, ORM.
+func create_texture_arrays(ids: Array[StringName]) -> Array[Texture2DArray]:
+	var albedo: Array[Image] = []
+	var normal: Array[Image] = []
+	var orm: Array[Image] = []
+	for id: StringName in ids:
+		var images: SurfaceImages = _images[id]
+		albedo.append(_resized(images.albedo))
+		normal.append(_resized(images.normal))
+		orm.append(_resized(images.orm))
+	var result: Array[Texture2DArray] = []
+	for list: Array[Image] in [albedo, normal, orm] as Array[Array]:
+		var texture: Texture2DArray = Texture2DArray.new()
+		texture.create_from_images(list)
+		result.append(texture)
+	return result
+
+
+## Kachelgröße einer Oberfläche in Metern.
+func tile_size_of(id: StringName) -> float:
+	return 1.0 / get_material(id).uv1_scale.x
+
+
+## Gibt die nur für Texturfelder benötigten Bilddaten frei.
+func release_images() -> void:
+	_images.clear()
+
+
+## Alle Ebenen eines Texturfelds brauchen dieselbe Auflösung.
+static func _resized(image: Image) -> Image:
+	const SIZE: int = 512
+	if image.get_width() == SIZE:
+		return image
+	var copy: Image = image.duplicate()
+	copy.clear_mipmaps()
+	copy.resize(SIZE, SIZE, Image.INTERPOLATE_LANCZOS)
+	copy.generate_mipmaps()
+	return copy

@@ -2,7 +2,10 @@ class_name Main
 extends Node
 ## Wurzel der Anwendung: startet das Spiel und bleibt über alle Szenenwechsel bestehen.
 
-const _START_SCENE: String = "res://src/debug/lookdev/lookdev_stage.tscn"
+const _SCENES: Dictionary[String, String] = {
+	"world": "res://src/world/game_world.tscn",
+	"lookdev": "res://src/debug/lookdev/lookdev_stage.tscn",
+}
 
 @onready var _scene_host: Node = $SceneHost
 @onready var _loading_screen: LoadingScreen = $LoadingScreen
@@ -15,14 +18,14 @@ func _ready() -> void:
 	if options.is_automated() and Graphics.Quality.has(options.quality):
 		var level: Graphics.Quality = Graphics.Quality[options.quality]
 		Graphics.select_quality(level)
-	var scene: GameScene = await SceneLoader.change_scene(_START_SCENE)
-	if options.is_automated() and scene != null:
-		# Messungen und Aufnahmen erst ohne Ladebildschirm im Bild.
-		await _loading_screen.closed
-	if options.benchmark:
-		await _run_benchmark(scene as LookdevStage)
-	elif options.capture_views:
-		await _capture_views(scene as LookdevStage)
+	var path: String = _SCENES.get(options.scene, _SCENES["world"])
+	var scene: GameScene = await SceneLoader.change_scene(path)
+	if options.benchmark or options.capture_views:
+		var succeeded: bool = scene != null and await _run_automation(scene, options)
+		# Erst im nächsten Bild beenden, damit laufende Coroutinen und die
+		# aktuelle Bildausgabe vorher abgeschlossen sind.
+		await get_tree().process_frame
+		get_tree().quit(0 if succeeded else 1)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -32,29 +35,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		Graphics.select_next_quality()
 
 
-func _run_benchmark(stage: LookdevStage) -> void:
-	var succeeded: bool = false
-	if stage != null:
-		stage.camera.set_process(false)
-		var benchmark: Benchmark = Benchmark.new(
-			stage.camera, stage.create_camera_path(), LookdevStage.CAMERA_TARGET
-		)
-		add_child(benchmark)
-		succeeded = await benchmark.run(LaunchOptions.current().benchmark_seconds)
-	await _quit(succeeded)
-
-
-func _capture_views(stage: LookdevStage) -> void:
-	var succeeded: bool = false
-	if stage != null:
+func _run_automation(scene: GameScene, options: LaunchOptions) -> bool:
+	# Messungen und Aufnahmen erst ohne Ladebildschirm im Bild.
+	await _loading_screen.closed
+	scene.set_process(false)
+	if options.capture_views:
 		var capture: ViewCapture = ViewCapture.new()
 		add_child(capture)
-		succeeded = await capture.run(stage)
-	await _quit(succeeded)
-
-
-## Beendet das Programm erst im nächsten Bild, damit laufende Coroutinen und die
-## aktuelle Bildausgabe vorher abgeschlossen sind.
-func _quit(succeeded: bool) -> void:
-	await get_tree().process_frame
-	get_tree().quit(0 if succeeded else 1)
+		return await capture.run(scene, options.views)
+	var benchmark: Benchmark = Benchmark.new(scene)
+	add_child(benchmark)
+	return await benchmark.run(options.benchmark_seconds)

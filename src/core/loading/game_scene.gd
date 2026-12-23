@@ -8,3 +8,18 @@ extends Node3D
 
 func prepare(_progress: LoadProgress) -> void:
 	await get_tree().process_frame
+
+
+## Feste Ansichten für [ViewCapture].
+func test_views() -> Array[TestView]:
+	return []
+
+
+## Stellt Kamera und Sonne ein und wartet, bis alles Sichtbare geladen ist.
+func show_view(_view: TestView) -> void:
+	await get_tree().process_frame
+
+
+## Setzt die Kamera auf ihre Position der Messfahrt (0–1).
+func place_benchmark_camera(_fraction: float) -> void:
+	pass

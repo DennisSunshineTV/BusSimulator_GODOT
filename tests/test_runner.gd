@@ -8,10 +8,12 @@ const _SUITES: PackedStringArray = ["unit", "integration"]
 
 var _total: int = 0
 var _failed: int = 0
+var _errors: ErrorCollector = ErrorCollector.new()
 
 
 func _ready() -> void:
 	var started: int = Time.get_ticks_msec()
+	OS.add_logger(_errors)
 	var selected: String = LaunchOptions.current().suite
 	for suite: String in _SUITES:
 		if selected.is_empty() or selected == suite:
@@ -21,12 +23,16 @@ func _ready() -> void:
 	print("\n%d Tests, %d fehlgeschlagen, %d ms" % [
 		_total, _failed, Time.get_ticks_msec() - started
 	])
+	OS.remove_logger(_errors)
 	get_tree().quit(0 if _failed == 0 and _total > 0 else 1)
 
 
 func _run_suite(directory: String) -> void:
 	for file_name: String in DirAccess.get_files_at(directory):
-		if file_name.begins_with("test_") and file_name.ends_with(".gd"):
+		if (
+			file_name.begins_with("test_") and file_name.ends_with(".gd")
+			and (LaunchOptions.current().only.is_empty() or LaunchOptions.current().only in file_name)
+		):
 			await _run_file(directory.path_join(file_name))
 
 
@@ -46,6 +52,7 @@ func _run_file(path: String) -> void:
 		# Ein Laufzeitfehler bricht die Methode ab, bevor sie etwas prüft.
 		if test.checks == 0:
 			test.failures.append("keine Prüfung ausgeführt")
+		test.failures.append_array(_errors.take())
 		_report(test.failures.is_empty(), method_name, test.failures)
 		test.queue_free()
 		await get_tree().process_frame
