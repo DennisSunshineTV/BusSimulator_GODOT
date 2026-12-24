@@ -15,10 +15,9 @@ const int SOLAR = 7;
 const int LOUVER = 8;
 const int CLOCK = 9;
 
-// Angezeigte Uhrzeit der Turmuhren in Stunden.
-uniform float clock_hours = 14.6;
-// Anteil beleuchteter Räume (Nacht).
-uniform float lit_share : hint_range(0.0, 1.0) = 0.0;
+#include "res://src/rendering/weather/surface.gdshaderinc"
+// Helligkeit der Laternen, Anteil beleuchteter Räume, Uhrzeit in Stunden.
+global uniform vec4 town_lights;
 
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -188,8 +187,8 @@ void fragment() {
 			float tick = abs(fract(angle / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * radius;
 			if (radius > 0.72 && radius < 0.88 && tick < 0.035) { albedo = vec3(0.03); }
 			if (radius > 0.93) { albedo = vec3(0.35, 0.25, 0.08); }
-			float hour = clock_hours / 12.0 * TAU;
-			float minute = fract(clock_hours) * TAU;
+			float hour = town_lights.z / 12.0 * TAU;
+			float minute = fract(town_lights.z) * TAU;
 			vec2 hour_hand = vec2(sin(hour), cos(hour));
 			vec2 minute_hand = vec2(sin(minute), cos(minute));
 			float along = dot(p, hour_hand);
@@ -219,9 +218,19 @@ void fragment() {
 			}
 			albedo = mix(albedo, room, glass);
 			roughness = mix(roughness, kind == ARCHED ? 0.18 : 0.04, glass);
-			float lit = step(hash(seed * 41.0), lit_share);
-			emission = vec3(1.0, 0.72, 0.42) * lit * glass * (0.4 + room * 6.0);
+			// Läden bleiben abends länger hell, Kirchenfenster schimmern nur.
+			float share = kind == SHOP ? min(town_lights.y * 1.8, 1.0) : (kind == ARCHED ? town_lights.y * 0.4 : town_lights.y);
+			float lit = smoothstep(0.0, 0.02, share - hash(seed * 41.0));
+			float tone = hash(seed * 53.0);
+			vec3 lamp = tone < 0.7 ? vec3(1.0, 0.66, 0.34) : (tone < 0.92 ? vec3(1.0, 0.83, 0.62) : vec3(0.45, 0.6, 1.0));
+			float level = mix(0.55, 1.25, hash(seed * 67.0)) * mix(0.75, 1.15, behind.y / size.y);
+			emission = lamp * lit * glass * level * 1.4 * (0.05 + room * 0.95);
 		}
+	}
+	if (normal.y > 0.2) {
+		float cover = snow_cover(normal.y + 0.1, hash(floor(UV.x * 3.0) + opening.w), ground_weather.z);
+		lay_snow(albedo, roughness, metallic, cover);
+		emission *= 1.0 - cover;
 	}
 	ALBEDO = albedo;
 	EMISSION = emission;

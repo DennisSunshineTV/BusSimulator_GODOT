@@ -13,6 +13,7 @@ const _GROUND_SURFACES: Array[StringName] = [
 ]
 const _FACADE_SHADER: Shader = preload("res://src/world/buildings/facade.gdshader")
 const _WIRE_SHADER: Shader = preload("res://src/world/props/wire.gdshader")
+const _LAMP_LENS_SHADER: Shader = preload("res://src/world/props/lamp_lens.gdshader")
 const _WATER_SHADER: Shader = preload("res://src/world/water/water.gdshader")
 const _OPENING_SHADER: Shader = preload("res://src/world/buildings/opening.gdshader")
 ## Reihenfolge entspricht BuildingStyle.Layer.
@@ -35,18 +36,19 @@ const _ROAD_SURFACES: Dictionary[WorldTypes.Surface, StringName] = {
 static var _ground_arrays: Array[Texture2DArray] = []
 static var _facade_arrays: Array[Texture2DArray] = []
 static var _facade_gains: PackedFloat32Array = []
-static var _macro_noise: ImageTexture
 static var _crack_map: ImageTexture
 
 var terrain: ShaderMaterial = ShaderMaterial.new()
 var horizon: ShaderMaterial = ShaderMaterial.new()
-var sidewalk: Material
-var concrete: Material
-var metal: StandardMaterial3D = StandardMaterial3D.new()
-var zinc: StandardMaterial3D = StandardMaterial3D.new()
+var sidewalk: ShaderMaterial
+var concrete: ShaderMaterial
+var metal: ShaderMaterial
+var zinc: ShaderMaterial
 ## Lackierte Teile; Farbe aus den Eckpunkten.
-var paint: StandardMaterial3D = StandardMaterial3D.new()
+var paint: ShaderMaterial
 var glass: StandardMaterial3D = StandardMaterial3D.new()
+## Leuchtscheiben der Straßenlaternen.
+var lamp_lens: ShaderMaterial = ShaderMaterial.new()
 var wire: ShaderMaterial = ShaderMaterial.new()
 var water: ShaderMaterial = ShaderMaterial.new()
 var facade: ShaderMaterial = ShaderMaterial.new()
@@ -67,40 +69,29 @@ func create(world: WorldData) -> void:
 		for id: StringName in _FACADE_SURFACES:
 			var tone: float = 1.0 if id in _COLORED_SURFACES else 1.0 / _library.mean_luminance(id)
 			_facade_gains.append(tone)
-		_macro_noise = _create_macro_noise()
 		_crack_map = _create_crack_map()
 	_create_terrain(world)
 	_create_facades()
 	horizon.shader = _HORIZON_SHADER
-	horizon.set_shader_parameter(&"macro_noise", _macro_noise)
+	horizon.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	for surface: WorldTypes.Surface in _ROAD_SURFACES:
 		_roads[surface] = _create_road(_ROAD_SURFACES[surface], surface == WorldTypes.Surface.ASPHALT)
-	sidewalk = _library.get_material(SurfaceRecipes.SIDEWALK)
-	concrete = _library.get_material(SurfaceRecipes.CONCRETE)
-	metal.albedo_color = Color(0.56, 0.58, 0.6)
-	metal.metallic = 0.85
-	metal.roughness = 0.45
-	zinc.albedo_color = Color(0.42, 0.43, 0.45)
-	zinc.metallic = 0.6
-	zinc.roughness = 0.5
-	zinc.cull_mode = BaseMaterial3D.CULL_DISABLED
-	paint.vertex_color_use_as_albedo = true
-	paint.vertex_color_is_srgb = true
-	paint.roughness = 0.5
+	sidewalk = _library.create_weathered(SurfaceRecipes.SIDEWALK)
+	concrete = _library.create_weathered(SurfaceRecipes.CONCRETE)
+	metal = _library.create_weathered_plain(Color(0.56, 0.58, 0.6), 0.45, 0.85)
+	zinc = _library.create_weathered_plain(Color(0.42, 0.43, 0.45), 0.5, 0.6)
+	paint = _library.create_weathered_plain(Color.WHITE, 0.5, 0.0, true)
 	glass.albedo_color = Color(0.55, 0.62, 0.62, 0.22)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.roughness = 0.05
+	lamp_lens.shader = _LAMP_LENS_SHADER
 	wire.shader = _WIRE_SHADER
 	water.shader = _WATER_SHADER
-	water.set_shader_parameter(&"macro_noise", _macro_noise)
+	water.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:
 	return _roads[surface]
-
-
-static func macro_noise() -> ImageTexture:
-	return _macro_noise
 
 
 func _create_terrain(world: WorldData) -> void:
@@ -108,7 +99,7 @@ func _create_terrain(world: WorldData) -> void:
 	terrain.set_shader_parameter(&"albedo_maps", _ground_arrays[0])
 	terrain.set_shader_parameter(&"normal_maps", _ground_arrays[1])
 	terrain.set_shader_parameter(&"orm_maps", _ground_arrays[2])
-	terrain.set_shader_parameter(&"macro_noise", _macro_noise)
+	terrain.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	var map: Image = Image.create_from_data(
 		world.grid_size.x, world.grid_size.y, false, Image.FORMAT_R8, world.ground
 	)
@@ -127,7 +118,7 @@ func _create_facades() -> void:
 	facade.set_shader_parameter(&"albedo_maps", _facade_arrays[0])
 	facade.set_shader_parameter(&"normal_maps", _facade_arrays[1])
 	facade.set_shader_parameter(&"orm_maps", _facade_arrays[2])
-	facade.set_shader_parameter(&"macro_noise", _macro_noise)
+	facade.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	var tiles: PackedFloat32Array = []
 	for id: StringName in _FACADE_SURFACES:
 		tiles.append(_library.tile_size_of(id))
@@ -143,29 +134,11 @@ func _create_road(id: StringName, asphalt: bool) -> ShaderMaterial:
 	material.set_shader_parameter(&"albedo_map", source.albedo_texture)
 	material.set_shader_parameter(&"normal_map", source.normal_texture)
 	material.set_shader_parameter(&"orm_map", source.orm_texture)
-	material.set_shader_parameter(&"macro_noise", _macro_noise)
+	material.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	material.set_shader_parameter(&"crack_map", _crack_map)
 	material.set_shader_parameter(&"tile_size", _library.tile_size_of(id))
 	material.set_shader_parameter(&"wear", 1.0 if asphalt else 0.0)
 	return material
-
-
-## Zwei unabhängige, großflächige Rauschfelder in Rot und Grün.
-static func _create_macro_noise() -> ImageTexture:
-	const SIZE: int = 256
-	var channels: Array[PackedByteArray] = []
-	for seed_value: int in [501, 502] as Array[int]:
-		var noise: FastNoiseLite = FastNoiseLite.new()
-		noise.seed = seed_value
-		noise.frequency = 5.0 / SIZE
-		noise.fractal_octaves = 5
-		channels.append(noise.get_seamless_image(SIZE, SIZE).get_data())
-	var data: PackedByteArray = []
-	data.resize(SIZE * SIZE * 2)
-	for index: int in SIZE * SIZE:
-		data[index * 2] = channels[0][index]
-		data[index * 2 + 1] = channels[1][index]
-	return _with_mipmaps(Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RG8, data))
 
 
 ## Dünne Risslinien aus den Rändern eines verzerrten Zellmusters.

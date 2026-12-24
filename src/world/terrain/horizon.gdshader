@@ -1,6 +1,8 @@
 shader_type spatial;
 // Landschaft außerhalb des Spielgebiets: Feld-, Wiesen- und Waldflächen aus der Ferne.
 
+#include "res://src/rendering/weather/surface.gdshaderinc"
+
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
 
 varying vec3 world_position;
@@ -38,7 +40,11 @@ void fragment() {
 	} else if (kind < 0.72) {
 		color = vec3(0.15, 0.1, 0.06);
 	}
-	ALBEDO = color * mix(0.75, 1.2, texture(macro_noise, world_position.xz / 700.0).r);
+	bool is_forest = kind < 0.3;
+	color = wither(color, season_state.z * 0.75);
+	color *= mix(0.75, 1.2, texture(macro_noise, world_position.xz / 700.0).r);
+	color *= mix(1.0, 0.7, ground_weather.x);
+	ALBEDO = mix(color, SNOW_COLOR, ground_weather.z * (is_forest ? 0.25 : 0.92));
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.1;
 }

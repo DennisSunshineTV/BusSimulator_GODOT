@@ -40,6 +40,14 @@ extends Resource
 @export var volumetric_fog_size: int = 64
 @export var volumetric_fog_depth: int = 64
 
+## Abtastschritte je Sehstrahl durch die Wolken.
+@export var cloud_steps: int = 32
+## Tropfen oder Flocken im Umkreis der Kamera.
+@export var precipitation_count: int = 14000
+## Straßenlaternen in der Nähe, die ihre Umgebung wirklich beleuchten.
+@export var lamp_lights: int = 24
+## Wie viele davon Schatten werfen.
+@export var lamp_shadows: int = 2
 @export_group("Geometrie")
 ## Größter zulässiger LOD-Fehler in Pixeln. Kleiner heißt feiner.
 @export_range(0.25, 8.0, 0.25) var mesh_lod_threshold: float = 1.0

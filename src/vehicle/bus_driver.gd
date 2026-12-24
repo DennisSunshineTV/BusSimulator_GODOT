@@ -65,9 +65,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif InputActions.is_triggered(event, InputActions.HAZARD):
 		equipment.toggle_indicator(BusEquipment.Indicator.HAZARD)
 	elif InputActions.is_triggered(event, InputActions.LOW_BEAM):
-		equipment.low_beam = not equipment.low_beam
+		equipment.toggle_low_beam()
 	elif InputActions.is_triggered(event, InputActions.CABIN_LIGHT):
-		equipment.cabin_light = not equipment.cabin_light
+		equipment.toggle_cabin_light()
+	elif InputActions.is_triggered(event, InputActions.WIPERS):
+		equipment.cycle_wipers()
 	elif InputActions.is_triggered(event, InputActions.KNEEL):
 		equipment.toggle_kneeling(speed)
 	elif InputActions.is_triggered(event, InputActions.ALL_DOORS):

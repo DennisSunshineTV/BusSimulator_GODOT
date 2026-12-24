@@ -2,6 +2,8 @@ shader_type spatial;
 // Gelände: mischt Bodenarten aus einer Weltkarte mit unregelmäßigen Rändern.
 // COLOR.r erzwingt Schotter (Bankette am Straßenrand).
 
+#include "res://src/rendering/weather/surface.gdshaderinc"
+
 const int GROUND_COUNT = 10;
 const int GRAVEL = 6;
 
@@ -82,11 +84,24 @@ void fragment() {
 	}
 
 	float shade = mix(0.78, 1.18, broad.r) * mix(0.88, 1.12, medium.r);
-	ALBEDO = albedo * shade * mix(vec3(1.0), vec3(1.07, 1.0, 0.86), broad.g * 0.7);
-	AO = orm.r;
-	ROUGHNESS = orm.g;
-	SPECULAR = 0.25;
-	vec3 normal = normalize(world_normal);
-	vec3 detail = vec3(bump.x, 0.0, -bump.y);
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(normal + detail), 0.0)).xyz);
+	vec3 color = albedo * shade * mix(vec3(1.0), vec3(1.07, 1.0, 0.86), broad.g * 0.7);
+	color = wither(color, season_state.z * 0.75 * (1.0 - COLOR.r));
+	float roughness = orm.g;
+	float dry_roughness = roughness;
+	float metallic = 0.0;
+	vec3 up = normalize(world_normal);
+	vec3 normal = normalize(up + vec3(bump.x, 0.0, -bump.y));
+	soak(color, roughness, 0.7, ground_weather.x * 0.85);
+	// Halme und Krume streuen auch nass; nur offener Boden glänzt etwas.
+	roughness = max(roughness, dry_roughness * 0.78);
+	// Zuletzt ragen Schollen und Halme aus der Decke.
+	float cover = snow_cover(up.y, clamp(medium.r * 0.45 + fine.g * 0.35 + (1.0 - orm.r) * 0.6, 0.0, 1.0), ground_weather.z);
+	lay_snow(color, roughness, metallic, cover);
+	vec3 drift = vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.3 * (1.0 - far);
+	normal = normalize(mix(normal, normalize(up + drift), cover * 0.9));
+	ALBEDO = color;
+	AO = mix(orm.r, 1.0, cover);
+	ROUGHNESS = roughness;
+	SPECULAR = mix(0.25, 0.4, ground_weather.x);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }

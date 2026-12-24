@@ -4,6 +4,7 @@ render_mode cull_disabled;
 // Höhe und Bodenart kommen aus den Weltkarten, daher ist kein Nachladen nötig.
 
 #include "wind.gdshaderinc"
+#include "res://src/rendering/weather/surface.gdshaderinc"
 
 const int MEADOW = 0;
 const int LAWN = 1;
@@ -64,8 +65,9 @@ void vertex() {
 			size = 0.075;
 			color = vec3(0.075, 0.12, 0.03);
 		} else if (ground == CROP) {
-			size = 0.62;
-			color = vec3(0.2, 0.21, 0.06);
+			// Im Winter steht nur die junge Saat.
+			size = mix(0.62, 0.1, season_state.z);
+			color = mix(vec3(0.2, 0.21, 0.06), vec3(0.09, 0.14, 0.035), season_state.z);
 		} else if (ground == STUBBLE) {
 			size = choice < 0.6 ? 0.13 : 0.0;
 			color = vec3(0.36, 0.28, 0.13);
@@ -80,6 +82,11 @@ void vertex() {
 	}
 	float distance_to_eye = distance(place, CAMERA_POSITION_WORLD.xz);
 	size *= mix(0.65, 1.3, hash(cell + 211.0)) * (1.0 - smoothstep(reach * 0.65, reach, distance_to_eye));
+
+	color = wither(color, ground == CROP ? 0.0 : season_state.z * 0.75);
+	// Schnee drückt die Halme nieder, nur lange Spitzen schauen heraus.
+	size = max(size - ground_weather.z * 0.2, 0.0) * (1.0 - 0.45 * ground_weather.z);
+	color = mix(color * mix(1.0, 0.75, ground_weather.x), SNOW_COLOR, ground_weather.z * 0.35);
 
 	float turn = choice * TAU;
 	mat2 rotation = mat2(vec2(cos(turn), -sin(turn)), vec2(sin(turn), cos(turn)));
@@ -98,7 +105,7 @@ void vertex() {
 void fragment() {
 	ALBEDO = blade_color * mix(0.55, 1.5, blade_light);
 	BACKLIGHT = blade_color * 0.5 * blade_light;
-	ROUGHNESS = 0.75;
+	ROUGHNESS = mix(0.75, 0.45, ground_weather.x);
 	SPECULAR = 0.15;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 }

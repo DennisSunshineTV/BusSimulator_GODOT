@@ -3,6 +3,8 @@ shader_type spatial;
 // UV: x waagerecht, y aufwärts (Meter, Wände: Höhe über Erdgeschossboden).
 // COLOR: Grundfarbe (sRGB). CUSTOM0: Baustoff, Zufallswert, Oberkante, Sockelhöhe.
 
+#include "res://src/rendering/weather/surface.gdshaderinc"
+
 const int LAYER_COUNT = 8;
 const int ROOF_TILES = 4;
 const int SHEET_METAL = 7;
@@ -71,10 +73,19 @@ void fragment() {
 		float plinth = 1.0 - smoothstep(-0.004, 0.004, UV.y - surface.w);
 		albedo = mix(albedo, vec3(0.24, 0.235, 0.225) * mix(0.85, 1.1, noise.r), plinth);
 	}
+	// Dächer werden ganz nass, Wände nur am Sockel und in Streifen.
+	float exposed = smoothstep(0.05, 0.4, normal.y);
+	float splashed = is_wall ? smoothstep(1.4, 0.0, UV.y) * 0.8 : 0.3;
+	float wet = ground_weather.x * max(exposed, splashed * (0.4 + noise.r));
+	soak(albedo, roughness, layer == SHEET_METAL ? 0.15 : 0.65, wet);
+	vec3 relief = normalize(normal + right * bump.x + upward * bump.y);
+	float cover = snow_cover(normal.y + 0.12, clamp(noise.g * 0.6 + (1.0 - orm.r) * 0.5, 0.0, 1.0), ground_weather.z);
+	lay_snow(albedo, roughness, metallic, cover);
+	relief = normalize(mix(relief, normal, cover * 0.8));
 	ALBEDO = albedo;
-	AO = orm.r;
+	AO = mix(orm.r, 1.0, cover);
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
-	SPECULAR = 0.35;
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(normal + right * bump.x + upward * bump.y), 0.0)).xyz);
+	SPECULAR = mix(0.35, 0.5, wet);
+	NORMAL = normalize((VIEW_MATRIX * vec4(relief, 0.0)).xyz);
 }

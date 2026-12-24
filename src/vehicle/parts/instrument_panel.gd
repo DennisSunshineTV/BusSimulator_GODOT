@@ -128,8 +128,10 @@ func _draw_computer(area: Rect2) -> void:
 	draw_rect(area, Color(0.03, 0.055, 0.09))
 	draw_rect(Rect2(area.position, Vector2(area.size.x, 44.0)), Color(0.07, 0.17, 0.3))
 	var middle: float = area.get_center().x
-	var time: Dictionary = Time.get_time_dict_from_system()
-	_text(Vector2(middle, 22.0), "Bordrechner   %02d:%02d" % [time["hour"], time["minute"]], 20, _WHITE)
+	_text(
+		Vector2(middle, 22.0),
+		"%s Uhr      %d °C" % [Atmosphere.clock_text(), roundi(Atmosphere.temperature())], 20, _WHITE
+	)
 	var equipment: BusEquipment = bus.equipment
 	_text(Vector2(middle, 74.0), "Linie %s" % equipment.line, 28, _AMBER)
 	_text(Vector2(middle, 108.0), equipment.destination.left(28), 19, _WHITE)

@@ -16,6 +16,12 @@ var scene: String = ""
 var bus: String = ""
 ## Startpunkt der Fahrt, etwa plaidter oder bahnhof.
 var start: String = ""
+## Uhrzeit als Stunde oder „hh:mm“; leer übernimmt die Einstellung.
+var time: String = ""
+## Wetter: wechselhaft, sonnig, heiter, bedeckt, regen, starkregen, nebel oder schnee.
+var weather: String = ""
+## Jahreszeit: fruehling, sommer, herbst oder winter.
+var season: String = ""
 ## Kommagetrennte Auswahl von Prüfansichten; leer nimmt alle auf.
 var views: String = ""
 var run_tests: bool = false
@@ -54,6 +60,12 @@ static func parse(arguments: PackedStringArray) -> LaunchOptions:
 				options.bus = value
 			"--start":
 				options.start = value
+			"--time":
+				options.time = value
+			"--weather":
+				options.weather = value
+			"--season":
+				options.season = value
 			"--views":
 				options.views = value
 			"--quality":

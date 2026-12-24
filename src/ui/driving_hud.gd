@@ -9,6 +9,7 @@ var _bus: Bus
 var _speed: Label
 var _gear: Label
 var _lamps: Array[Label] = []
+var _conditions: Label
 var _notice: Label
 var _notice_box: PanelContainer
 var _notice_left: float = 0.0
@@ -61,6 +62,8 @@ func _build_instruments() -> void:
 	var unit: Label = UiStyle.label("km/h", 18, UiStyle.TEXT_MUTED)
 	unit.size_flags_vertical = Control.SIZE_SHRINK_END
 	top.add_child(unit)
+	_conditions = UiStyle.label("", 16, UiStyle.TEXT_MUTED)
+	column.add_child(_conditions)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	column.add_child(row)
@@ -129,6 +132,7 @@ static func help_entries() -> Array[Array]:
 		[[InputActions.INDICATOR_LEFT, InputActions.INDICATOR_RIGHT], "Blinker links / rechts"],
 		[[InputActions.HAZARD], "Warnblinker"],
 		[[InputActions.LOW_BEAM, InputActions.CABIN_LIGHT], "Abblendlicht / Innenlicht"],
+		[[InputActions.WIPERS], "Scheibenwischer"],
 		[[InputActions.DOORS[0], InputActions.DOORS[1], InputActions.DOORS[2]], "Einzelne Türen"],
 		[[InputActions.ALL_DOORS], "Alle Türen"],
 		[[InputActions.KNEEL], "Einstiegsseite absenken"],
@@ -154,6 +158,9 @@ func _process(delta: float) -> void:
 		return
 	_speed.text = str(roundi(_bus.speed_kmh()))
 	_gear.text = _bus.powertrain.gear_label()
+	_conditions.text = "%s Uhr   %d °C   %s" % [
+		Atmosphere.clock_text(), roundi(Atmosphere.temperature()), Weather.NAMES[Atmosphere.kind],
+	]
 	var equipment: BusEquipment = _bus.equipment
 	_light(0, equipment.is_left_lit(), UiStyle.GOOD)
 	_light(1, _bus.controls.parking_brake, UiStyle.BAD)

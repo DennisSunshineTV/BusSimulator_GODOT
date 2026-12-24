@@ -37,8 +37,9 @@ var spin_speed: float = 0.0
 ## Statische Radlast, von der Niveauregelung nachgeführt.
 var preload_force: float = 0.0
 var nominal_load: float = 0.0
-## Aktuelle Haftungsreserve der Fahrbahn; Phase 5 senkt sie bei Nässe und Schnee.
-var grip_factor: float = 1.0
+## Haftung bei Nässe und Schnee im Verhältnis zu trockenem Untergrund.
+var road_grip: float = 1.0
+var field_grip: float = 1.0
 
 var _contact: Vector3
 var _normal: Vector3 = Vector3.UP
@@ -115,7 +116,7 @@ func update_load(roll: float, delta: float) -> void:
 
 
 func grip() -> float:
-	return (_ROAD_GRIP if is_on_road else _OFFROAD_GRIP) * grip_factor
+	return _ROAD_GRIP * road_grip if is_on_road else _OFFROAD_GRIP * field_grip
 
 
 ## Wendet Feder- und Reifenkräfte an. [param drive_force] und [param brake_force] in

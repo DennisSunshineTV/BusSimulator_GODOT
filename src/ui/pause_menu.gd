@@ -9,6 +9,7 @@ signal menu_requested
 var _first: Button
 var _controls: ControlsMenu = ControlsMenu.new()
 var _controls_button: Button
+var _conditions: ConditionsPanel = ConditionsPanel.new()
 
 
 func _init() -> void:
@@ -30,10 +31,15 @@ func _ready() -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiStyle.flat(UiStyle.PANEL, 12, 32.0))
 	center.add_child(panel)
+	var halves: HBoxContainer = HBoxContainer.new()
+	halves.add_theme_constant_override("separation", 48)
+	panel.add_child(halves)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.custom_minimum_size.x = 320.0
 	column.add_theme_constant_override("separation", 12)
-	panel.add_child(column)
+	halves.add_child(column)
+	_conditions.custom_minimum_size.x = 430.0
+	halves.add_child(_conditions)
 	column.add_child(UiStyle.label("Pause", 32))
 	_first = _add_button(column, "Weiterfahren", close)
 	UiStyle.make_primary(_first)
@@ -60,6 +66,7 @@ func _add_button(column: VBoxContainer, text: String, action: Callable) -> Butto
 func open() -> void:
 	visible = true
 	get_tree().paused = true
+	_conditions.refresh()
 	_first.grab_focus()
 
 

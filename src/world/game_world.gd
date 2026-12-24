@@ -18,6 +18,7 @@ var drive: BusDrive
 @onready var environment_rig: EnvironmentRig = $EnvironmentRig
 
 var _materials: WorldMaterials = WorldMaterials.new()
+var _lamp_lights: LampLights = LampLights.new()
 
 
 func prepare(progress: LoadProgress) -> void:
@@ -40,11 +41,13 @@ func prepare(progress: LoadProgress) -> void:
 		drive.mirror_environment = environment_rig.create_plain_environment()
 		add_child(drive)
 		await drive.prepare(data, index, _materials)
+		_shelter_bus()
 		drive.menu_requested.connect(_return_to_menu)
 	else:
 		_place_camera()
 	_add_horizon()
-	add_child(GrassField.new(data, _materials.ground_map, WorldMaterials.macro_noise()))
+	add_child(GrassField.new(data, _materials.ground_map, MacroNoise.shared()))
+	add_child(_lamp_lights)
 	streamer.setup(data.bounds(), _create_layers(library))
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
@@ -57,6 +60,18 @@ func prepare(progress: LoadProgress) -> void:
 		await get_tree().process_frame
 	if drive != null:
 		drive.begin()
+	Atmosphere.is_running = not LaunchOptions.current().is_automated()
+
+
+## Im Bus regnet und schneit es nicht.
+func _shelter_bus() -> void:
+	const JOINT: float = 0.6
+	for section: BusSection in drive.bus.sections:
+		var length: float = section.segment.back - section.segment.front + JOINT
+		environment_rig.add_shelter(section, AABB(
+			Vector3(-BusSpec.WIDTH * 0.5, 0.3, -length * 0.5),
+			Vector3(BusSpec.WIDTH, drive.bus.spec.height - 0.3, length)
+		))
 
 
 func _return_to_menu() -> void:
@@ -85,7 +100,7 @@ func _load_data() -> void:
 func _create_vegetation() -> VegetationLibrary:
 	var result: Array[VegetationLibrary] = []
 	Jobs.submit(
-		VegetationLibrary.create.bind(WorldMaterials.macro_noise()),
+		VegetationLibrary.create.bind(MacroNoise.shared()),
 		func(library: VegetationLibrary) -> void: result.append(library)
 	)
 	while result.is_empty():
@@ -110,7 +125,7 @@ func _create_layers(library: VegetationLibrary) -> Array[TileLayer]:
 		BuildingLayer.new(data, index, _materials, false, 3500.0),
 		BuildingLayer.new(data, index, _materials, true, 260.0),
 		canopy, far_trees, near_trees,
-		PropLayer.new(data, index, _materials, 420.0),
+		PropLayer.new(data, index, _materials, 420.0, _lamp_lights),
 		PowerLayer.new(data, index, _materials, 3000.0),
 		WaterLayer.new(data, index, _materials.water, 1200.0),
 	]
@@ -178,17 +193,20 @@ func test_views() -> Array[TestView]:
 func show_view(view: TestView) -> void:
 	if drive != null:
 		drive.show_view(view, camera)
-		environment_rig.sun_azimuth = view.sun_azimuth
-		environment_rig.sun_elevation = 55.0 * sin(deg_to_rad(view.sun_azimuth - 90.0))
+		_place_sun(view.sun_azimuth)
 		await get_tree().create_timer(1.0).timeout
 		return
 	camera.set_process(false)
 	camera.look_at_from_position(view.position, view.target)
-	environment_rig.sun_azimuth = view.sun_azimuth
-	environment_rig.sun_elevation = 55.0 * sin(deg_to_rad(view.sun_azimuth - 90.0))
+	_place_sun(view.sun_azimuth)
 	streamer.update_focus(view.position)
 	while not streamer.is_idle():
 		await get_tree().process_frame
+
+
+func _place_sun(azimuth: float) -> void:
+	Atmosphere.place_sun(azimuth)
+	environment_rig.refresh()
 
 
 ## Messfahrt mit 100 km/h quer durch Ochtendung.

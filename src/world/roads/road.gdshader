@@ -3,6 +3,8 @@ shader_type spatial;
 // UV: x = Abstand zur Mitte, y = Strecke (Meter).
 // CUSTOM0: halbe Breite, Markierungsart, Abstand zur Wartelinie am Anfang / Ende.
 
+#include "res://src/rendering/weather/surface.gdshaderinc"
+
 const int STYLE_NONE = 0;
 const int STYLE_TOWN = 1;
 const int STYLE_RURAL = 2;
@@ -84,16 +86,16 @@ void fragment() {
 
 	surface *= mix(0.82, 1.16, broad.r) * mix(0.93, 1.07, medium.r);
 	float roughness = orm.g;
+	float lane_center = road.x * 0.5;
+	// Rollspuren der Reifen: 1 in der Spurmitte des Rads.
+	float track = exp(-pow((abs(abs(UV.x) - lane_center) - 0.85) / 0.32, 2.0)) * step(2.4, road.x);
 	if (wear > 0.0) {
 		// Ausgebesserte Stücke mit frischem, dunklem Belag.
 		float patch_area = smoothstep(0.7, 0.715, texture(macro_noise, position / 43.0 + 0.37).g);
 		surface *= mix(1.0, 0.72, patch_area * wear);
 		// Rollspuren sind durch Reifenabrieb dunkler und glatter.
-		float lane_center = road.x * 0.5;
-		float track = exp(-pow((abs(abs(UV.x) - lane_center) - 0.85) / 0.32, 2.0));
-		track *= step(2.4, road.x) * wear;
-		surface *= 1.0 - 0.1 * track;
-		roughness -= 0.06 * track;
+		surface *= 1.0 - 0.1 * track * wear;
+		roughness -= 0.06 * track * wear;
 		float crack = texture(crack_map, position / 9.0).r * smoothstep(0.45, 0.7, broad.g);
 		surface *= 1.0 - 0.55 * crack * wear;
 	}
@@ -105,10 +107,47 @@ void fragment() {
 
 	float paint = markings(UV, max(fwidth(UV), vec2(0.001)));
 	paint *= mix(0.72, 1.0, smoothstep(0.2, 0.5, medium.g)) * mix(0.8, 1.0, orm.r);
-	ALBEDO = mix(surface, vec3(0.68, 0.68, 0.65), paint);
-	AO = orm.r;
-	ROUGHNESS = mix(roughness, 0.62, paint);
-	SPECULAR = 0.4;
-	vec3 normal = normalize(world_normal + vec3(bump.x, 0.0, -bump.y) * (1.0 - paint * 0.6));
+	vec3 albedo = mix(surface, vec3(0.68, 0.68, 0.65), paint);
+	roughness = mix(roughness, 0.62, paint);
+	float occlusion = orm.r;
+	vec3 up = normalize(world_normal);
+	vec3 relief = vec3(bump.x, 0.0, -bump.y) * (1.0 - paint * 0.6);
+	vec3 normal = normalize(up + relief);
+
+	// Nässe: Wasser füllt erst das Korn, dann Mulden, Spurrinnen und den Rand.
+	float wet = ground_weather.x;
+	soak(albedo, roughness, mix(0.75, 0.25, paint), wet);
+	normal = normalize(mix(normal, normalize(up + relief * 0.35), wet));
+	float hollow = broad.g * 0.5 + medium.r * 0.42 + track * 0.09;
+	if (road.x > 0.0) {
+		hollow += 0.16 * smoothstep(0.9, 0.1, road.x - abs(UV.x));
+	}
+	float brim = 0.94 - ground_weather.y * 0.42;
+	float puddle = smoothstep(brim, brim + 0.07, hollow) * smoothstep(0.9, 0.99, up.y);
+	if (puddle > 0.0) {
+		vec2 ripple = rain_ripples(position, TIME, 1.0 - smoothstep(14.0, 38.0, length(VERTEX)));
+		albedo *= mix(1.0, 0.55, puddle);
+		roughness = mix(roughness, 0.03, puddle);
+		occlusion = mix(occlusion, 1.0, puddle);
+		normal = normalize(mix(normal, normalize(up + vec3(ripple.x, 0.0, ripple.y)), puddle));
+	}
+
+	// Schnee: Reifen drücken die Spuren frei, dort bleibt grauer Matsch.
+	float snow = ground_weather.w;
+	if (snow > 0.0) {
+		float rolled = road.x > 0.0 ? track * 1.3 + 0.35 * exp(-pow((abs(UV.x) - lane_center) / 0.7, 2.0)) : 0.2;
+		float cover = smoothstep(0.0, 0.3, snow * 1.7 - rolled - medium.g * 0.55 - broad.r * 0.25);
+		float slush = smoothstep(0.02, 0.25, snow) * (1.0 - cover) * smoothstep(0.25, 0.6, medium.r);
+		albedo = mix(albedo, vec3(0.3, 0.29, 0.28), slush * 0.6);
+		roughness = mix(roughness, 0.35, slush);
+		albedo = mix(albedo, SNOW_COLOR * mix(0.72, 1.0, cover), cover);
+		roughness = mix(roughness, 0.6, cover);
+		normal = normalize(mix(normal, normalize(up + vec3(medium.x - 0.5, 0.0, medium.y - 0.5) * 0.35 + relief * 0.3), cover));
+		occlusion = mix(occlusion, 1.0, cover);
+	}
+	ALBEDO = albedo;
+	AO = occlusion;
+	ROUGHNESS = roughness;
+	SPECULAR = mix(0.4, 0.5, wet);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }

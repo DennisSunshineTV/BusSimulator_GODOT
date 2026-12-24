@@ -40,16 +40,6 @@ func test_selection_applies_to_viewport() -> void:
 	Settings.change(SettingKeys.GRAPHICS_PROFILE, before)
 
 
-func test_sunlight_physics() -> void:
-	check_near(Sunlight.air_mass(90.0), 1.0, 0.001, "Luftmasse im Zenit")
-	check_near(Sunlight.air_mass(30.0), 2.0, 0.01, "Luftmasse bei 30°")
-	check_near(Sunlight.air_mass(0.0), 38.0, 1.0, "Luftmasse am Horizont")
-	check(Sunlight.intensity(50.0) > Sunlight.intensity(10.0), "Hohe Sonne ist heller")
-	check_equal(Sunlight.intensity(-1.0), 0.0, "Kein Licht nach Sonnenuntergang")
-	var low: Color = Sunlight.color(4.0)
-	check(low.r > low.g and low.g > low.b, "Tiefe Sonne ist rötlich")
-
-
 func test_sun_direction() -> void:
 	var south: Vector3 = EnvironmentRig.direction_to_sun(0.0, 180.0)
 	var east: Vector3 = EnvironmentRig.direction_to_sun(0.0, 90.0)

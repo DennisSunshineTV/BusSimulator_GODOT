@@ -123,6 +123,14 @@ func set_frozen(frozen: bool) -> void:
 	set_physics_process(not frozen)
 
 
+## Haftung von Fahrbahn und Gelände gegenüber trockenem Untergrund.
+func set_grip(road: float, field: float) -> void:
+	for section: BusSection in sections:
+		for wheel: BusWheel in section.wheels:
+			wheel.road_grip = road
+			wheel.field_grip = field
+
+
 func is_frozen() -> bool:
 	return sections[0].freeze
 

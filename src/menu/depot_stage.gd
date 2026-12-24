@@ -2,6 +2,7 @@ class_name DepotStage
 extends Node3D
 ## Betriebshof als Bühne der Fahrzeugauswahl: Hof, Halle mit Toren, Stellplätze.
 
+const _LENS_SHADER: Shader = preload("res://src/world/props/lamp_lens.gdshader")
 const _YARD: Vector2 = Vector2(120.0, 90.0)
 const _HALL_BACK: float = -20.0
 const _HALL_HEIGHT: float = 7.2
@@ -117,6 +118,9 @@ func _add_fence() -> void:
 
 func _add_lamps() -> void:
 	var steel: StandardMaterial3D = _plain(Color(0.5, 0.52, 0.53), 0.45, 0.6)
+	var lens: ShaderMaterial = ShaderMaterial.new()
+	lens.shader = _LENS_SHADER
+	var heads: PackedVector3Array = []
 	for x: float in [-28.0, 0.0, 28.0] as Array[float]:
 		var pole: CylinderMesh = CylinderMesh.new()
 		pole.top_radius = 0.06
@@ -124,3 +128,17 @@ func _add_lamps() -> void:
 		pole.height = 9.0
 		_add_mesh(pole, steel, Vector3(x, 4.5, 34.5))
 		_box(Vector3(1.6, 0.12, 0.35), steel, Vector3(x, 9.0, 34.3))
+		_box(Vector3(1.4, 0.02, 0.25), lens, Vector3(x, 8.93, 34.3))
+		heads.append(Vector3(x, 8.9, 34.0))
+	# Strahler über den Hallentoren.
+	for x: float in [-15.2, 0.0, 15.2] as Array[float]:
+		_box(Vector3(0.7, 0.1, 0.5), steel, Vector3(x, 6.6, _HALL_BACK + 0.5))
+		_box(Vector3(0.6, 0.02, 0.4), lens, Vector3(x, 6.54, _HALL_BACK + 0.5))
+		heads.append(Vector3(x, 6.5, _HALL_BACK + 1.2))
+	var lights: LampLights = LampLights.new()
+	lights.mounting_height = 9.0
+	add_child(lights)
+	var places: PackedVector3Array = []
+	for head: Vector3 in heads:
+		places.append(global_transform * head)
+	lights.add_group(self, places)

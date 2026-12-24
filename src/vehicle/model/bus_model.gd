@@ -16,6 +16,8 @@ class Blueprint:
 	var doors: Array[BusDoor.Draft] = []
 	var single_wheel: PartSet
 	var twin_wheel: PartSet
+	## Eine Stellung der Scheibenwischer je Eintrag.
+	var wipers: Array[SurfaceBuilder] = []
 
 
 var spec: BusSpec
@@ -44,6 +46,10 @@ var _wheels: Array[Node3D] = []
 var _bellows: Array[BusBellows] = []
 var _steering_wheel: Node3D
 var _steering_rest: Basis
+var _wiper: MeshInstance3D = MeshInstance3D.new()
+var _wiper_stages: Array[ArrayMesh] = []
+var _spray: Array[BusSpray] = []
+var _parked_wipers: WiperDrive = WiperDrive.new()
 
 
 ## Berechnet alle Formen; für Hintergrundthreads geeignet.
@@ -61,6 +67,7 @@ static func draft(which: BusSpec.Id) -> Blueprint:
 		for door: BusSpec.Door in plan.doors():
 			result.doors.append(BusDoor.draft(plan, door))
 	result.steering_wheel = CockpitMesher.build_steering_wheel()
+	result.wipers = WiperMesher.build(result.plans[0])
 	for is_aisle: bool in [false, true] as Array[bool]:
 		result.seat_parts.append(
 			SeatMesher.build_coach(is_aisle) if which == BusSpec.Id.COACH
@@ -99,12 +106,17 @@ func _add_body(blueprint: Blueprint, index: int) -> void:
 	# Das Cockpit steht in der Liste direkt hinter dem ersten Innenraum.
 	var first: int = 0 if index == 0 else index + 1
 	for part: int in range(first, index + 2):
-		body.add_child(blueprint.interiors[part].instantiate(materials))
+		body.add_child(
+			blueprint.interiors[part].instantiate(materials, true, PartSet.INTERIOR_LAYER)
+		)
 	if index == 0:
-		_steering_wheel = blueprint.steering_wheel.instantiate(materials)
+		_steering_wheel = blueprint.steering_wheel.instantiate(
+			materials, true, PartSet.INTERIOR_LAYER
+		)
 		_steering_wheel.transform = CockpitMesher.wheel_place(plan)
 		_steering_rest = _steering_wheel.basis
 		body.add_child(_steering_wheel)
+		_add_wipers(blueprint, body)
 		for side: float in [-1.0, 1.0] as Array[float]:
 			_add_mirror(plan, body, MirrorMesher.place(plan, side), MirrorMesher.SIZE, BusMirror.CONVEX)
 		_add_mirror(
@@ -122,6 +134,35 @@ func _add_body(blueprint: Blueprint, index: int) -> void:
 			door.setup(sheet, materials)
 			body.add_child(door)
 			doors.append(door)
+
+
+func _add_wipers(blueprint: Blueprint, body: Node3D) -> void:
+	for stage: SurfaceBuilder in blueprint.wipers:
+		var mesh: ArrayMesh = ArrayMesh.new()
+		stage.append_to(mesh, materials.of(PartSet.TRIM))
+		_wiper_stages.append(mesh)
+	_wiper.mesh = _wiper_stages[0]
+	_wiper.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	body.add_child(_wiper)
+
+
+## Gischt hinter der letzten Achse jedes Wagenteils, nur für fahrende Busse.
+func add_spray() -> void:
+	for index: int in bodies.size():
+		var segment: BusSpec.Segment = spec.segments[index]
+		var spray: BusSpray = BusSpray.new()
+		var station: float = segment.axles[-1].station + spec.wheel_radius
+		spray.setup(Vector3(0.0, 0.18, station - segment.middle()))
+		bodies[index].add_child(spray)
+		_spray.append(spray)
+
+
+## Wasser und Wischer auf den Scheiben.
+func show_weather(wipers: WiperDrive, speed: float) -> void:
+	var rate: float = Atmosphere.glass_rate()
+	materials.show_wipers(wipers, rate, speed)
+	materials.set_screen_level(Atmosphere.screen_level())
+	_wiper.mesh = _wiper_stages[roundi(wipers.share() * (_wiper_stages.size() - 1))]
 
 
 func _add_mirror(
@@ -167,6 +208,7 @@ func _add_seats(blueprint: Blueprint, plan: BodyPlan, body: Node3D) -> void:
 			instances.set_instance_transform(number, Transform3D(Basis.IDENTITY, place))
 		var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		node.multimesh = instances
+		node.layers = PartSet.INTERIOR_LAYER
 		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		body.add_child(node)
 
@@ -211,6 +253,10 @@ func show_state(bus: Bus, delta: float) -> void:
 			bus.sections[index + 1].get_global_transform_interpolated()
 		)
 	_lights.show_state(bus)
+	bus.equipment.wipers.update(delta, Atmosphere.glass_rate())
+	show_weather(bus.equipment.wipers, bus.speed)
+	for spray: BusSpray in _spray:
+		spray.update(bus.speed, Atmosphere.ground)
 	if not is_cockpit_visible:
 		return
 	_cluster_age += delta
@@ -222,6 +268,14 @@ func show_state(bus: Bus, delta: float) -> void:
 	# Je Bild ein Spiegel hält die Kosten niedrig.
 	_mirror_turn = (_mirror_turn + 1) % _MIRROR_ORDER.size()
 	mirrors[_MIRROR_ORDER[_mirror_turn]].render(bus.sections[0].get_global_transform_interpolated())
+
+
+## Beleuchtung und nasse Scheiben eines abgestellten Busses nach Tageszeit und Wetter.
+func show_parked(delta: float) -> void:
+	_parked_wipers.mode = WiperDrive.Mode.OFF
+	_parked_wipers.update(delta, Atmosphere.glass_rate())
+	show_weather(_parked_wipers, 0.0)
+	_lights.show_parked(Atmosphere.needs_headlights(), Atmosphere.is_dark())
 
 
 ## Stellt Bälge zwischen die aufgereihten Wagenteile, etwa in der Fahrzeugauswahl.

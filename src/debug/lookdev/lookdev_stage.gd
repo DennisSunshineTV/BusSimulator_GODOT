@@ -21,7 +21,7 @@ const _SAMPLE_SPACING: float = 1.5
 const _FIELD_COLUMNS: int = 60
 const _FIELD_ROWS: int = 60
 const _FIELD_SPACING: float = 6.0
-const _SUN_DEGREES_PER_SECOND: float = 12.0
+const _HOURS_PER_SECOND: float = 0.8
 
 @onready var camera: FreeCamera = $FreeCamera
 @onready var _environment_rig: EnvironmentRig = $EnvironmentRig
@@ -46,10 +46,7 @@ func prepare(progress: LoadProgress) -> void:
 func _process(delta: float) -> void:
 	var direction: float = Input.get_axis(InputActions.SUN_EARLIER, InputActions.SUN_LATER)
 	if direction != 0.0:
-		var azimuth: float = clampf(
-			_environment_rig.sun_azimuth + direction * _SUN_DEGREES_PER_SECOND * delta, 85.0, 275.0
-		)
-		_set_sun(azimuth)
+		Atmosphere.hours = fposmod(Atmosphere.hours + direction * _HOURS_PER_SECOND * delta, 24.0)
 
 
 func test_views() -> Array[TestView]:
@@ -87,10 +84,9 @@ func create_camera_path() -> Curve3D:
 	return path
 
 
-## Tagesbogen im Frühjahr: Aufgang bei 90°, Höchststand 55° im Süden.
 func _set_sun(azimuth: float) -> void:
-	_environment_rig.sun_azimuth = azimuth
-	_environment_rig.sun_elevation = 55.0 * sin(deg_to_rad(azimuth - 90.0))
+	Atmosphere.place_sun(azimuth)
+	_environment_rig.refresh()
 
 
 func _build_ground() -> void:

@@ -31,6 +31,7 @@ func prepare(world: WorldData, index: WorldIndex, materials: WorldMaterials) -> 
 	bus = Bus.create(GameSession.bus)
 	add_child(bus)
 	bus.attach_model(BusModel.create(await _draft(GameSession.bus)))
+	bus.model.add_spray()
 	var start: GameSession.StartPoint = GameSession.current_start()
 	bus.equipment.show_route(start.line, start.destination)
 	bus.model.display.show_text(start.line, start.destination)
@@ -117,6 +118,7 @@ func show_view(view: TestView, free: FreeCamera) -> void:
 	var is_open: bool = view.id in ["doors", "inside"]
 	for door: int in bus.spec.doors.size():
 		bus.equipment.set_door(door, is_open, 0.0)
+	bus.equipment.is_light_automatic = Atmosphere.is_time_fixed
 	bus.equipment.cabin_light = view.id == "inside"
 	bus.equipment.low_beam = view.id in ["front", "rear"]
 	camera.view = BusCamera.View.DRIVER if is_inside else BusCamera.View.CHASE
@@ -166,6 +168,8 @@ func _capture_mouse(captured: bool) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	bus.set_grip(Atmosphere.ground.grip(), Atmosphere.ground.field_grip())
+	bus.equipment.follow_daylight(Atmosphere.needs_headlights(), Atmosphere.is_dark())
 	# Erst losfahren, wenn rundum fester Boden geladen ist.
 	if _is_waiting:
 		if _collision.is_idle() and _are_shapes_complete():

@@ -66,15 +66,39 @@ func test_free_camera_moves_and_stops() -> void:
 
 func test_sun_keys_move_the_sun() -> void:
 	var stage: LookdevStage = await _start("lookdev") as LookdevStage
-	var rig: EnvironmentRig = stage.get_node("EnvironmentRig")
-	var before: float = rig.sun_azimuth
+	var sun: DirectionalLight3D = stage.get_node("EnvironmentRig/Sun")
+	var before: float = Atmosphere.hours
+	var direction: Vector3 = sun.basis.z
 	await _send_key(KEY_RIGHT, true)
 	await get_tree().create_timer(0.3).timeout
 	await _send_key(KEY_RIGHT, false)
-	check(rig.sun_azimuth > before, "Sonne wandert nach Westen")
-	check_near(
-		rig.sun_elevation, 55.0 * sin(deg_to_rad(rig.sun_azimuth - 90.0)), 0.01, "Sonnenbogen"
-	)
+	check(Atmosphere.hours > before, "Uhrzeit rückt vor")
+	check(sun.basis.z.x < direction.x, "Sonne wandert nach Westen")
+	Atmosphere.apply_settings()
+
+
+## Wetter und Tageszeit müssen in der laufenden Spielwelt ankommen.
+func _check_weather(world: GameWorld) -> void:
+	var rig: EnvironmentRig = world.environment_rig
+	var environment: Environment = (rig.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var mirror: Environment = rig.create_plain_environment()
+	Atmosphere.hours = 13.0
+	Atmosphere.set_weather(Weather.Kind.CLEAR, 0.0)
+	rig.refresh()
+	var bright: float = rig.sunshine
+	var clear_fog: float = environment.fog_density
+	Atmosphere.set_weather(Weather.Kind.FOG, 0.0)
+	rig.refresh()
+	check(rig.sunshine < bright * 0.3, "Nebel verschluckt die Sonne")
+	check(environment.fog_density > clear_fog * 30.0, "Nebel ist dicht")
+	check(mirror.fog_density >= environment.fog_density, "Spiegel zeigen denselben Nebel")
+	Atmosphere.set_weather(Weather.Kind.CLEAR, 0.0)
+	Atmosphere.hours = 0.5
+	rig.refresh()
+	check(rig.sunshine < bright * 0.1, "Nachts nur Mondlicht")
+	check(environment.tonemap_exposure > 2.0, "Das Auge gewöhnt sich an die Nacht")
+	Atmosphere.apply_settings()
+	rig.refresh()
 
 
 func test_world_starts_and_streams() -> void:
@@ -83,6 +107,7 @@ func test_world_starts_and_streams() -> void:
 	if world == null:
 		return
 	check(world.streamer.is_idle(), "Umgebung vollständig geladen")
+	_check_weather(world)
 	var before: int = world.streamer.loaded_tile_count()
 	check(before > 50, "Kacheln geladen (%d)" % before)
 	# Quer durch das Gebiet springen: alte Kacheln müssen verschwinden, neue kommen.

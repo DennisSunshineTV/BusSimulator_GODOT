@@ -7,7 +7,8 @@
 | `config/graphics` | Grafikprofile als bearbeitbare Ressourcen |
 | `src/app` | Programmstart, Kommandozeile |
 | `src/core` | Dienste ohne Spielbezug: Einstellungen, Laden, Hintergrundaufträge, Eingabe, Protokoll |
-| `src/rendering` | Grafikprofile, Umgebung und Sonne, Materialien |
+| `src/atmosphere` | Sonnenstand, Jahreszeit, Wetter, Bodenzustand; kennt keine Darstellung |
+| `src/rendering` | Grafikprofile, Umgebung, Himmel, Niederschlag, Materialien |
 | `src/world` | Spielwelt: Daten, Gelände, Straßen, Gebäude, Bewuchs, Ausstattung, Wasser |
 | `src/world/collision` | Kollision der Umgebung, aus denselben Flächen wie das Bild |
 | `src/vehicle` | Bus: Daten, Fahrphysik, Modell, Bordausrüstung, Kamera |
@@ -28,6 +29,7 @@
 | `Bindings` | Tasten- und Gamepadbelegung, zuletzt benutztes Gerät |
 | `Display` | Fenstermodus, VSync, Bildratenlimit |
 | `Graphics` | Auswahl und Anwendung des Grafikprofils |
+| `Atmosphere` | Datum, Uhrzeit, Wetter und Bodenzustand, einzige Quelle für Licht, Haftung und Anzeigen |
 | `Jobs` | Rechenarbeit auf Threads, Ergebnisse mit Zeitbudget im Hauptthread |
 | `SceneLoader` | Szenenwechsel mit Ladebildschirm |
 
@@ -71,6 +73,33 @@ Eintrag in `Id`, `KEYS` und `all()`.
 Längsmaße heißen `station` und zählen in Metern ab der vorderen Stoßstange nach hinten.
 `SeatPlan` liefert die Sitzplätze auch für spätere Fahrgäste.
 
+## Zeit und Wetter
+
+`Atmosphere` führt die Spielzeit und mischt beim Wetterwechsel zwei `Weather`-Zustände.
+`publish()` schreibt das Ergebnis in globale Shaderwerte, die alle Oberflächen lesen:
+
+| Shaderwert | Inhalt |
+|---|---|
+| `ground_weather` | Nässe, Pfützen, Schnee, Schnee auf der Fahrbahn |
+| `falling_weather` | Aktueller Niederschlag |
+| `season_state` | Laub und Färbung |
+| `town_lights` | Laternen, erleuchtete Fenster, Uhrzeit |
+
+| Teil | Aufgabe |
+|---|---|
+| `SolarPosition` | Sonne, Mond und Sternhimmel über Ochtendung |
+| `GroundCondition` | Durchnässen, Trocknen, Verschneien; liefert die Haftung |
+| `Scattering` | Lichtstreuung der Luft, in GDScript und Shader mit gleicher Formel |
+| `CloudField` | Wolkenrauschen; die Sonne verdunkelt sich, wenn im Bild eine Wolke davorsteht |
+| `EnvironmentRig` | Überträgt alles auf Sonne, Himmel, Nebel und Belichtung |
+| `Precipitation` | Regen und Schnee um die Kamera, ausgespart unter Dächern (`add_shelter`) |
+| `LampLights` | Verteilt wenige echte Lichter auf die nächsten Laternen |
+| `WiperDrive` | Wischerstellung und Regensensor |
+
+- **Neue Oberfläche im Freien:** `surface.gdshaderinc` einbinden oder `MaterialLibrary.create_weathered()`
+  benutzen, sonst bleibt sie bei Regen trocken.
+- **Neues Wetter:** Eintrag in `Weather.Kind`, `NAMES` und `create()`.
+
 ## Eingabe
 
 `InputActions` nennt alle Aktionen mit Standardbelegung, `Bindings` überträgt die gespeicherte
@@ -110,13 +139,16 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 | Texturen | auf der CPU berechnet, auf Platte zwischengespeichert | Funktioniert auch ohne GPU in Tests; Laden rund 0,2 s statt 5 s |
 | Streaming | höchstens 4 Threads | 12 Threads waren langsamer: Speicherzuteilung bremst |
 | Bewuchs | `MultiMesh`, drei Detailstufen, in der Ferne Kronendach | Zehntausende Bäume bei wenigen Zeichenaufrufen |
+| Himmel | eigener Shader statt `PhysicalSkyMaterial` | Wolken, Mond, Sterne und eine kräftige Sonnenscheibe |
+| Bodenzustand | ein Wert für die ganze Welt | Das Gebiet ist klein; Haftung und Bild stimmen immer überein |
+| Scheinwerfer | ein Kegel mit Lichtverteilung, am Tag gedimmt | Spart eine Schattenkarte; die Nacht ist im Bild stark aufgehellt |
 | Kontaktschatten | aus | Erzeugten schwarze Punkte auf Gras |
 | LOD | `MeshLodBuilder` | Godot erzeugt LODs sonst nur für importierte Dateien |
 
 ## Bekannte Grenzen
 
-- Die Sonnenscheibe wirkt am Abendhimmel blass, weil Godots `PhysicalSkyMaterial` sie so
-  stark komprimiert. Phase 5 ersetzt den Himmel durch einen eigenen Shader.
+- Wolken werfen keine Schattenflecken auf die Landschaft; das Sonnenlicht ändert sich überall zugleich.
+- Die Mondbahn ist nicht geneigt; der Mond steht bis zu 5° neben seinem wahren Ort.
 - Der Autopilot holt vor engen Kurven nicht aus. An zwei schmalen Abzweigungen (Kirchstraße in
   Bassenheim, Stichstraße an der Langenbergstraße) kommt er deshalb nicht durch.
 - Bei (2404, -820) und (1905, -988) knickt die Fahrbahn spürbar ab, an der ersten Stelle von

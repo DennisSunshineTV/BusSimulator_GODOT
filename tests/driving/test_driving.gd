@@ -82,6 +82,39 @@ func test_acceleration_and_braking() -> void:
 		_finish()
 
 
+## Bremsweg aus 50 km/h bei der Haftung dieses Bodens.
+func _stopping_distance(ground: GroundCondition) -> float:
+	_setup(BusSpec.Id.SOLO)
+	_bus.set_grip(ground.grip(), ground.field_grip())
+	await _seconds(1.0)
+	_bus.controls.parking_brake = false
+	for section: BusSection in _bus.sections:
+		section.linear_velocity = Vector3(0.0, 0.0, -13.9)
+	await _seconds(0.2)
+	var from: float = _bus.sections[0].global_position.z
+	_bus.controls.brake = 1.0
+	var waited: float = 0.0
+	while absf(_bus.speed) > 0.1 and waited < 20.0:
+		await _seconds(0.05)
+		waited += 0.05
+	var distance: float = absf(_bus.sections[0].global_position.z - from)
+	check(absf(_bus.sections[0].global_position.x) < 0.6, "Bus bleibt beim Bremsen in der Spur")
+	_finish()
+	return distance
+
+
+func test_weather_lengthens_braking() -> void:
+	var ground: GroundCondition = GroundCondition.new()
+	var dry: float = await _stopping_distance(ground)
+	ground.settle(Weather.create(Weather.Kind.RAIN), 12.0)
+	var wet: float = await _stopping_distance(ground)
+	ground.settle(Weather.create(Weather.Kind.SNOW), -3.0)
+	var snowy: float = await _stopping_distance(ground)
+	check(dry > 12.0 and dry < 22.0, "Trocken %.1f m" % dry)
+	check(wet >= dry * 0.99 and wet < dry * 1.7, "Nass %.1f m" % wet)
+	check(snowy > dry * 1.5 and snowy < 60.0, "Verschneit %.1f m" % snowy)
+
+
 func test_top_speed_is_limited() -> void:
 	for which: BusSpec.Id in [BusSpec.Id.SOLO, BusSpec.Id.COACH] as Array[BusSpec.Id]:
 		_setup(which, 0.0, _RUNWAY)

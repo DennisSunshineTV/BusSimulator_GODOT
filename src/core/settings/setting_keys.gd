@@ -7,6 +7,10 @@ const VSYNC: StringName = &"display/vsync"
 const FPS_LIMIT: StringName = &"display/fps_limit"
 const GRAPHICS_PROFILE: StringName = &"graphics/profile"
 const RENDER_SCALE: StringName = &"graphics/render_scale"
+const START_HOUR: StringName = &"world/start_hour"
+const SEASON: StringName = &"world/season"
+const WEATHER: StringName = &"world/weather"
+const TIME_SPEED: StringName = &"world/time_speed"
 const STEER_DEADZONE: StringName = &"controls/steer_deadzone"
 const STEER_SENSITIVITY: StringName = &"controls/steer_sensitivity"
 const STEER_SMOOTHING: StringName = &"controls/steer_smoothing"
@@ -28,6 +32,7 @@ const LOOK: Array[StringName] = [MOUSE_SENSITIVITY, LOOK_SPEED, LOOK_DEADZONE, I
 
 static func create_definitions() -> Array[SettingDefinition]:
 	var result: Array[SettingDefinition] = _display()
+	result.append_array(_world())
 	result.append_array(_controls())
 	for action: InputAction in InputActions.all():
 		if action.is_configurable():
@@ -51,6 +56,19 @@ static func _display() -> Array[SettingDefinition]:
 			["Automatisch", "Niedrig", "Mittel", "Hoch", "Ultra"]
 		),
 		SettingDefinition.decimal(RENDER_SCALE, "Auflösungsskalierung", 1.0, 0.5, 1.5, 0.05),
+	]
+
+
+static func _world() -> Array[SettingDefinition]:
+	return [
+		SettingDefinition.decimal(START_HOUR, "Uhrzeit", 15.0, 0.0, 23.75, 0.25).described("Uhr", ""),
+		SettingDefinition.choice(SEASON, "Jahreszeit", Season.Id.SUMMER, Season.NAMES),
+		SettingDefinition.choice(
+			WEATHER, "Wetter", 0, PackedStringArray(["Wechselhaft"]) + Weather.NAMES
+		),
+		SettingDefinition.choice(
+			TIME_SPEED, "Zeitablauf", 3, ["Angehalten", "Echtzeit", "5-fach", "15-fach", "60-fach"]
+		),
 	]
 
 

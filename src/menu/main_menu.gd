@@ -34,8 +34,10 @@ func prepare(progress: LoadProgress) -> void:
 	stage.build(MaterialLibrary.shared())
 	progress.report(0.9, "Busse werden bereitgestellt")
 	await _create_models()
-	environment_rig.sun_azimuth = 205.0
-	environment_rig.sun_elevation = 42.0
+	Atmosphere.is_running = false
+	if not Atmosphere.is_time_fixed:
+		Atmosphere.apply_settings()
+	environment_rig.refresh()
 	_build_interface()
 	_select(GameSession.bus)
 	_buttons[GameSession.bus].grab_focus(true)
@@ -63,6 +65,13 @@ func _create_models() -> void:
 		model.position.z = -model.spec.length * 0.5
 		model.display.show_text("350", "Koblenz Hauptbahnhof")
 		model.preview()
+		for index: int in model.bodies.size():
+			var segment: BusSpec.Segment = model.spec.segments[index]
+			var length: float = segment.back - segment.front
+			environment_rig.add_shelter(model.bodies[index], AABB(
+				Vector3(-BusSpec.WIDTH * 0.5, 0.0, -length * 0.5),
+				Vector3(BusSpec.WIDTH, model.spec.height, length)
+			))
 
 
 func _build_interface() -> void:
@@ -115,6 +124,7 @@ func _build_interface() -> void:
 		root.visible = false
 		_controls.open())
 	column.add_child(controls)
+	_add_conditions(root)
 	add_child(_controls)
 	_controls.closed.connect(func() -> void:
 		root.visible = true
@@ -123,6 +133,19 @@ func _build_interface() -> void:
 	leave.text = "Beenden"
 	leave.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(leave)
+
+
+## Wetter und Tageszeit wirken sofort auf den Hof hinter dem Menü.
+func _add_conditions(root: Control) -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiStyle.flat(Color(UiStyle.PANEL, 0.86), 12, 24.0))
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 32)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var conditions: ConditionsPanel = ConditionsPanel.new()
+	conditions.custom_minimum_size.x = 400.0
+	panel.add_child(conditions)
+	root.add_child(panel)
 
 
 func _add_gap(column: VBoxContainer, height: float) -> void:
@@ -225,6 +248,7 @@ func _wanted_distance() -> float:
 func _process(delta: float) -> void:
 	if _models.is_empty() or null in _models or _buttons.is_empty():
 		return
+	_models[GameSession.bus].show_parked(delta)
 	var look: Vector2 = ControlTuning.read(InputActions.LOOK_LEFT, InputActions.LOOK_RIGHT)
 	if absf(look.x + look.y) > _STICK_DEADZONE and not _controls.visible:
 		_yaw += (look.x + look.y) * _STICK_DEGREES_PER_SECOND * delta
@@ -232,7 +256,7 @@ func _process(delta: float) -> void:
 		_yaw += _TURN_DEGREES_PER_SECOND * delta
 	_distance = lerpf(_distance, _wanted_distance(), 1.0 - exp(-5.0 * delta))
 	var turn: Basis = Basis(Vector3.UP, deg_to_rad(180.0 - _yaw)) * Basis(Vector3.RIGHT, deg_to_rad(-_pitch))
-	var center: Vector3 = Vector3(0.0, 1.35, 0.0)
+	var center: Vector3 = Vector3(0.0, 0.6, 0.0)
 	camera.look_at_from_position(center + turn.z * _distance, center)
 	# Die Bildmitte rückt in den freien Bereich rechts der Leiste.
 	var free_share: float = _PANEL_WIDTH / maxf(get_viewport().get_visible_rect().size.x, 1.0)

@@ -9,9 +9,10 @@ var _caption: Label
 var _number: Label
 var _slider: HSlider
 var _switch: CheckButton
+var _options: OptionButton
 
 
-func setup(key: StringName) -> SettingRow:
+func setup(key: StringName, control_width: float = _CONTROL_WIDTH) -> SettingRow:
 	_definition = Settings.definition_of(key)
 	add_theme_constant_override("separation", 2)
 	var line: HBoxContainer = HBoxContainer.new()
@@ -22,8 +23,10 @@ func setup(key: StringName) -> SettingRow:
 	line.add_child(_caption)
 	if _definition.kind == SettingDefinition.Kind.BOOL:
 		_add_switch(line)
+	elif _definition.kind == SettingDefinition.Kind.CHOICE:
+		_add_options(line, control_width)
 	else:
-		_add_slider(line)
+		_add_slider(line, control_width)
 	if not _definition.hint.is_empty():
 		var hint: Label = UiStyle.label(_definition.hint, 15, UiStyle.TEXT_MUTED)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -33,12 +36,24 @@ func setup(key: StringName) -> SettingRow:
 	return self
 
 
-func _add_slider(line: HBoxContainer) -> void:
+func _add_options(line: HBoxContainer, width: float) -> void:
+	_options = OptionButton.new()
+	for choice: String in _definition.choices:
+		_options.add_item(choice)
+	_options.custom_minimum_size.x = width
+	_options.item_selected.connect(
+		func(index: int) -> void: Settings.change(_definition.key, index)
+	)
+	line.add_child(_options)
+	highlight(_options, _caption)
+
+
+func _add_slider(line: HBoxContainer, width: float) -> void:
 	_slider = HSlider.new()
 	_slider.min_value = _definition.minimum
 	_slider.max_value = _definition.maximum
 	_slider.step = _definition.step
-	_slider.custom_minimum_size.x = _CONTROL_WIDTH
+	_slider.custom_minimum_size.x = width
 	_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_slider.value_changed.connect(
 		func(value: float) -> void: Settings.change(_definition.key, value)
@@ -48,29 +63,31 @@ func _add_slider(line: HBoxContainer) -> void:
 	_number.custom_minimum_size.x = 76.0
 	_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	line.add_child(_number)
-	_highlight(_slider)
+	highlight(_slider, _caption)
 
 
 func _add_switch(line: HBoxContainer) -> void:
 	_switch = CheckButton.new()
 	_switch.toggled.connect(func(value: bool) -> void: Settings.change(_definition.key, value))
 	line.add_child(_switch)
-	_highlight(_switch)
+	highlight(_switch, _caption)
 
 
 ## Mit Gamepad oder Pfeiltasten zeigt die Beschriftung, welche Zeile gerade dran ist.
-func _highlight(control: Control) -> void:
+static func highlight(control: Control, caption: Label) -> void:
 	control.focus_entered.connect(
-		func() -> void: _caption.add_theme_color_override("font_color", UiStyle.ACCENT)
+		func() -> void: caption.add_theme_color_override("font_color", UiStyle.ACCENT)
 	)
 	control.focus_exited.connect(
-		func() -> void: _caption.add_theme_color_override("font_color", UiStyle.TEXT)
+		func() -> void: caption.add_theme_color_override("font_color", UiStyle.TEXT)
 	)
 
 
 func focus_target() -> Control:
 	if _switch != null:
 		return _switch
+	if _options != null:
+		return _options
 	return _slider
 
 
@@ -82,6 +99,9 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 func _show() -> void:
 	if _switch != null:
 		_switch.set_pressed_no_signal(Settings.get_bool(_definition.key))
+		return
+	if _options != null:
+		_options.select(Settings.get_int(_definition.key))
 		return
 	var value: float = Settings.get_float(_definition.key)
 	_slider.set_value_no_signal(value)

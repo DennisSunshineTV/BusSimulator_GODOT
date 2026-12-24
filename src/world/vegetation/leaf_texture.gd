@@ -31,6 +31,43 @@ static func create(leaf: TreeSpecies.Leaf) -> Image:
 	return image
 
 
+## Kahle Zweige, die vom Mittelpunkt nach außen wachsen.
+static func create_twigs() -> Image:
+	var painter: LeafTexture = LeafTexture.new()
+	painter._random.seed = 9100
+	painter._pixels.resize(SIZE * SIZE * 4)
+	for index: int in range(0, painter._pixels.size(), 4):
+		painter._pixels[index] = 150
+		painter._pixels[index + 1] = 152
+		painter._pixels[index + 2] = 140
+	for number: int in 8:
+		var angle: float = TAU * (number + painter._random.randf_range(-0.3, 0.3)) / 8.0
+		painter._grow_twig(Vector2(0.5, 0.5), angle, painter._random.randf_range(0.36, 0.47), 0.0062, 3)
+	var image: Image = Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, painter._pixels)
+	image.generate_mipmaps()
+	return image
+
+
+func _grow_twig(from: Vector2, angle: float, length: float, width: float, depth: int) -> void:
+	const PIECES: int = 7
+	var place: Vector2 = from
+	for piece: int in PIECES:
+		angle += _random.randf_range(-0.16, 0.16)
+		var next: Vector2 = place + Vector2.from_angle(angle) * length / PIECES
+		var here: float = width * (1.0 - 0.75 * piece / PIECES)
+		_paint_leaf(
+			(place + next) * 0.5, Vector2.from_angle(angle), length / PIECES * 0.75,
+			maxf(here, 0.0013), _random.randf_range(0.75, 1.1)
+		)
+		if depth > 0 and piece > 0:
+			var side: float = 1.0 if piece % 2 == 0 else -1.0
+			_grow_twig(
+				next, angle + side * _random.randf_range(0.5, 0.95),
+				length * (1.0 - piece / float(PIECES)) * 0.62, here * 0.62, depth - 1
+			)
+		place = next
+
+
 ## Blätter auf einer Kreisfläche; außen liegende zeigen nach außen.
 func _paint_cluster(count: int, length: float, slimness: float) -> void:
 	for number: int in count:

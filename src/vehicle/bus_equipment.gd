@@ -23,6 +23,9 @@ var door_wanted: Array[bool] = []
 var indicator: Indicator = Indicator.OFF
 var low_beam: bool = false
 var cabin_light: bool = false
+## Licht schaltet sich nach Dämmerung und Sicht, bis der Fahrer selbst eingreift.
+var is_light_automatic: bool = true
+var wipers: WiperDrive = WiperDrive.new()
 var kneel_wanted: bool = false
 ## Absenkung von 0 bis 1.
 var kneel: float = 0.0
@@ -124,6 +127,27 @@ func show_route(p_line: String, p_destination: String) -> void:
 	destination = p_destination
 
 
+## Lichtautomatik; [param is_dim] verlangt Abblendlicht, [param is_dark] auch Innenlicht.
+func follow_daylight(is_dim: bool, is_dark: bool) -> void:
+	if is_light_automatic:
+		low_beam = is_dim
+		cabin_light = is_dark
+
+
+func toggle_low_beam() -> void:
+	is_light_automatic = false
+	low_beam = not low_beam
+
+
+func toggle_cabin_light() -> void:
+	is_light_automatic = false
+	cabin_light = not cabin_light
+
+
+func cycle_wipers() -> void:
+	notice.emit("Scheibenwischer: %s" % wipers.cycle())
+
+
 ## Stellt alles auf Abfahrt nach dem Versetzen des Busses.
 func reset() -> void:
 	door_opening.fill(0.0)
@@ -131,3 +155,4 @@ func reset() -> void:
 	indicator = Indicator.OFF
 	kneel_wanted = false
 	kneel = 0.0
+	wipers.reset()

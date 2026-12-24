@@ -1,6 +1,8 @@
 shader_type spatial;
 // Lack mit Linienkleid. UV: Station und Höhe in Metern; Dachflächen liegen über roof + 1.
 
+// Nässe, Pfützen, Schnee im Gelände, Schnee auf Fahrbahnen.
+global uniform vec4 ground_weather;
 uniform vec3 paint : source_color;
 uniform vec3 accent : source_color;
 uniform float bus_length = 12.0;
@@ -46,8 +48,12 @@ void fragment() {
 		color *= 1.0 - 0.85 * seams * below;
 	}
 	float noise = texture(grime, vec2(station * 0.21, y * 0.35)).r;
-	float spray = dirt * smoothstep(1.3, 0.3, y) * smoothstep(0.25, 0.8, noise + 0.25 * (1.0 - rise));
+	float spray = dirt * (1.0 + ground_weather.x * 0.9) * smoothstep(1.3, 0.3, y) * smoothstep(0.25, 0.8, noise + 0.25 * (1.0 - rise));
 	color = mix(color, vec3(0.13, 0.115, 0.095), is_roof ? dirt * 0.3 * noise : spray);
+	// Auf dem Dach bleibt etwas Schnee liegen.
+	float snow = is_roof ? smoothstep(0.25, 0.75, ground_weather.z * 1.1 - noise * 0.5) : 0.0;
+	color = mix(color, vec3(0.8, 0.84, 0.9), snow);
+	spray = max(min(spray, 1.0), snow);
 	ALBEDO = color;
 	ROUGHNESS = mix(gloss, 0.8, spray);
 	SPECULAR = 0.5;

@@ -123,7 +123,8 @@ func _add_card(center: Vector3, size: float) -> void:
 	var right: Vector3 = facing.cross(_random_direction()).normalized() * size * 0.5
 	var up: Vector3 = right.cross(facing).normalized() * size * 0.5
 	var normal: Vector3 = (outward + Vector3.UP * 0.25).normalized()
-	var color: Color = Color(1.0, center.y / _species.height, _shade(center), 1.0)
+	var chance: float = fposmod(center.x * 12.9898 + center.y * 78.233 + center.z * 37.719, 1.0)
+	var color: Color = Color(1.0, center.y / _species.height, _shade(center), chance)
 	var first: int = leaves.vertices.size()
 	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)] as Array[Vector2]:
 		var offset: Vector3 = right * (corner.x * 2.0 - 1.0) + up * (1.0 - corner.y * 2.0)

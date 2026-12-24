@@ -5,7 +5,7 @@ extends RefCounted
 const _BLACK: Color = Color(0.035, 0.036, 0.04)
 const _DARK: Color = Color(0.075, 0.077, 0.08)
 const _GREY: Color = Color(0.3, 0.31, 0.32)
-const _GLASS_OVERLAP: float = 0.047
+const GLASS_OVERLAP: float = 0.047
 const _PORTAL_HALF: float = 1.02
 const PORTAL_TOP: float = 2.32
 
@@ -29,9 +29,11 @@ func _build() -> void:
 		panel.fill(_parts.on(PartSet.PAINT), white)
 		panel.add_reveals(_parts.on(PartSet.TRIM), -BodyShape.LINING, 0.0, _BLACK)
 		for window: Rect2 in _plan.windows(panel):
-			var pane: Rect2 = window.grow(_GLASS_OVERLAP)
+			var pane: Rect2 = window.grow(GLASS_OVERLAP)
 			var material: StringName = PartSet.GLASS
-			if panel == _plan.front or (panel == _plan.left and _is_driver_window(window)):
+			if panel == _plan.front:
+				material = PartSet.WIPED_GLASS
+			elif panel == _plan.left and _is_driver_window(window):
 				material = PartSet.WINDSCREEN
 			_add_pane(panel, pane, material)
 	_add_roof()
@@ -205,7 +207,6 @@ func _add_front() -> void:
 	for side: float in [-1.0, 1.0] as Array[float]:
 		_add_headlight(front, front.at_x(side * 0.88), side)
 	_add_display(front, _plan.front_display_area(), Rect2(0.0, 0.0, 1.0, 1.0))
-	_add_wipers()
 	MirrorMesher.build(_plan, _parts)
 
 
@@ -259,28 +260,6 @@ func _add_display(panel: BodyPanel, area: Rect2, uv: Rect2) -> void:
 	panel.patch(target, area, 0.0, -0.04)
 	for at: int in range(first, target.uvs.size()):
 		target.uvs[at] = uv.position + target.uvs[at] / area.size * uv.size
-
-
-func _add_wipers() -> void:
-	var front: BodyPanel = _plan.front
-	var trim: SurfaceBuilder = _parts.on(PartSet.TRIM)
-	var sill: float = _plan.windscreen_area().position.y
-	for side: float in [-1.0, 1.0] as Array[float]:
-		var pivot: float = front.at_x(side * 0.12)
-		var tip: float = front.at_x(side * 0.62)
-		var arm: PackedVector3Array = [
-			front.point(pivot, sill - 0.06, 0.01), front.point(pivot, sill - 0.05, 0.05),
-			front.point(lerpf(pivot, tip, 0.5), sill + 0.03, 0.045), front.point(tip, sill + 0.09, 0.03),
-		]
-		ShapeKit.pipe(trim, ShapeKit.rounded_path(arm, 0.05), 0.009, 6, _DARK)
-		var blade: PackedVector3Array = []
-		for step: int in 9:
-			var share: float = step / 8.0
-			blade.append(front.point(
-				lerpf(front.at_x(side * 0.2), front.at_x(side * 1.02), share),
-				sill + lerpf(0.055, 0.125, share), 0.016
-			))
-		ShapeKit.pipe(trim, blade, 0.008, 5, _BLACK)
 
 
 func _add_rear() -> void:

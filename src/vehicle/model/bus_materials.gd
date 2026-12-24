@@ -54,6 +54,24 @@ func set_cabin_light(level: float) -> void:
 	set_glow(PartSet.CEILING_LIGHT, level * 2.4)
 
 
+## Wasser auf allen Scheiben und Stellung der Wischer.
+func show_wipers(wipers: WiperDrive, rate: float, speed: float) -> void:
+	for id: StringName in [PartSet.GLASS, PartSet.WINDSCREEN, PartSet.WIPED_GLASS] as Array[StringName]:
+		var glass: ShaderMaterial = of(id)
+		glass.set_shader_parameter(&"water", wipers.water)
+		glass.set_shader_parameter(&"rate", rate)
+		glass.set_shader_parameter(&"airflow", speed)
+	(of(PartSet.WIPED_GLASS) as ShaderMaterial).set_shader_parameter(&"wiper_state", Vector4(
+		wipers.progress, wipers.direction, wipers.parked_seconds, wipers.stroke_seconds
+	))
+
+
+## Bildschirme und Anzeigen dunkeln nachts ab, sonst blenden sie.
+func set_screen_level(level: float) -> void:
+	(of(PartSet.CLUSTER) as StandardMaterial3D).emission_energy_multiplier = 1.1 * level
+	(of(PartSet.DISPLAY) as ShaderMaterial).set_shader_parameter(&"glow", 2.6 * level)
+
+
 static func _shared_noise() -> NoiseTexture2D:
 	if _noise == null:
 		var source: FastNoiseLite = FastNoiseLite.new()
@@ -79,6 +97,17 @@ func _create(spec: BusSpec) -> void:
 
 	_shader(PartSet.GLASS, _GLASS_SHADER).set_shader_parameter(&"opacity", 0.5)
 	_shader(PartSet.WINDSCREEN, _GLASS_SHADER).set_shader_parameter(&"opacity", 0.05)
+
+	var wiped: ShaderMaterial = _shader(PartSet.WIPED_GLASS, _GLASS_SHADER)
+	wiped.set_shader_parameter(&"opacity", 0.05)
+	wiped.set_shader_parameter(&"has_wipers", true)
+	wiped.set_shader_parameter(&"wiper", Vector4(
+		WiperMesher.PIVOT_SIDE, BodyMesher.GLASS_OVERLAP - WiperMesher.PIVOT_DROP,
+		WiperMesher.ARM, WiperMesher.HALF_BLADE
+	))
+	wiped.set_shader_parameter(
+		&"wiper_angles", Vector2(WiperMesher.REST_ANGLE, WiperMesher.END_ANGLE)
+	)
 
 	_plain(PartSet.TRIM, 0.42, 0.0)
 	_plain(PartSet.STEEL, 0.36, 0.45)

@@ -27,6 +27,7 @@ Settings="*res://src/core/settings/settings_service.gd"
 Bindings="*res://src/core/input/bindings_service.gd"
 Display="*res://src/rendering/display_service.gd"
 Graphics="*res://src/rendering/graphics_service.gd"
+Atmosphere="*res://src/atmosphere/atmosphere_service.gd"
 Jobs="*res://src/core/jobs/job_service.gd"
 SceneLoader="*res://src/core/loading/scene_loader.gd"
 
@@ -95,6 +96,22 @@ occlusion_culling/use_occlusion_culling=true
 wind={
 "type": "vec3",
 "value": Vector3(2.6, 0, 1.1)
+}
+ground_weather={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+falling_weather={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+season_state={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
+town_lights={
+"type": "vec4",
+"value": Vector4(0, 0, 14.6, 0)
 }
 
 [threading]

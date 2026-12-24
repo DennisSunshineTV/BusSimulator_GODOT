@@ -60,6 +60,19 @@ func _scene_is(wanted: GDScript) -> bool:
 	return not SceneLoader.is_loading and is_instance_of(SceneLoader.current_scene, wanted)
 
 
+## Wetter im Pausenmenü umstellen: Der Wechsel zieht noch in der Pause auf.
+func _change_weather() -> void:
+	Atmosphere.is_running = true
+	Settings.change(SettingKeys.WEATHER, Weather.Kind.DOWNPOUR + 1)
+	check_equal(Atmosphere.kind, Weather.Kind.DOWNPOUR, "Neues Wetter gewählt")
+	var before: float = Atmosphere.weather.cloud_cover
+	var clock: float = Atmosphere.hours
+	await get_tree().create_timer(0.6).timeout
+	check(Atmosphere.weather.cloud_cover > before, "Himmel zieht sich zu")
+	check_equal(Atmosphere.hours, clock, "Die Uhr steht in der Pause")
+	Atmosphere.set_weather(Weather.Kind.DOWNPOUR, 0.0)
+
+
 func test_menu_drive_pause_and_back() -> void:
 	LaunchOptions.current().scene = "menu"
 	add_child(_MAIN.instantiate())
@@ -104,6 +117,7 @@ func test_menu_drive_pause_and_back() -> void:
 	await _change_binding(world.drive)
 
 	await _tap(KEY_ESCAPE)
+	await _change_weather()
 	_press_button(world.drive.pause_menu, "Hauptmenü")
 	await check_eventually(_scene_is.bind(MainMenu), 30.0, "Zurück im Hauptmenü")
 	check(not get_tree().paused, "Hauptmenü läuft")

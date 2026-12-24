@@ -3,9 +3,12 @@ extends RefCounted
 ## Schaltet Leuchten und Lichtkegel nach dem Zustand des Busses.
 
 const _WARM: Color = Color(1.0, 0.93, 0.82)
+const _BEAM_ENERGY: float = 85.0
+## Nachts ist das Bild stark aufgehellt; am Tag geht der Lichtkegel im Umgebungslicht unter.
+const _BEAM_ENERGY_AT_DAY: float = 7.0
 
 var _materials: BusMaterials
-var _beams: Array[SpotLight3D] = []
+var _beam: SpotLight3D
 var _cabin: Array[OmniLight3D] = []
 var _reverse: SpotLight3D
 
@@ -14,13 +17,16 @@ static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
 	var lights: BusLights = BusLights.new()
 	lights._materials = model.materials
 	var front: BodyPanel = plans[0].front
-	for side: float in [-1.0, 1.0] as Array[float]:
-		var beam: SpotLight3D = lights._spot(34.0, 60.0, 24.0)
-		beam.position = front.point(front.at_x(side * 0.88), 0.71, 0.06)
-		beam.rotation_degrees = Vector3(-3.2, -side * 2.0, 0.0)
-		model.bodies[0].add_child(beam)
-		lights._beams.append(beam)
-	lights._beams[0].shadow_enabled = true
+	# Beide Scheinwerfer überlagern sich nach wenigen Metern; ein gemeinsames Licht mit
+	# der Lichtverteilung beider spart eine Schattenkarte.
+	lights._beam = lights._spot(BeamPattern.HALF_ANGLE, 95.0, _BEAM_ENERGY)
+	lights._beam.spot_angle_attenuation = 8.0
+	lights._beam.spot_attenuation = 0.9
+	lights._beam.position = front.point(front.at_x(0.0), 0.71, 0.08)
+	lights._beam.light_projector = BeamPattern.shared()
+	lights._beam.shadow_enabled = true
+	lights._beam.shadow_bias = 0.05
+	model.bodies[0].add_child(lights._beam)
 	var rear: BodyPlan = plans[-1]
 	lights._reverse = lights._spot(55.0, 12.0, 3.0)
 	lights._reverse.position = rear.rear.point(rear.rear.length * 0.5, 0.75, 0.05)
@@ -35,6 +41,7 @@ static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
 			lamp.light_energy = 0.55
 			lamp.omni_range = 4.2
 			lamp.light_specular = 0.2
+			lamp.light_cull_mask = PartSet.INTERIOR_LAYER
 			lamp.visible = false
 			lamp.distance_fade_enabled = true
 			lamp.distance_fade_begin = 60.0
@@ -57,6 +64,24 @@ func _spot(angle: float, reach: float, energy: float) -> SpotLight3D:
 	return light
 
 
+## Abgestellter Bus in der Fahrzeugauswahl.
+func show_parked(low_beam: bool, cabin_light: bool) -> void:
+	_materials.set_glow(PartSet.HEADLIGHT, 9.0 if low_beam else 0.0)
+	_materials.set_glow(PartSet.DAYLIGHT, 1.2 if low_beam else 0.0)
+	_materials.set_glow(PartSet.TAIL, 1.1 if low_beam else 0.0)
+	_materials.set_cabin_light(1.0 if cabin_light else 0.0)
+	_beam.visible = low_beam
+	_adapt_beam()
+	for lamp: OmniLight3D in _cabin:
+		lamp.visible = cabin_light
+
+
+func _adapt_beam() -> void:
+	_beam.light_energy = lerpf(
+		_BEAM_ENERGY, _BEAM_ENERGY_AT_DAY, smoothstep(0.1, 0.5, Atmosphere.daylight())
+	)
+
+
 func show_state(bus: Bus) -> void:
 	var equipment: BusEquipment = bus.equipment
 	var is_reversing: bool = bus.powertrain.selector == Powertrain.Selector.REVERSE
@@ -70,8 +95,8 @@ func show_state(bus: Bus) -> void:
 	_materials.set_glow(PartSet.INDICATOR_RIGHT, 5.0 if equipment.is_right_lit() else 0.0)
 	_materials.set_glow(PartSet.BUTTON, 0.4)
 	_materials.set_cabin_light(1.0 if equipment.cabin_light else 0.0)
-	for beam: SpotLight3D in _beams:
-		beam.visible = equipment.low_beam
+	_beam.visible = equipment.low_beam
+	_adapt_beam()
 	for lamp: OmniLight3D in _cabin:
 		lamp.visible = equipment.cabin_light
 	_reverse.visible = is_reversing and equipment.low_beam

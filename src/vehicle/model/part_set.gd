@@ -4,7 +4,9 @@ extends RefCounted
 
 const PAINT: StringName = &"paint"
 const GLASS: StringName = &"glass"
+## Klare Seitenscheibe des Fahrers und die Frontscheibe mit Wischern.
 const WINDSCREEN: StringName = &"windscreen"
+const WIPED_GLASS: StringName = &"wiped_glass"
 const TRIM: StringName = &"trim"
 const STEEL: StringName = &"steel"
 const RUBBER: StringName = &"rubber"
@@ -25,7 +27,11 @@ const DISPLAY: StringName = &"display"
 const CLUSTER: StringName = &"cluster"
 const BUTTON: StringName = &"button"
 
-const _TRANSPARENT: Array[StringName] = [GLASS, WINDSCREEN]
+## Darstellungsebene der Innenräume: Straßenlaternen ohne Schatten sparen sie aus, sonst
+## schienen sie durch das Dach.
+const INTERIOR_LAYER: int = 2
+
+const _TRANSPARENT: Array[StringName] = [GLASS, WINDSCREEN, WIPED_GLASS]
 
 var _surfaces: Dictionary[StringName, SurfaceBuilder] = {}
 
@@ -55,7 +61,9 @@ func triangle_count() -> int:
 
 
 ## Baut die Meshes; Glas getrennt, weil es keinen Schatten wirft.
-func instantiate(materials: BusMaterials, casts_shadow: bool = true) -> Node3D:
+func instantiate(
+	materials: BusMaterials, casts_shadow: bool = true, layer: int = 1
+) -> Node3D:
 	var root: Node3D = Node3D.new()
 	var solid: ArrayMesh = ArrayMesh.new()
 	var clear: ArrayMesh = ArrayMesh.new()
@@ -67,6 +75,7 @@ func instantiate(materials: BusMaterials, casts_shadow: bool = true) -> Node3D:
 			continue
 		var node: MeshInstance3D = MeshInstance3D.new()
 		node.mesh = mesh
+		node.layers = layer
 		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		if mesh == clear or not casts_shadow:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

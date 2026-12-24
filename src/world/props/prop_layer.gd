@@ -8,6 +8,7 @@ class Content:
 	extends RefCounted
 	var mesh: ArrayMesh = ArrayMesh.new()
 	var labels: Array[LabelSpec] = []
+	var lamps: PackedVector3Array = []
 
 
 ## Zwischenstand einer Kachel.
@@ -18,6 +19,9 @@ class Site:
 	var metal: SurfaceBuilder = SurfaceBuilder.new()
 	var glass: SurfaceBuilder = SurfaceBuilder.new()
 	var stone: SurfaceBuilder = SurfaceBuilder.new()
+	var lens: SurfaceBuilder = SurfaceBuilder.new()
+	## Lampenköpfe in Weltkoordinaten.
+	var lamps: PackedVector3Array = []
 	## Fahrbahnmarkierungen; sie sind kein Hindernis.
 	var markings: SurfaceBuilder = SurfaceBuilder.new()
 	var signs: SignMesher
@@ -50,9 +54,15 @@ const _RAIL_POST_SPACING: float = 4.0
 var _world: WorldData
 var _index: WorldIndex
 var _materials: WorldMaterials
+var _lamp_lights: LampLights
 
 
-func _init(world: WorldData, index: WorldIndex, materials: WorldMaterials, p_radius: float) -> void:
+## [param lamp_lights] beleuchtet die Laternen; für die Kollision entfällt es.
+func _init(
+	world: WorldData, index: WorldIndex, materials: WorldMaterials, p_radius: float,
+	lamp_lights: LampLights = null
+) -> void:
+	_lamp_lights = lamp_lights
 	_world = world
 	_index = index
 	_materials = materials
@@ -82,6 +92,8 @@ func build(tile: Vector2i) -> Variant:
 	site.markings.append_to(content.mesh, _materials.paint)
 	site.metal.append_to(content.mesh, _materials.metal)
 	site.glass.append_to(content.mesh, _materials.glass)
+	site.lens.append_to(content.mesh, _materials.lamp_lens)
+	content.lamps = site.lamps
 	site.stone.append_to(content.mesh, _materials.facade)
 	content.labels = site.signs.labels
 	return content if content.mesh.get_surface_count() > 0 else null
@@ -95,6 +107,8 @@ func instantiate(data: Variant) -> Node3D:
 	for spec: LabelSpec in content.labels:
 		var label: Label3D = spec.instantiate()
 		node.add_child(label)
+	if _lamp_lights != null:
+		_lamp_lights.add_group(node, content.lamps)
 	return node
 
 
@@ -150,9 +164,10 @@ func _add_lamp(site: Site, foot: Vector3, facing: Vector2) -> void:
 	var head: Vector3 = elbow + out * 0.32 + site.origin
 	site.box(site.paint, head, Basis(side * 0.13, Vector3.UP * 0.04, out * 0.33), _LAMP_GRAY)
 	site.box(
-		site.paint, head + Vector3.DOWN * 0.042, Basis(side * 0.09, Vector3.UP * 0.006, out * 0.25),
-		Color(0.93, 0.92, 0.86)
+		site.lens, head + Vector3.DOWN * 0.042, Basis(side * 0.09, Vector3.UP * 0.006, out * 0.25),
+		Color.WHITE
 	)
+	site.lamps.append(head)
 
 
 func _add_bench(site: Site, foot: Vector3, facing: Vector2) -> void:

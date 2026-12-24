@@ -43,6 +43,7 @@ const INDICATOR_RIGHT: StringName = &"bus_indicator_right"
 const HAZARD: StringName = &"bus_hazard"
 const LOW_BEAM: StringName = &"bus_low_beam"
 const CABIN_LIGHT: StringName = &"bus_cabin_light"
+const WIPERS: StringName = &"bus_wipers"
 const KNEEL: StringName = &"bus_kneel"
 const ALL_DOORS: StringName = &"bus_all_doors"
 const DOORS: Array[StringName] = [
@@ -140,6 +141,7 @@ static func _create() -> Array[InputAction]:
 		InputBinding.pad(JOY_BUTTON_LEFT_STICK)
 	)
 	_add(list, CABIN_LIGHT, "Innenlicht", InputAction.Group.EQUIPMENT, KEY_I)
+	_add(list, WIPERS, "Scheibenwischer", InputAction.Group.EQUIPMENT, KEY_V)
 	_add(
 		list, ALL_DOORS, "Alle Türen", InputAction.Group.EQUIPMENT, KEY_T,
 		InputBinding.pad(JOY_BUTTON_A)

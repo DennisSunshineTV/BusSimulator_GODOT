@@ -13,10 +13,12 @@ const RUBBER: StringName = &"rubber"
 const GLASS: StringName = &"glass"
 const LAMP: StringName = &"lamp"
 
+const _WEATHERED_SHADER: Shader = preload("res://src/rendering/weather/weathered.gdshader")
+
 static var _shared: MaterialLibrary
 
 var _materials: Dictionary[StringName, BaseMaterial3D] = {}
-var _world_mapped: Dictionary[StringName, BaseMaterial3D] = {}
+var _world_mapped: Dictionary[StringName, ShaderMaterial] = {}
 ## Bilddaten bleiben erhalten, bis die Texturfelder des Geländes gebaut sind.
 var _images: Dictionary[StringName, SurfaceImages] = {}
 var _open_jobs: int = 0
@@ -53,14 +55,45 @@ func get_material(id: StringName) -> BaseMaterial3D:
 	return _materials[id]
 
 
-## Variante mit Projektion aus Weltkoordinaten, für Meshes ohne passende UVs.
-func get_world_mapped(id: StringName) -> BaseMaterial3D:
+## Wetterfeste Variante mit Projektion aus Weltkoordinaten, für Meshes ohne passende UVs.
+func get_world_mapped(id: StringName) -> ShaderMaterial:
 	if not _world_mapped.has(id):
-		var material: BaseMaterial3D = get_material(id).duplicate()
-		material.uv1_triplanar = true
-		material.uv1_world_triplanar = true
+		var material: ShaderMaterial = create_weathered(id)
+		material.set_shader_parameter(&"world_mapped", true)
 		_world_mapped[id] = material
 	return _world_mapped[id]
+
+
+## Oberfläche, die Nässe und Schnee annimmt.
+func create_weathered(id: StringName) -> ShaderMaterial:
+	var source: ORMMaterial3D = get_material(id)
+	var material: ShaderMaterial = _weathered()
+	material.set_shader_parameter(&"albedo_map", source.albedo_texture)
+	material.set_shader_parameter(&"normal_map", source.normal_texture)
+	material.set_shader_parameter(&"orm_map", source.orm_texture)
+	material.set_shader_parameter(&"tile_size", tile_size_of(id))
+	return material
+
+
+## Wetterfeste Oberfläche ohne Textur. [param is_painted] nimmt die Farbe der Eckpunkte.
+func create_weathered_plain(
+	color: Color, roughness: float, metallic: float, is_painted: bool = false
+) -> ShaderMaterial:
+	var material: ShaderMaterial = _weathered()
+	material.set_shader_parameter(&"textured", false)
+	material.set_shader_parameter(&"painted", is_painted)
+	material.set_shader_parameter(&"tint", color)
+	material.set_shader_parameter(&"roughness_scale", roughness)
+	material.set_shader_parameter(&"metallic", metallic)
+	material.set_shader_parameter(&"porosity", 0.15)
+	return material
+
+
+func _weathered() -> ShaderMaterial:
+	var material: ShaderMaterial = ShaderMaterial.new()
+	material.shader = _WEATHERED_SHADER
+	material.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	return material
 
 
 func _is_missing(recipe: SurfaceRecipe) -> bool:

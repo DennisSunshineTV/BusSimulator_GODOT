@@ -1,39 +1,59 @@
 class_name EnvironmentRig
 extends Node3D
-## Himmel, Sonne, Nebel und Bildnachbearbeitung einer Szene.
+## Himmel, Licht, Nebel und Bildnachbearbeitung einer Szene.
 ##
-## Übernimmt das aktive Grafikprofil selbstständig. Sonnenstand: Norden ist -Z,
-## Osten ist +X; der Azimut zählt von Norden im Uhrzeigersinn.
+## Folgt dem Autoload [code]Atmosphere[/code] und dem aktiven Grafikprofil selbstständig.
+## Norden ist -Z, Osten ist +X; der Azimut zählt von Norden im Uhrzeigersinn.
 
-@export_range(-10.0, 90.0, 0.1, "degrees") var sun_elevation: float = 38.0:
-	set(value):
-		sun_elevation = value
-		_update_sun()
+const _SKY_SHADER: Shader = preload("res://src/rendering/sky/sky.gdshader")
+## Helligkeit einer weißen Fläche in senkrechter Sonne außerhalb der Atmosphäre.
+const _SUN_ENERGY: float = 3.7
+const _MOON_ENERGY: float = 0.085
+const _MOON_COLOR: Color = Color(0.74, 0.84, 1.0)
+const _AIR_GLOW: Vector3 = Vector3(0.0026, 0.0034, 0.0055)
+## Streulicht der Ortschaften an tiefen Wolken bei Nacht.
+const _TOWN_GLOW: Vector3 = Vector3(0.0075, 0.0055, 0.0035)
+const _CAMERA_HEIGHT: float = 200.0
+## Abstand der aufwendigen Lichtberechnung; dazwischen wird weich nachgeführt.
+const _SAMPLE_SECONDS: float = 0.12
+const _FOLLOW_RATE: float = 1.6
 
-@export_range(0.0, 360.0, 0.1, "degrees") var sun_azimuth: float = 215.0:
-	set(value):
-		sun_azimuth = value
-		_update_sun()
-
-@export_range(0.0, 8.0, 0.05) var sun_energy: float = 3.2:
-	set(value):
-		sun_energy = value
-		_update_sun()
+## Mittlere Leuchtdichte des Himmels über der Szene.
+var ambient: Vector3 = Vector3.ONE
+## Stärke des direkten Sonnenlichts in der Szene.
+var sunshine: float = 1.0
 
 @onready var _world_environment: WorldEnvironment = $WorldEnvironment
 @onready var _sun: DirectionalLight3D = $Sun
-## Beleuchtet nur den Himmel. Dessen Shader schwächt das Sonnenlicht selbst ab und
-## braucht deshalb die ungefilterte Sonne, unabhängig vom Licht in der Szene.
-@onready var _sky_sun: DirectionalLight3D = $SkySun
+
+var _sky: ShaderMaterial = ShaderMaterial.new()
+var _environment: Environment
+## Umgebungen der Spiegel; sie folgen Nebel und Himmel des Hauptbilds.
+var _plain: Array[Environment] = []
+var _precipitation: Precipitation = Precipitation.new()
+var _age: float = INF
+var _cloud_gap: float = 1.0
+var _wanted_gap: float = 1.0
+var _clear_ambient: Vector3 = Vector3.ONE
+var _sun_transmittance: Vector3 = Vector3.ONE
+var _to_sun: Vector3 = Vector3.UP
+var _to_moon: Vector3 = Vector3.UP
 
 
 func _ready() -> void:
+	_environment = _world_environment.environment
+	_sky.shader = _SKY_SHADER
+	var field: CloudField = CloudField.shared()
+	_sky.set_shader_parameter(&"cloud_shape", field.shape)
+	_sky.set_shader_parameter(&"cloud_detail", field.detail)
+	_environment.sky.sky_material = _sky
+	add_child(_precipitation)
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
-	_update_sun()
+	refresh()
 
 
-## Richtung vom Boden zur Sonne für den angegebenen Sonnenstand.
+## Richtung vom Boden zu einem Gestirn.
 static func direction_to_sun(elevation_degrees: float, azimuth_degrees: float) -> Vector3:
 	var elevation: float = deg_to_rad(elevation_degrees)
 	var azimuth: float = deg_to_rad(azimuth_degrees)
@@ -42,23 +62,165 @@ static func direction_to_sun(elevation_degrees: float, azimuth_degrees: float) -
 	)
 
 
-func _update_sun() -> void:
-	if not is_node_ready():
-		return
-	var to_sun: Vector3 = direction_to_sun(sun_elevation, sun_azimuth)
-	var up: Vector3 = Vector3.FORWARD if absf(to_sun.y) > 0.999 else Vector3.UP
-	_sun.basis = Basis.looking_at(-to_sun, up)
-	_sun.light_color = Sunlight.color(sun_elevation)
-	_sun.light_energy = sun_energy * Sunlight.intensity(sun_elevation)
-	_sky_sun.basis = _sun.basis
-	_sky_sun.light_energy = sun_energy
-	_sun.shadow_enabled = _sun.light_energy > 0.001
+## Hält Niederschlag aus einem Raum heraus, etwa dem Inneren eines Busses.
+func add_shelter(node: Node3D, box: AABB) -> void:
+	_precipitation.add_shelter(node, box)
+
+
+## Übernimmt Zeit und Wetter sofort, ohne weiches Nachführen.
+func refresh() -> void:
+	_age = INF
+	_update(0.0)
+	_cloud_gap = _wanted_gap
+	_update(0.0)
+
+
+func _process(delta: float) -> void:
+	_update(delta)
+
+
+func _update(delta: float) -> void:
+	var sun: Vector2 = SolarPosition.sun(Atmosphere.day, Atmosphere.hours)
+	var moon: Vector2 = SolarPosition.moon(Atmosphere.day, Atmosphere.hours)
+	_to_sun = direction_to_sun(sun.x, sun.y)
+	_to_moon = direction_to_sun(moon.x, moon.y)
+	_age += delta
+	if _age >= _SAMPLE_SECONDS:
+		_age = 0.0
+		_sample_light()
+	_cloud_gap = lerpf(_cloud_gap, _wanted_gap, 1.0 - exp(-_FOLLOW_RATE * delta))
+	_apply_light()
+
+
+func _turbidity() -> float:
+	return lerpf(1.7, 4.0, smoothstep(20000.0, 5000.0, Atmosphere.weather.visibility))
+
+
+func _sample_light() -> void:
+	var weather: Weather = Atmosphere.weather
+	var turbidity: float = _turbidity()
+	_clear_ambient = Scattering.ambient(_to_sun, turbidity) * _SUN_ENERGY * PI
+	_sun_transmittance = Scattering.transmittance(_CAMERA_HEIGHT, _to_sun.y, turbidity)
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	var place: Vector3 = camera.global_position if camera != null else Vector3.ZERO
+	var source: Vector3 = _to_sun if _to_sun.y > -0.01 else _to_moon
+	_wanted_gap = CloudField.shared().transmittance(
+		Vector2(place.x, place.z), source, weather.cloud_cover, weather.cloud_depth,
+		Atmosphere.cloud_drift
+	)
+
+
+func _moon_share() -> float:
+	var phase: float = SolarPosition.moon_phase(Atmosphere.day, Atmosphere.hours)
+	var lit: float = 0.5 - 0.5 * cos(TAU * phase)
+	return lit * smoothstep(-0.02, 0.12, _to_moon.y) * smoothstep(0.0, -0.1, _to_sun.y)
+
+
+func _apply_light() -> void:
+	var weather: Weather = Atmosphere.weather
+	var haze: float = weather.extinction()
+	var is_day: bool = _to_sun.y > -0.012
+	var source: Vector3 = _to_sun if is_day else _to_moon
+	var haze_gap: float = exp(-haze * weather.haze_height * 0.8 / maxf(source.y, 0.05))
+	var moon: float = _moon_share()
+
+	# Licht aus klarem Himmel, über Wolken und unter ihnen.
+	var disc: float = smoothstep(-0.0095, 0.0047, _to_sun.y)
+	var above: Vector3 = _sun_transmittance * _SUN_ENERGY * maxf(_to_sun.y + 0.01, 0.0)
+	var moon_color: Vector3 = Vector3(_MOON_COLOR.r, _MOON_COLOR.g, _MOON_COLOR.b)
+	var night: Vector3 = _AIR_GLOW + moon_color * _MOON_ENERGY * moon * 0.1
+	var clear: Vector3 = _clear_ambient + night
+	var passing: float = lerpf(0.34, 0.13, weather.cloud_depth)
+	var below: Vector3 = (
+		(above + moon_color * _MOON_ENERGY * moon * maxf(_to_moon.y, 0.0)) * passing + clear * 0.4
+		+ _TOWN_GLOW * Atmosphere.lamp_level()
+	)
+	# Wolken streuen neutral; das warme Sonnenlicht gleicht sich mit dem blauen Himmel aus.
+	below = below.lerp(Vector3(0.95, 1.0, 1.07) * _luminance(below), 0.6)
+	ambient = clear.lerp(below, smoothstep(0.35, 1.0, weather.cloud_cover))
+
+	var color: Vector3 = _sun_transmittance if is_day else moon_color
+	var strongest: float = maxf(color.x, maxf(color.y, color.z))
+	var energy: float = (_SUN_ENERGY * strongest * disc) if is_day else _MOON_ENERGY * moon
+	energy *= _cloud_gap * haze_gap
+	color /= maxf(strongest, 1e-6)
+	sunshine = energy
+	var up: Vector3 = Vector3.FORWARD if absf(source.y) > 0.999 else Vector3.UP
+	_sun.basis = Basis.looking_at(-source, up)
+	_sun.light_color = Color(color.x, color.y, color.z).linear_to_srgb()
+	_sun.light_energy = energy
+	_sun.visible = energy > 0.0004
+	# Hinter dünnen Wolken wird die Lichtquelle größer und die Schatten weicher.
+	_sun.light_angular_distance = lerpf(2.5, 0.53, _cloud_gap)
+
+	var received: Vector3 = ambient + color * energy * maxf(source.y, 0.0)
+	_apply_sky(clear, below, received, moon)
+	_apply_fog(received, haze)
+	_precipitation.set_light(ambient, color * energy, source)
+	var brightness: float = _luminance(ambient) + 0.35 * energy * maxf(source.y, 0.0)
+	_environment.tonemap_exposure = clampf(_exposure_for(brightness), 0.85, 3.8)
+
+
+## Das Auge gleicht trübes Wetter fast ganz aus, die Nacht nur zum Teil.
+static func _exposure_for(brightness: float) -> float:
+	var lack: float = 1.5 / maxf(brightness, 0.0005)
+	return sqrt(lack) if lack < 4.0 else 2.0 * pow(lack / 4.0, 0.14)
+
+
+static func _luminance(color: Vector3) -> float:
+	return color.dot(Vector3(0.2126, 0.7152, 0.0722))
+
+
+func _apply_sky(clear: Vector3, below: Vector3, received: Vector3, moon: float) -> void:
+	var weather: Weather = Atmosphere.weather
+	_sky.set_shader_parameter(&"sun_direction", _to_sun)
+	_sky.set_shader_parameter(&"moon_direction", _to_moon)
+	_sky.set_shader_parameter(&"sun_light", _SUN_ENERGY * PI)
+	_sky.set_shader_parameter(&"moon_light", _MOON_ENERGY * PI * moon)
+	_sky.set_shader_parameter(&"turbidity", _turbidity())
+	_sky.set_shader_parameter(&"air_glow", _AIR_GLOW)
+	_sky.set_shader_parameter(
+		&"star_frame", SolarPosition.star_frame(Atmosphere.day, Atmosphere.hours)
+	)
+	_sky.set_shader_parameter(&"cloud_cover", weather.cloud_cover)
+	_sky.set_shader_parameter(&"cloud_depth", weather.cloud_depth)
+	_sky.set_shader_parameter(&"cloud_drift", Atmosphere.cloud_drift)
+	# In Wolkenhöhe geht die Sonne später unter als am Boden.
+	var lit_by_sun: bool = _to_sun.y > -0.045
+	var high: Vector3 = Scattering.transmittance(2200.0, _to_sun.y, _turbidity()) * _SUN_ENERGY * PI
+	var moonlight: Vector3 = Vector3(0.74, 0.84, 1.0) * _MOON_ENERGY * PI * moon
+	_sky.set_shader_parameter(&"cloud_light_direction", _to_sun if lit_by_sun else _to_moon)
+	_sky.set_shader_parameter(&"cloud_light", high if lit_by_sun else moonlight)
+	_sky.set_shader_parameter(&"cloud_ambient", clear)
+	_sky.set_shader_parameter(&"cloud_floor", below)
+	var albedo: Vector3 = Vector3(0.1, 0.11, 0.07).lerp(Vector3.ONE * 0.6, Atmosphere.ground.snow)
+	_sky.set_shader_parameter(&"ground_color", received * albedo)
+	_sky.set_shader_parameter(&"fog_height", weather.haze_height)
+
+
+func _apply_fog(received: Vector3, haze: float) -> void:
+	var weather: Weather = Atmosphere.weather
+	var thick: float = smoothstep(0.0004, 0.004, haze)
+	var fog: Vector3 = received.lerp(ambient, 0.35) * lerpf(0.8, 0.95, thick)
+	var density: float = haze
+	if _environment.volumetric_fog_enabled:
+		# Im Nahbereich übernimmt der räumliche Nebel einen Teil der Trübung.
+		_environment.volumetric_fog_density = maxf(0.0007, haze * 0.4)
+		_environment.volumetric_fog_ambient_inject = lerpf(0.3, 1.0, thick)
+		density *= lerpf(1.0, 0.62, thick)
+	for target: Environment in [_environment] + _plain:
+		target.fog_density = density if target == _environment else haze
+		target.fog_light_color = Color(fog.x, fog.y, fog.z).linear_to_srgb()
+		target.fog_aerial_perspective = lerpf(0.75, 0.0, thick)
+		target.fog_sun_scatter = lerpf(0.08, 0.0, thick)
+	_sky.set_shader_parameter(&"fog_color", fog)
+	_sky.set_shader_parameter(&"fog_density", haze * smoothstep(20000.0, 9000.0, weather.visibility))
 
 
 ## Umgebung für Nebenansichten wie Spiegel: gleicher Himmel, ohne teure Effekte und ohne
 ## Tonwertanpassung, denn die übernimmt das Hauptbild.
 func create_plain_environment() -> Environment:
-	var plain: Environment = _world_environment.environment.duplicate()
+	var plain: Environment = _environment.duplicate()
 	plain.ssao_enabled = false
 	plain.ssil_enabled = false
 	plain.ssr_enabled = false
@@ -66,18 +228,21 @@ func create_plain_environment() -> Environment:
 	plain.glow_enabled = false
 	plain.volumetric_fog_enabled = false
 	plain.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	plain.tonemap_exposure = 1.0
+	_plain.append(plain)
 	return plain
 
 
 func _apply_profile(profile: GraphicsProfile) -> void:
-	var environment: Environment = _world_environment.environment
-	environment.ssao_enabled = profile.ssao
-	environment.ssil_enabled = profile.ssil
-	environment.ssr_enabled = profile.ssr
-	environment.ssr_max_steps = profile.ssr_max_steps
-	environment.sdfgi_enabled = profile.sdfgi
-	environment.glow_enabled = profile.glow
-	environment.volumetric_fog_enabled = profile.volumetric_fog
+	_environment.ssao_enabled = profile.ssao
+	_environment.ssil_enabled = profile.ssil
+	_environment.ssr_enabled = profile.ssr
+	_environment.ssr_max_steps = profile.ssr_max_steps
+	_environment.sdfgi_enabled = profile.sdfgi
+	_environment.glow_enabled = profile.glow
+	_environment.volumetric_fog_enabled = profile.volumetric_fog
+	_sky.set_shader_parameter(&"cloud_steps", profile.cloud_steps)
+	_precipitation.configure(profile.precipitation_count)
 
 	_sun.directional_shadow_max_distance = profile.directional_shadow_distance
 	_sun.shadow_normal_bias = profile.shadow_normal_bias

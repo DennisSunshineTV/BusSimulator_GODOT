@@ -24,3 +24,7 @@ view_distance = 4000.0
 grass_distance = 36.0
 grass_spacing = 0.3
 mirror_height = 320
+cloud_steps = 32
+precipitation_count = 36000
+lamp_lights = 30
+lamp_shadows = 2

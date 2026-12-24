@@ -12,7 +12,7 @@ das Projekt selbst; es enthält keine fremden Assets oder Plugins.
 | 2 | Spielwelt aus OpenStreetMap | fertig |
 | 3 | Busse, Cockpit, Fahrphysik, Hauptmenü | fertig |
 | 4 | Steuerung mit Tastatur und Gamepad | fertig |
-| 5 | Tageszeit und Wetter | offen |
+| 5 | Tageszeit und Wetter | fertig |
 | 6 | Gameplay und Oberfläche | offen |
 | 7 | Qualitätssicherung | offen |
 
@@ -27,6 +27,21 @@ Im Hauptmenü wählst du einen Bus und die Starthaltestelle:
 
 Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 45 Haltestellen, Gelände nach echtem
 Höhenmodell, Beschilderung und Bewuchs. Klänge, Verkehr und Fahrgäste gibt es noch nicht.
+
+## Zeit und Wetter
+
+Haupt- und Pausenmenü bieten dieselbe Auswahl; im Pausenmenü zieht neues Wetter allmählich auf.
+
+| Einstellung | Auswahl |
+|---|---|
+| Wetter | Wechselhaft, Sonnig, Wechselnd bewölkt, Bedeckt, Regen, Starkregen, Nebel, Schnee |
+| Jahreszeit | Frühling, Sommer, Herbst, Winter; Schnee stellt auf Winter um |
+| Uhrzeit | 0 bis 24 Uhr, Sonnenstand für Ochtendung |
+| Zeitablauf | angehalten, Echtzeit, 5-, 15- oder 60-fach |
+
+Straßen werden allmählich nass, bilden Pfützen, verschneien und trocknen wieder. Die Haftung
+sinkt mit: trocken 100 %, nass 74 %, bei stehendem Wasser 62 %, verschneit 36 %. Abblendlicht und Scheibenwischer
+arbeiten automatisch, bis du sie von Hand schaltest.
 
 ## Starten
 
@@ -48,6 +63,7 @@ und Pausenmenü. Die Standardbelegung:
 | F / N / R | Vorwärts / Neutral / Rückwärts |
 | Q / E / H | Blinker links / rechts / Warnblinker |
 | L / I | Abblendlicht / Innenlicht |
+| V | Scheibenwischer: Automatik, aus, Intervall, langsam, schnell |
 | K | Absenken an der Haltestelle |
 | T, 1–5 | Alle Türen, einzelne Tür |
 | C | Fahrersicht / Außenansicht |
@@ -88,6 +104,9 @@ Weitere Argumente nach `--`: `--views=street,stop` nimmt nur einzelne Ansichten 
 `--scene=lookdev` startet den Render-Prüfstand für Material, Licht und Schatten.
 `--bus=solo|gelenk|doppelgelenk|reise` fährt ohne Menü los, `--start=plaidter|langenberg|bahnhof|saessel`
 wählt die Haltestelle. Mit `--benchmark --bus=gelenk` fährt ein Autopilot die Messstrecke im Cockpit.
+
+`--weather=sonnig|heiter|bedeckt|regen|starkregen|nebel|schnee`, `--time=22:30` und
+`--season=fruehling|sommer|herbst|winter` legen die Bedingungen für jeden Start fest.
 
 Den Benchmark immer allein laufen lassen, sonst sind die Werte nicht vergleichbar.
 Ergebnisse, Bilder und Einstellungen liegen unter `%APPDATA%\BusSimulatorGodot`.
