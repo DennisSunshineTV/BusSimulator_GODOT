@@ -89,6 +89,13 @@ anti_aliasing/quality/use_debanding=true
 environment/defaults/default_clear_color=Color(0.043, 0.051, 0.063, 1)
 occlusion_culling/use_occlusion_culling=true
 
+[shader_globals]
+
+wind={
+"type": "vec3",
+"value": Vector3(2.6, 0, 1.1)
+}
+
 [threading]
 
 worker_pool/low_priority_thread_ratio=0.75

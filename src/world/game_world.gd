@@ -31,9 +31,11 @@ func prepare(progress: LoadProgress) -> void:
 	_materials.create(data)
 	MaterialLibrary.shared().release_images()
 
+	var library: VegetationLibrary = await _create_vegetation()
 	_place_camera()
 	_add_horizon()
-	streamer.setup(data.bounds(), _create_layers())
+	add_child(GrassField.new(data, _materials.ground_map, WorldMaterials.macro_noise()))
+	streamer.setup(data.bounds(), _create_layers(library))
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
 	add_child(streamer)
@@ -59,17 +61,37 @@ func _load_data() -> void:
 		await get_tree().process_frame
 
 
-func _create_layers() -> Array[TileLayer]:
+func _create_vegetation() -> VegetationLibrary:
+	var result: Array[VegetationLibrary] = []
+	Jobs.submit(
+		VegetationLibrary.create.bind(WorldMaterials.macro_noise()),
+		func(library: VegetationLibrary) -> void: result.append(library)
+	)
+	while result.is_empty():
+		await get_tree().process_frame
+	return result[0]
+
+
+func _create_layers(library: VegetationLibrary) -> Array[TileLayer]:
 	var far: TerrainLayer = TerrainLayer.new(data, _materials.terrain, 8, 12000.0)
 	var middle: TerrainLayer = TerrainLayer.new(data, _materials.terrain, 2, 1500.0)
 	var near: TerrainLayer = TerrainLayer.new(data, _materials.terrain, 1, 450.0)
 	middle.replaces = far
 	near.replaces = middle
+	var canopy: CanopyLayer = CanopyLayer.new(data, library.canopy_material, 12000.0)
+	var far_trees: TreeLayer = TreeLayer.new(data, index, library, false, 1500.0)
+	var near_trees: TreeLayer = TreeLayer.new(data, index, library, true, 300.0)
+	far_trees.replaces = canopy
+	near_trees.replaces = far_trees
 	return [
 		far, middle, near,
 		RoadLayer.new(data, index, _materials, 2200.0),
 		BuildingLayer.new(data, index, _materials, false, 3500.0),
 		BuildingLayer.new(data, index, _materials, true, 260.0),
+		canopy, far_trees, near_trees,
+		PropLayer.new(data, index, _materials, 420.0),
+		PowerLayer.new(data, index, _materials, 3000.0),
+		WaterLayer.new(data, index, _materials.water, 1200.0),
 	]
 
 
@@ -88,26 +110,45 @@ func _add_horizon() -> void:
 
 
 func _place_camera() -> void:
+	var view: TestView = _view_at_stop("start", _START_STOP, 0)
+	camera.look_at_from_position(view.position, view.target)
+
+
+## Blick entlang der Straße an der [param number]-ten Haltestelle dieses Namens.
+func _view_at_stop(id: String, stop_name: String, number: int) -> TestView:
+	var found: int = 0
 	for stop: BusStop in data.bus_stops:
-		if stop.name == _START_STOP:
+		if stop.name != stop_name:
+			continue
+		if found == number:
 			var toward: Vector3 = Vector3(stop.facing.x, 0.0, stop.facing.y)
 			var along: Vector3 = toward.cross(Vector3.UP)
-			camera.look_at_from_position(
-				stop.position + toward * 1.7 + along * 9.0 + Vector3.UP * 2.1,
-				stop.position + toward * 2.5 - along * 30.0 + Vector3.UP * 1.2
+			return TestView.new(
+				id, stop.position + toward * 2.2 + along * 14.0 + Vector3.UP * 2.1,
+				stop.position + toward * 1.2 - along * 30.0 + Vector3.UP * 1.4, 215.0
 			)
-			return
+		found += 1
+	return _view(id, Vector2(-2418, 500), 2.0, Vector2(-2480, 540), 1.0, 215.0)
 
 
 func test_views() -> Array[TestView]:
 	return [
-		_view("street", Vector2(-2418, 500), 1.9, Vector2(-2480, 540), 1.0, 215.0),
+		_view_at_stop("street", _START_STOP, 1),
+		_view_at_stop("stop", _START_STOP, 0),
 		_view("junction", Vector2(-2415, 565), 32.0, Vector2(-2452, 515), 0.0, 215.0),
 		_view("rural", Vector2(-420, 40), 2.0, Vector2(300, -120), 0.0, 235.0),
 		_view("church", Vector2(2590, -640), 14.0, Vector2(2530, -690), 3.0, 200.0),
 		_view("interchange", Vector2(3300, -120), 130.0, Vector2(3950, -600), 0.0, 215.0),
 		_view("panorama", Vector2(-1500, 900), 90.0, Vector2(-2700, 500), 0.0, 230.0),
-		_view("bridge", Vector2(-1105, 30), 5.0, Vector2(-1140, -10), 5.0, 200.0),
+		_view("forest", Vector2(-4085, 755), 2.4, Vector2(-4061, 782), 2.0, 215.0),
+		_view_at_bridge("bridge"),
+		_view_at_stream("stream", Vector2(-4061, 782)),
+		_view_at_point("town_sign", WorldTypes.PointKind.CITY_LIMIT, 0, 9.0),
+		_view_at_point("speed_sign", WorldTypes.PointKind.SPEED_LIMIT, 1, 8.0),
+		_view_at_point("street_sign", WorldTypes.PointKind.STREET_NAME, 4, 5.0),
+		_view_at_point("give_way", WorldTypes.PointKind.GIVE_WAY, 3, 9.0),
+		_view_at_point("power", WorldTypes.PointKind.POWER_TOWER, 6, 70.0),
+		_view_at_shelter("shelter"),
 	]
 
 
@@ -129,6 +170,62 @@ func place_benchmark_camera(seconds: float) -> void:
 	var from: Vector2 = Vector2(-2750.0, 640.0) + direction * SPEED * seconds
 	var ahead: Vector2 = from + direction * 60.0
 	camera.look_at_from_position(_above(from, 6.0), _above(ahead, 3.0))
+
+
+## Blick auf das [param number]-te Objekt einer Art, von vorn aus [param distance] Metern.
+func _view_at_point(
+	id: String, kind: WorldTypes.PointKind, number: int, distance: float
+) -> TestView:
+	var found: Array[WorldPoint] = data.points.filter(
+		func(point: WorldPoint) -> bool: return point.kind == kind
+	)
+	var point: WorldPoint = found[mini(number, found.size() - 1)]
+	var front: Vector2 = point.facing.normalized() if point.facing.length() > 0.1 else Vector2.DOWN
+	var place: Vector2 = Vector2(point.position.x, point.position.z)
+	var from: Vector2 = place + front.rotated(0.35) * distance
+	return _view(id, from, 2.2 + distance * 0.02, place, 2.2 + distance * 0.12, _sun_behind(front))
+
+
+## Sonne im Rücken des Betrachters, innerhalb des Tagbogens.
+func _sun_behind(front: Vector2) -> float:
+	return clampf(rad_to_deg(atan2(front.x, -front.y)), 110.0, 250.0) if front.y > 0.0 else 180.0
+
+
+## Schräger Blick auf die längste Brücke.
+func _view_at_bridge(id: String) -> TestView:
+	var longest: RoadSegment = null
+	for road: RoadSegment in data.roads:
+		if road.bridge and road.is_drivable() and (longest == null or road.length() > longest.length()):
+			longest = road
+	var middle: Vector3 = longest.points[floori(longest.points.size() * 0.5)]
+	var along: Vector3 = (longest.points[-1] - longest.points[0]).normalized()
+	var side: Vector3 = along.cross(Vector3.UP)
+	return TestView.new(id, middle + side * 38.0 + along * 30.0 + Vector3.UP * 7.0, middle, 200.0)
+
+
+func _view_at_stream(id: String, near: Vector2) -> TestView:
+	var best: Vector3 = Vector3.INF
+	for line: LinearFeature in data.linear_features:
+		if line.kind != WorldTypes.LineKind.STREAM:
+			continue
+		for point: Vector3 in line.points:
+			var place: Vector2 = Vector2(point.x, point.z)
+			if place.distance_to(near) < Vector2(best.x, best.z).distance_to(near):
+				best = point
+	var center: Vector2 = Vector2(best.x, best.z)
+	return _view(id, center + Vector2(7.0, 5.0), 1.8, center, 0.0, 200.0)
+
+
+func _view_at_shelter(id: String) -> TestView:
+	for stop: BusStop in data.bus_stops:
+		if stop.shelter:
+			var toward: Vector3 = Vector3(stop.facing.x, 0.0, stop.facing.y)
+			var along: Vector3 = Vector3.UP.cross(toward)
+			return TestView.new(
+				id, stop.position + toward * 5.0 - along * 3.0 + Vector3.UP * 1.8,
+				stop.position - toward * 2.0 + along * 2.5 + Vector3.UP * 1.1, _sun_behind(stop.facing)
+			)
+	return _view_at_stop(id, _START_STOP, 0)
 
 
 func _view(

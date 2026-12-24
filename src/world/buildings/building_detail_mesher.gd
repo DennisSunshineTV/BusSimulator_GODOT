@@ -5,17 +5,20 @@ extends RefCounted
 
 const _STEP_HEIGHT: float = 0.17
 const _STEP_DEPTH: float = 0.3
+const _LANDING_DEPTH: float = 1.0
 const _GUTTER_RADIUS: float = 0.065
 
 var stone: SurfaceBuilder = SurfaceBuilder.new()
 var metal: SurfaceBuilder = SurfaceBuilder.new()
 
 var _origin: Vector3
+var _index: WorldIndex
 var _model: BuildingModel
 
 
-func _init(origin: Vector3) -> void:
+func _init(origin: Vector3, index: WorldIndex) -> void:
 	_origin = origin
+	_index = index
 
 
 func add(model: BuildingModel) -> void:
@@ -64,11 +67,15 @@ func _add_steps(panel: BuildingModel.WallPanel) -> void:
 	if drop < 0.08 or drop > 2.5:
 		return
 	var steps: int = ceili(drop / _STEP_HEIGHT) - 1
+	var room: float = _room_before(middle, out, _LANDING_DEPTH + steps * _STEP_DEPTH)
+	var bottom: float = -drop - 0.4
+	if room < _LANDING_DEPTH + steps * _STEP_DEPTH:
+		_add_side_steps(panel, middle, half, minf(room, _LANDING_DEPTH), steps, bottom)
+		return
 	var near: float = 0.0
 	for step: int in steps + 1:
-		var depth: float = 1.0 if step == 0 else _STEP_DEPTH
+		var depth: float = _LANDING_DEPTH if step == 0 else _STEP_DEPTH
 		var top: float = -0.02 - step * _STEP_HEIGHT
-		var bottom: float = -drop - 0.4
 		if top <= bottom:
 			return
 		_box(
@@ -76,6 +83,48 @@ func _add_steps(panel: BuildingModel.WallPanel) -> void:
 			Basis(panel.right * half, Vector3.UP * (top - bottom) * 0.5, out * depth * 0.5)
 		)
 		near += depth
+
+
+## Freier Platz vor der Wand bis zum Fahrbahnrand, höchstens [param wanted] Meter.
+func _room_before(middle: Vector3, out: Vector3, wanted: float) -> float:
+	const PROBE: float = 0.25
+	var nearest: RoadSpot = _index.road_spot(Vector2(middle.x, middle.z), 8.0)
+	if (
+		nearest == null
+		or absf(nearest.offset) - nearest.geometry.segment.width * 0.5 - 0.2 > wanted
+	):
+		return wanted
+	var room: float = 0.0
+	while room < wanted:
+		var place: Vector3 = middle + out * (room + PROBE)
+		var spot: RoadSpot = _index.road_spot(Vector2(place.x, place.z), 8.0)
+		if spot != null and absf(spot.offset) < spot.geometry.segment.width * 0.5 + 0.2:
+			return room
+		room += PROBE
+	return wanted
+
+
+## Enge Straße: Die Stufen führen seitlich an der Wand hinab statt auf die Fahrbahn.
+func _add_side_steps(
+	panel: BuildingModel.WallPanel, middle: Vector3, half: float, depth: float, steps: int,
+	bottom: float
+) -> void:
+	if depth < 0.3:
+		return
+	var out: Vector3 = panel.right.cross(Vector3.UP)
+	var near: float = -half
+	for step: int in steps + 1:
+		var width: float = half * 2.0 if step == 0 else _STEP_DEPTH
+		var top: float = -0.02 - step * _STEP_HEIGHT
+		if top <= bottom:
+			return
+		_box(
+			stone,
+			middle + panel.right * (near + width * 0.5) + out * depth * 0.5
+			+ Vector3.UP * (top + bottom) * 0.5,
+			Basis(panel.right * width * 0.5, Vector3.UP * (top - bottom) * 0.5, out * depth * 0.5)
+		)
+		near += width
 
 
 func _add_canopy(panel: BuildingModel.WallPanel) -> void:

@@ -1,0 +1,212 @@
+class_name TreePlacer
+extends RefCounted
+## Bestimmt die Pflanzen einer Kachel. Gleiche Kachel ergibt immer denselben Bewuchs,
+## damit alle Detailstufen übereinstimmen.
+
+
+## Sammelt Instanzen einer Art im Speicherformat von [member MultiMesh.buffer].
+class Batch:
+	extends RefCounted
+	const STRIDE: int = 16
+	var buffer: PackedFloat32Array = []
+
+	func add(place: Vector3, turn: float, size: Vector3, tint: Color) -> void:
+		var c: float = cos(turn)
+		var s: float = sin(turn)
+		buffer.append_array([
+			c * size.x, 0.0, s * size.z, place.x,
+			0.0, size.y, 0.0, place.y,
+			-s * size.x, 0.0, c * size.z, place.z,
+			tint.r, tint.g, tint.b, 1.0,
+		])
+
+	func count() -> int:
+		return floori(buffer.size() / float(STRIDE))
+
+
+const _FOREST_SPACING: float = 6.2
+const _OPEN_SPACING: float = 9.0
+const _STREAM_SPACING: float = 6.0
+
+var _world: WorldData
+var _index: WorldIndex
+var _stands: FastNoiseLite = FastNoiseLite.new()
+
+
+func _init(world: WorldData, index: WorldIndex) -> void:
+	_world = world
+	_index = index
+	_stands.seed = 77
+	_stands.frequency = 1.0 / 260.0
+
+
+## Pflanzen je Teilstück und Art; Schlüssel (Spalte, Zeile, Art), Koordinaten relativ
+## zur Kachel. [param parts] teilt die Kachel in so viele Stücke je Achse.
+func place(tile: Vector2i, parts: int) -> Dictionary[Vector3i, Batch]:
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.seed = hash(tile)
+	var plan: Plan = Plan.new(_world, tile, parts, random)
+	_plant_forest(plan)
+	_plant_open_land(plan)
+	for point: WorldPoint in WorldIndex.items(_index.points, tile):
+		if point.kind == WorldTypes.PointKind.TREE:
+			var species: TreeSpecies.Id = (
+				TreeSpecies.Id.OAK if random.randf() < 0.7 else TreeSpecies.Id.BIRCH
+			)
+			plan.add(species, Vector2(point.position.x, point.position.z), random.randf_range(0.5, 0.85))
+	for entry: Array in WorldIndex.items(_index.lines, tile):
+		var line: LinearFeature = entry[0]
+		var step: int = entry[1]
+		_plant_line(plan, line, step)
+	return plan.batches
+
+
+class Plan:
+	extends RefCounted
+	var batches: Dictionary[Vector3i, Batch] = {}
+	var random: RandomNumberGenerator
+	var area: Rect2
+	var _world: WorldData
+	var _parts: int
+
+	func _init(
+		world: WorldData, tile: Vector2i, parts: int, p_random: RandomNumberGenerator
+	) -> void:
+		_world = world
+		_parts = parts
+		random = p_random
+		area = WorldStreamer.tile_rect(tile)
+
+	func add(species: TreeSpecies.Id, at: Vector2, size: float) -> void:
+		var local: Vector2 = at - area.position
+		var part: Vector2i = Vector2i(local / area.size * _parts).clamp(
+			Vector2i.ZERO, Vector2i(_parts - 1, _parts - 1)
+		)
+		var key: Vector3i = Vector3i(part.x, part.y, species)
+		if not batches.has(key):
+			batches[key] = Batch.new()
+		var width: float = size * random.randf_range(0.88, 1.12)
+		var shade: float = random.randf_range(0.78, 1.18)
+		batches[key].add(
+			Vector3(local.x, _world.height_at(at) - 0.08, local.y), random.randf_range(0.0, TAU),
+			Vector3(width, size, width),
+			Color(shade * random.randf_range(0.9, 1.15), shade, shade * random.randf_range(0.8, 1.1))
+		)
+
+
+func _plant_forest(plan: Plan) -> void:
+	var random: RandomNumberGenerator = plan.random
+	var steps: int = int(WorldStreamer.TILE_SIZE / _FOREST_SPACING)
+	var spacing: float = WorldStreamer.TILE_SIZE / steps
+	for column: int in steps:
+		for row: int in steps:
+			var at: Vector2 = plan.area.position + Vector2(
+				(column + random.randf_range(0.12, 0.88)) * spacing,
+				(row + random.randf_range(0.12, 0.88)) * spacing
+			)
+			var choice: float = random.randf()
+			if _world.ground_at(at) != WorldTypes.Ground.FOREST or not _is_clear(at, 3.0):
+				continue
+			if not _is_ground(at, 9.0, WorldTypes.Ground.FOREST):
+				# Waldsaum mit Sträuchern und kleineren Bäumen.
+				if choice < 0.6:
+					plan.add(TreeSpecies.Id.BUSH, at, random.randf_range(1.1, 1.9))
+				else:
+					plan.add(TreeSpecies.Id.OAK, at, random.randf_range(0.5, 0.8))
+				continue
+			if random.randf() < 0.3:
+				# Jungwuchs und Unterholz zwischen den Stämmen.
+				var beside: Vector2 = at + Vector2.from_angle(random.randf() * TAU) * 2.4
+				var young: float = random.randf_range(0.45, 1.1)
+				if _is_clear(beside, 2.0):
+					plan.add(TreeSpecies.Id.BUSH, beside, young)
+			var stand: float = _stands.get_noise_2dv(at)
+			if choice < 0.06:
+				plan.add(TreeSpecies.Id.BUSH, at, random.randf_range(0.8, 1.6))
+			elif stand > 0.12 and choice < 0.94:
+				plan.add(TreeSpecies.Id.SPRUCE, at, random.randf_range(0.72, 1.12))
+			elif choice < 0.65:
+				plan.add(TreeSpecies.Id.BEECH, at, random.randf_range(0.75, 1.1))
+			elif choice < 0.86:
+				plan.add(TreeSpecies.Id.OAK, at, random.randf_range(0.85, 1.2))
+			elif choice < 0.93:
+				plan.add(TreeSpecies.Id.BIRCH, at, random.randf_range(0.8, 1.15))
+
+
+func _plant_open_land(plan: Plan) -> void:
+	var random: RandomNumberGenerator = plan.random
+	var steps: int = int(WorldStreamer.TILE_SIZE / _OPEN_SPACING)
+	var spacing: float = WorldStreamer.TILE_SIZE / steps
+	for column: int in steps:
+		for row: int in steps:
+			var at: Vector2 = plan.area.position + Vector2(
+				(column + random.randf()) * spacing, (row + random.randf()) * spacing
+			)
+			var choice: float = random.randf()
+			var size: float = random.randf_range(0.75, 1.2)
+			match _world.ground_at(at):
+				WorldTypes.Ground.LAWN:
+					_plant_garden(plan, at, choice, size)
+				WorldTypes.Ground.MEADOW:
+					if choice < 0.02 and _is_clear(at, 9.0):
+						plan.add(TreeSpecies.Id.OAK, at, size * 0.85)
+					elif choice < 0.045 and _is_clear(at, 6.0):
+						plan.add(TreeSpecies.Id.FRUIT, at, size)
+					elif choice < 0.1 and _is_clear(at, 5.0):
+						plan.add(TreeSpecies.Id.BUSH, at, size * 1.2)
+				WorldTypes.Ground.ROCK:
+					if choice < 0.12 and _is_clear(at, 5.0):
+						plan.add(TreeSpecies.Id.BIRCH if choice < 0.04 else TreeSpecies.Id.BUSH, at, size * 0.7)
+
+
+func _plant_garden(plan: Plan, at: Vector2, choice: float, size: float) -> void:
+	if choice < 0.09:
+		if _is_clear(at, 4.0):
+			plan.add(TreeSpecies.Id.FRUIT, at, size * 0.9)
+	elif choice < 0.12:
+		if _is_clear(at, 6.0):
+			plan.add(TreeSpecies.Id.BIRCH if choice < 0.105 else TreeSpecies.Id.SPRUCE, at, size * 0.55)
+	elif choice < 0.34 and _is_clear(at, 1.5):
+		plan.add(TreeSpecies.Id.BUSH, at, size * 0.75)
+
+
+## Ufergehölze an Bächen und geschnittene Hecken.
+func _plant_line(plan: Plan, line: LinearFeature, step: int) -> void:
+	var random: RandomNumberGenerator = plan.random
+	var a: Vector2 = Vector2(line.points[step].x, line.points[step].z)
+	var b: Vector2 = Vector2(line.points[step + 1].x, line.points[step + 1].z)
+	var length: float = a.distance_to(b)
+	var side: Vector2 = (b - a).orthogonal().normalized()
+	if line.kind == WorldTypes.LineKind.HEDGE:
+		for number: int in int(length / 0.7):
+			plan.add(TreeSpecies.Id.BUSH, a.lerp(b, number * 0.7 / length), 0.72)
+	elif line.kind == WorldTypes.LineKind.STREAM:
+		for number: int in int(length / _STREAM_SPACING):
+			var out: float = random.randf_range(2.0, 4.5) * (1.0 if random.randf() < 0.5 else -1.0)
+			var at: Vector2 = a.lerp(b, random.randf()) + side * out
+			var choice: float = random.randf()
+			if choice > 0.7 or not _is_clear(at, 3.0):
+				continue
+			if choice < 0.3:
+				plan.add(TreeSpecies.Id.BUSH, at, random.randf_range(0.9, 1.7))
+			else:
+				plan.add(TreeSpecies.Id.BEECH, at, random.randf_range(0.45, 0.7))
+
+
+func _is_clear(at: Vector2, distance: float) -> bool:
+	for offset: Vector2 in [
+		Vector2.ZERO, Vector2(distance, 0), Vector2(-distance, 0), Vector2(0, distance),
+		Vector2(0, -distance)
+	] as Array[Vector2]:
+		if _world.is_occupied(at + offset):
+			return false
+	return true
+
+
+func _is_ground(at: Vector2, distance: float, kind: WorldTypes.Ground) -> bool:
+	for offset: Vector2 in [
+		Vector2(distance, 0), Vector2(-distance, 0), Vector2(0, distance), Vector2(0, -distance)
+	] as Array[Vector2]:
+		if _world.ground_at(at + offset) != kind:
+			return false
+	return true

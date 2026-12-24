@@ -11,6 +11,7 @@ const DEFAULT_BUDGET_USEC: int = 2000
 ## Großzügiges Budget, solange der Ladebildschirm sichtbar ist.
 const LOADING_BUDGET_USEC: int = 12000
 
+const _POLL_USEC: int = 250
 ## Gleichzeitige Aufträge beim Weltaufbau. Gemessen: Mit mehr als vier Threads
 ## bremsen sich Kachelaufträge über gemeinsam gelesene Daten gegenseitig aus.
 const STREAMING_THREADS: int = 4
@@ -22,6 +23,7 @@ var _waiting: Array[BackgroundJob] = []
 var _running: Array[BackgroundJob] = []
 var _ready_jobs: Array[BackgroundJob] = []
 var _needs_sorting: bool = false
+var _ready_changed: bool = false
 
 
 func _ready() -> void:
@@ -29,9 +31,18 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	_collect_finished_work()
-	_start_waiting()
-	_complete_within_budget()
+	var deadline: int = Time.get_ticks_usec() + frame_budget_usec
+	while true:
+		_collect_finished_work()
+		_start_waiting()
+		_complete_ready(deadline)
+		# Hinter dem Ladebildschirm wird das Zeitbudget ausgeschöpft, sonst bekämen
+		# die Threads nur einmal pro Bild Nachschub.
+		if frame_budget_usec < LOADING_BUDGET_USEC or _running.is_empty():
+			break
+		if Time.get_ticks_usec() + _POLL_USEC >= deadline:
+			break
+		OS.delay_usec(_POLL_USEC)
 
 
 func _exit_tree() -> void:
@@ -73,15 +84,18 @@ func _collect_finished_work() -> void:
 		_running.remove_at(index)
 		if job.state == BackgroundJob.State.READY:
 			_ready_jobs.append(job)
-			_needs_sorting = true
+			_ready_changed = true
 
 
 func _start_waiting() -> void:
 	if _needs_sorting:
 		# Absteigend sortiert, damit pop_back() den dringendsten Auftrag in O(1) liefert.
 		_waiting.sort_custom(_is_less_urgent)
-		_ready_jobs.sort_custom(_is_less_urgent)
 		_needs_sorting = false
+		_ready_changed = true
+	if _ready_changed:
+		_ready_jobs.sort_custom(_is_less_urgent)
+		_ready_changed = false
 	while _running.size() < _max_running and not _waiting.is_empty():
 		var job: BackgroundJob = _waiting.pop_back()
 		if job.state == BackgroundJob.State.CANCELLED:
@@ -90,8 +104,7 @@ func _start_waiting() -> void:
 		_running.append(job)
 
 
-func _complete_within_budget() -> void:
-	var deadline: int = Time.get_ticks_usec() + frame_budget_usec
+func _complete_ready(deadline: int) -> void:
 	while not _ready_jobs.is_empty():
 		var job: BackgroundJob = _ready_jobs.pop_back()
 		if job.state == BackgroundJob.State.CANCELLED:

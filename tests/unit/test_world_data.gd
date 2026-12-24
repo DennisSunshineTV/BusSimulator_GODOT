@@ -80,18 +80,59 @@ func test_terrain_stays_below_roads() -> void:
 	var checked: int = 0
 	var above: int = 0
 	for road: RoadSegment in _world.roads:
-		if not road.is_drivable() or road.bridge:
+		if not road.is_drivable():
 			continue
-		for point: Vector3 in road.points:
-			var excess: float = _world.height_at(Vector2(point.x, point.z)) - point.y
-			checked += 1
-			above += 1 if excess > 0.0 else 0
-			if excess > worst:
-				worst = excess
-				where = point
+		# Auch Brücken und die Fahrbahnränder: Dort lag schon Gelände auf der Straße.
+		var geometry: RoadGeometry = RoadGeometry.create(road)
+		var half: float = road.width * 0.5
+		for step: int in int(geometry.length() / 2.0) + 1:
+			for side: float in [-half, 0.0, half] as Array[float]:
+				var point: Vector3 = geometry.sample(step * 2.0, side)
+				var excess: float = _world.height_at(Vector2(point.x, point.z)) - point.y
+				checked += 1
+				above += 1 if excess > 0.0 else 0
+				if excess > worst:
+					worst = excess
+					where = point
 	check(above == 0, "%d von %d Punkten verschüttet, max. %.2f m bei %s" % [
 		above, checked, worst, where
 	])
+
+
+func test_terrain_stays_below_paths() -> void:
+	var checked: int = 0
+	var above: int = 0
+	for road: RoadSegment in _world.roads:
+		if road.is_drivable() or road.bridge:
+			continue
+		var geometry: RoadGeometry = RoadGeometry.create(road)
+		for step: int in int(geometry.length() / 3.0):
+			for side: float in [-0.5, 0.0, 0.5] as Array[float]:
+				var point: Vector3 = geometry.sample(step * 3.0, side * road.width)
+				checked += 1
+				if _world.height_at(Vector2(point.x, point.z)) > point.y:
+					above += 1
+	# Unmittelbar neben Straßendämmen darf die Böschung einzelne Stellen berühren.
+	check(above < checked * 0.001, "%d von %d Wegpunkten verschüttet" % [above, checked])
+
+
+## Die Fahrbahn einer Brücke darf zwischen den Widerlagern nicht durchhängen.
+func test_bridges_are_straight() -> void:
+	var worst: float = 0.0
+	var where: Vector3 = Vector3.ZERO
+	for road: RoadSegment in _world.roads:
+		if not road.bridge or not road.is_drivable():
+			continue
+		var total: float = road.length()
+		var travelled: float = 0.0
+		for index: int in range(1, road.points.size()):
+			travelled += road.points[index - 1].distance_to(road.points[index])
+			var straight: float = lerpf(road.points[0].y, road.points[-1].y, travelled / total)
+			var sag: float = straight - road.points[index].y
+			if sag > worst:
+				worst = sag
+				where = road.points[index]
+	check(worst < 1.5, "Durchhang %.2f m bei %s" % [worst, where])
 
 
 func test_bridges_have_clearance() -> void:

@@ -11,6 +11,7 @@ const _BRIDGE_DEPTH: float = 0.95
 const _RAILING_HEIGHT: float = 1.05
 const _POST_SPACING: float = 2.0
 const _PIER_SPACING: float = 18.0
+const _WIDEST_PIER_SPACING: float = 45.0
 ## Wege liegen minimal tiefer als Straßen, damit Einmündungen nicht flimmern.
 const _CLASS_DROP: float = 0.004
 const _NO_YIELD: float = 1000.0
@@ -373,7 +374,11 @@ func _build_supports(builder: Builder, geometry: RoadGeometry, from: int, to: in
 		_add_support(builder, geometry, last, half, 0.5)
 	if geometry.length() < _PIER_SPACING * 1.8:
 		return
-	var spans: int = roundi(geometry.length() / _PIER_SPACING)
+	# Hohe Talbrücken haben entsprechend weite Felder.
+	var middle: Vector3 = geometry.sample(geometry.length() * 0.5, 0.0)
+	var clearance: float = middle.y - _world.height_at(Vector2(middle.x, middle.z))
+	var spacing: float = clampf(clearance * 0.9, _PIER_SPACING, _WIDEST_PIER_SPACING)
+	var spans: int = maxi(2, roundi(geometry.length() / spacing))
 	for pier: int in range(1, spans):
 		var at: float = geometry.length() * pier / spans
 		for index: int in range(maxi(from, 1), mini(to, last - 1) + 1):

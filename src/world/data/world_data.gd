@@ -4,6 +4,13 @@ extends Resource
 
 const PATH: String = "res://data/world/ochtendung_bassenheim.res"
 const FORMAT_VERSION: int = 1
+## Von den Lizenzen der Quelldaten verlangte Nennung.
+const ATTRIBUTION: String = (
+	"Kartendaten © OpenStreetMap-Mitwirkende (ODbL 1.0, openstreetmap.org/copyright)\n"
+	+ "Höhendaten: Copernicus DEM GLO-30 © DLR e.V. 2010–2014 und © Airbus Defence and Space "
+	+ "GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und "
+	+ "die ESA; alle Rechte vorbehalten"
+)
 
 @export var format_version: int = FORMAT_VERSION
 @export var attribution: String = ""

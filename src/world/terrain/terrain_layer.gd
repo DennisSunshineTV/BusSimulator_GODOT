@@ -66,6 +66,7 @@ func _height(x: int, y: int) -> float:
 	var height: float = _world.height_at_cell(x, y)
 	if _stride == 1:
 		return height
+	var is_paved: bool = false
 	var half: int = maxi(1, floori(_stride * 0.5))
 	for dy: int in range(-half, half + 1, maxi(1, floori(half * 0.5))):
 		for dx: int in range(-half, half + 1, maxi(1, floori(half * 0.5))):
@@ -73,7 +74,9 @@ func _height(x: int, y: int) -> float:
 			var row: int = clampi(y + dy, 0, _world.grid_size.y - 1)
 			if _world.ground[row * _world.grid_size.x + column] & WorldData.OCCUPIED_BIT:
 				height = minf(height, _world.height_at_cell(column, row))
-	return height
+				is_paved = true
+	# Zusätzlicher Abstand, weil große Dreiecke zwischen den Punkten höher liegen können.
+	return height - minf(_stride * 0.2, 1.0) if is_paved else height
 
 
 func _add_skirts(builder: SurfaceBuilder, row_size: int) -> void:

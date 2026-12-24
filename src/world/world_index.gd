@@ -13,6 +13,9 @@ var lines: Dictionary[Vector2i, Array] = {}
 var water: Dictionary[Vector2i, Array] = {}
 var geometries: Array[RoadGeometry] = []
 
+## Umgrenzung der Mittellinie je Eintrag in [member roads].
+var _part_bounds: Dictionary[Vector3i, Rect2] = {}
+
 
 static func create(world: WorldData) -> WorldIndex:
 	var index: WorldIndex = WorldIndex.new()
@@ -63,6 +66,11 @@ func _add_part(tile: Vector2i, part: Vector3i) -> void:
 	if not roads.has(tile):
 		roads[tile] = []
 	roads[tile].append(part)
+	var points_here: PackedVector3Array = geometries[part.x].points
+	var bounds: Rect2 = Rect2(points_here[part.y].x, points_here[part.y].z, 0.0, 0.0)
+	for step: int in range(part.y + 1, part.z + 1):
+		bounds = bounds.expand(Vector2(points_here[step].x, points_here[step].z))
+	_part_bounds[part] = bounds
 
 
 func _add_line(line: LinearFeature) -> void:
@@ -97,3 +105,56 @@ func direction_to_road(place: Vector2) -> Vector2:
 							best = distance
 							nearest = offset
 	return nearest.normalized()
+
+
+## Nächste Stelle auf einer befahrbaren Straße oder [code]null[/code].
+func road_spot(place: Vector2, reach: float) -> RoadSpot:
+	var best: float = reach
+	var spot: RoadSpot = null
+	var home: Vector2i = WorldStreamer.tile_of(place)
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			var tile: Vector2i = home + Vector2i(x, y)
+			if not WorldStreamer.tile_rect(tile).grow(reach + 8.0).has_point(place):
+				continue
+			for part: Vector3i in items(roads, tile):
+				if not _part_bounds[part].grow(best).has_point(place):
+					continue
+				var geometry: RoadGeometry = geometries[part.x]
+				if not geometry.segment.is_drivable():
+					continue
+				for index: int in range(part.y + 1, part.z + 1):
+					var a: Vector2 = Vector2(geometry.points[index - 1].x, geometry.points[index - 1].z)
+					var b: Vector2 = Vector2(geometry.points[index].x, geometry.points[index].z)
+					var closest: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
+					var distance: float = closest.distance_to(place)
+					if distance >= best:
+						continue
+					best = distance
+					if spot == null:
+						spot = RoadSpot.new()
+					spot.geometry = geometry
+					spot.distance = lerpf(
+						geometry.distances[index - 1], geometry.distances[index],
+						a.distance_to(closest) / maxf(a.distance_to(b), 0.001)
+					)
+					var side: Vector2 = Vector2(geometry.sides[index].x, geometry.sides[index].z)
+					spot.offset = (place - closest).dot(side)
+					# An Knicken steht der Versatz schräg zur Querrichtung; es zählt der
+					# wahre Abstand. Nur hinter den Straßenenden bleibt die Projektion.
+					if spot.distance > 0.01 and spot.distance < geometry.length() - 0.01:
+						spot.offset = distance if spot.offset >= 0.0 else -distance
+	return spot
+
+
+func is_inside_building(place: Vector2) -> bool:
+	var home: Vector2i = WorldStreamer.tile_of(place)
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			for building: BuildingData in items(buildings, home + Vector2i(x, y)):
+				if (
+					building.bounds.has_point(place)
+					and Geometry2D.is_point_in_polygon(place, building.footprint)
+				):
+					return true
+	return false

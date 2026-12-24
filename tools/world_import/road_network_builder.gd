@@ -353,7 +353,9 @@ func _connect(piece: Piece, sample: int) -> void:
 
 
 func _solve_heights() -> void:
+	_span_bridges()
 	_relax(_SMOOTHING_PASSES)
+	_span_bridges()
 	var crossings: Array[Crossing] = _find_crossings()
 	var edges: Array[Vector2i] = []
 	var limits: PackedFloat32Array = []
@@ -369,6 +371,30 @@ func _solve_heights() -> void:
 			_relax(6)
 		_limit_gradients(edges, limits)
 
+
+## Brücken verlaufen gestreckt von Widerlager zu Widerlager. Die gewöhnliche
+## Glättung käme auf langen Brücken nicht zum Ende und ließe sie durchhängen.
+func _span_bridges() -> void:
+	const PASSES: int = 500
+	const OVERSHOOT: float = 1.9
+	var free: PackedInt32Array = []
+	for sample: int in _pulls.size():
+		if _pulls[sample] == 0.0 and _neighbors[sample].size() > 1:
+			free.append(sample)
+	for _pass: int in PASSES:
+		var largest: float = 0.0
+		for sample: int in free:
+			var total: float = 0.0
+			var weight: float = 0.0
+			for other: int in _neighbors[sample]:
+				var share: float = 1.0 / maxf(_positions[sample].distance_to(_positions[other]), 0.5)
+				total += _heights[other] * share
+				weight += share
+			var change: float = (total / weight - _heights[sample]) * OVERSHOOT
+			_heights[sample] += change
+			largest = maxf(largest, absf(change))
+		if largest < 0.001:
+			return
 
 
 ## Größte zulässige Höhendifferenz je Strecke, abhängig von der Straßenklasse.
@@ -397,6 +423,7 @@ func _limit_gradients(edges: Array[Vector2i], limits: PackedFloat32Array) -> voi
 				changed = true
 		if not changed:
 			return
+
 
 func _relax(passes: int) -> void:
 	for _pass: int in passes:

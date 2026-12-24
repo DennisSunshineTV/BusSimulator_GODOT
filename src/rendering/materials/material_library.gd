@@ -140,10 +140,16 @@ func create_texture_arrays(ids: Array[StringName]) -> Array[Texture2DArray]:
 
 ## Mittlere lineare Helligkeit der Farbtextur; nur vor [method release_images] gültig.
 func mean_luminance(id: StringName) -> float:
-	var copy: Image = _images[id].albedo.duplicate()
-	copy.clear_mipmaps()
-	copy.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
-	return maxf(copy.get_pixel(0, 0).srgb_to_linear().get_luminance(), 0.01)
+	const SAMPLES: int = 32
+	var image: Image = _images[id].albedo
+	var total: float = 0.0
+	for x: int in SAMPLES:
+		for y: int in SAMPLES:
+			total += image.get_pixel(
+				floori((x + 0.5) * image.get_width() / SAMPLES),
+				floori((y + 0.5) * image.get_height() / SAMPLES)
+			).srgb_to_linear().get_luminance()
+	return maxf(total / (SAMPLES * SAMPLES), 0.01)
 
 
 ## Kachelgröße einer Oberfläche in Metern.

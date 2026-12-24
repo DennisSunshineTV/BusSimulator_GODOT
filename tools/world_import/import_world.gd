@@ -11,12 +11,6 @@ const _AREA: Rect2 = Rect2(-4600.0, -2640.0, 9200.0, 5280.0)
 const _GRID_STEP: float = 4.0
 const _HORIZON_AREA: Rect2 = Rect2(-14000.0, -12000.0, 28000.0, 24000.0)
 const _HORIZON_STEP: float = 200.0
-const _ATTRIBUTION: String = (
-	"Kartendaten © OpenStreetMap-Mitwirkende (ODbL 1.0, openstreetmap.org/copyright)\n"
-	+ "Höhendaten: Copernicus DEM GLO-30 © DLR e.V. 2010–2014 und © Airbus Defence and Space "
-	+ "GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und "
-	+ "die ESA; alle Rechte vorbehalten"
-)
 
 var _started: int = Time.get_ticks_msec()
 
@@ -58,6 +52,7 @@ func _import() -> WorldData:
 	objects.fit_roads(network.segments, ground)
 	var crossroads: JunctionBuilder = JunctionBuilder.new(network, extract)
 	crossroads.build()
+	network.segments = PathTrimmer.new(network.segments, crossroads.junctions).trim()
 	_step("Straßen: %d Abschnitte, %d Kreuzungen" % [
 		network.segments.size(), crossroads.junctions.size()
 	])
@@ -73,6 +68,7 @@ func _import() -> WorldData:
 	objects.index_roads(network.segments)
 	objects.collect_points(ground)
 	objects.furnish_roads(network.segments, ground)
+	SignPlanner.new(objects, extract, ground).plan(network.segments, crossroads.junctions)
 	objects.collect_bus_stops(ground)
 	_step("Objekte: %d Gebäude, %d Punkte, %d Haltestellen, %d Linienwege" % [
 		objects.buildings.size(), objects.points.size(),
@@ -80,7 +76,7 @@ func _import() -> WorldData:
 	])
 
 	var world: WorldData = WorldData.new()
-	world.attribution = _ATTRIBUTION
+	world.attribution = WorldData.ATTRIBUTION
 	world.origin = Vector2(_LATITUDE, _LONGITUDE)
 	_store_grid(world, ground)
 	_store_horizon(world, dem, projection)

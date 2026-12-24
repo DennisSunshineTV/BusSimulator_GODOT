@@ -26,7 +26,7 @@ func build(tile: Vector2i) -> Variant:
 	var origin: Vector3 = Vector3(corner.x, 0.0, corner.y)
 	var mesh: ArrayMesh = ArrayMesh.new()
 	if _details:
-		var fine: BuildingDetailMesher = BuildingDetailMesher.new(origin)
+		var fine: BuildingDetailMesher = BuildingDetailMesher.new(origin, _index)
 		for building: BuildingData in buildings:
 			fine.add(BuildingModel.create(building, _world, _index))
 		fine.stone.append_to(mesh, _materials.concrete, true)

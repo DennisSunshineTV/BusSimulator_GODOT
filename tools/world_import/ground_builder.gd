@@ -7,6 +7,7 @@ const _ROAD_BED_DEPTH: float = 0.25
 const _CORE_MARGIN: float = 3.0
 const _SLOPE_WIDTH: float = 12.0
 const _CORE_WEIGHT: float = 1000.0
+const _BRIDGE_CLEARANCE: float = 0.5
 const _STREAM_DEPTH: float = 0.9
 const _FIELD_KINDS: Array[WorldTypes.Ground] = [
 	WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FIELD_SOIL, WorldTypes.Ground.FIELD_STUBBLE
@@ -96,22 +97,38 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 	_uncover_roads(segments)
 
 
-
 ## Neben Brücken treffen hohe Dämme auf tiefer liegende Straßen. Die untere
-## Straße bleibt in jedem Fall frei.
+## Straße bleibt in jedem Fall frei, ebenso die Brückenfahrbahn an den Widerlagern.
+## Wege folgen danach, dürfen aber keinen Straßendamm angraben.
 func _uncover_roads(segments: Array[RoadSegment]) -> void:
+	var is_roadbed: PackedByteArray = []
+	is_roadbed.resize(heights.size())
 	for segment: RoadSegment in segments:
-		if segment.bridge or not segment.is_drivable():
-			continue
-		var reach: float = segment.width * 0.5 + raster.step
-		for index: int in range(1, segment.points.size()):
-			var a: Vector3 = segment.points[index - 1]
-			var b: Vector3 = segment.points[index]
-			raster.visit_near_line(
-				Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
-				func(cell: int, _distance: float, along: float) -> void:
-					heights[cell] = minf(heights[cell], lerpf(a.y, b.y, along) - _ROAD_BED_DEPTH * 0.6)
-			)
+		if segment.is_drivable():
+			_uncover(segment, is_roadbed, true)
+	for segment: RoadSegment in segments:
+		if not segment.is_drivable():
+			_uncover(segment, is_roadbed, false)
+
+
+func _uncover(segment: RoadSegment, is_roadbed: PackedByteArray, claims: bool) -> void:
+	# Auch die Rasterpunkte erfassen, zwischen denen der Fahrbahnrand interpoliert.
+	var reach: float = segment.width * 0.5 + raster.step * 1.5
+	var depth: float = _BRIDGE_CLEARANCE if segment.bridge else _ROAD_BED_DEPTH * 0.6
+	for index: int in range(1, segment.points.size()):
+		var a: Vector3 = segment.points[index - 1]
+		var b: Vector3 = segment.points[index]
+		raster.visit_near_line(
+			Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
+			func(cell: int, distance: float, along: float) -> void:
+				if claims:
+					if distance < segment.width * 0.5 + 1.0:
+						is_roadbed[cell] = 1
+				elif is_roadbed[cell] != 0:
+					return
+				heights[cell] = minf(heights[cell], lerpf(a.y, b.y, along) - depth)
+		)
+
 
 func carve_streams(streams: Array[LinearFeature]) -> void:
 	var depths: PackedFloat32Array = []
@@ -151,6 +168,20 @@ func mark_buildings(buildings: Array[BuildingData]) -> void:
 			var a: Vector2 = building.footprint[index]
 			var b: Vector2 = building.footprint[(index + 1) % count]
 			_mark_line(Vector3(a.x, 0.0, a.y), Vector3(b.x, 0.0, b.y), 2.5)
+		_mark_inside(building.footprint)
+
+
+## Auch die Fläche innerhalb großer Gebäude bleibt frei von Bewuchs.
+func _mark_inside(footprint: PackedVector2Array) -> void:
+	var bounds: Rect2 = Rect2(footprint[0], Vector2.ZERO)
+	for point: Vector2 in footprint:
+		bounds = bounds.expand(point)
+	var low: Vector2i = Vector2i(((bounds.position - raster.origin) / raster.step).floor())
+	var high: Vector2i = Vector2i(((bounds.end - raster.origin) / raster.step).ceil())
+	for row: int in range(maxi(low.y, 0), mini(high.y, raster.size.y - 1) + 1):
+		for column: int in range(maxi(low.x, 0), mini(high.x, raster.size.x - 1) + 1):
+			if Geometry2D.is_point_in_polygon(raster.position_of(column, row), footprint):
+				ground[row * raster.size.x + column] |= WorldData.OCCUPIED_BIT
 
 
 func height_at(position: Vector2) -> float:

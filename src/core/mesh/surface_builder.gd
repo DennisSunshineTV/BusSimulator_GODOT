@@ -115,3 +115,41 @@ func faces() -> PackedVector3Array:
 	for index: int in indices.size():
 		result[index] = vertices[indices[index]]
 	return result
+
+
+## Runder Stab mit gleichmäßig verteilten Seiten, an den Enden offen.
+func add_tube(
+	from: Vector3, to: Vector3, radius_from: float, radius_to: float, sides: int,
+	color: Color = Color.WHITE
+) -> void:
+	var axis: Vector3 = (to - from).normalized()
+	var helper: Vector3 = Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
+	var u: Vector3 = axis.cross(helper).normalized()
+	var v: Vector3 = u.cross(axis)
+	var first: int = vertices.size()
+	for side: int in sides + 1:
+		var angle: float = TAU * side / sides
+		var normal: Vector3 = u * cos(angle) + v * sin(angle)
+		add_vertex(from + normal * radius_from, normal, Vector2(side / float(sides), 0.0), color)
+		add_vertex(to + normal * radius_to, normal, Vector2(side / float(sides), 1.0), color)
+	for side: int in sides:
+		var index: int = first + side * 2
+		add_triangle(index, index + 2, index + 3)
+		add_triangle(index, index + 3, index + 1)
+
+
+## Ebenes Vieleck in der xy-Ebene von [param place]; sichtbar aus Richtung +z.
+func add_polygon(shape: PackedVector2Array, place: Transform3D, color: Color) -> void:
+	var first: int = vertices.size()
+	for point: Vector2 in shape:
+		add_vertex(place * Vector3(point.x, point.y, 0.0), place.basis.z.normalized(), point, color)
+	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(shape)
+	for index: int in range(0, triangles.size(), 3):
+		var a: int = triangles[index]
+		var b: int = triangles[index + 1]
+		var c: int = triangles[index + 2]
+		# y zeigt nach oben: negatives Kreuzprodukt bedeutet im Uhrzeigersinn.
+		if (shape[b] - shape[a]).cross(shape[c] - shape[a]) < 0.0:
+			add_triangle(first + a, first + b, first + c)
+		else:
+			add_triangle(first + a, first + c, first + b)

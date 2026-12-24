@@ -43,7 +43,18 @@ func _ready() -> void:
 
 	_status = UiStyle.label("", 16, UiStyle.TEXT_MUTED)
 	column.add_child(_status)
+	_add_attribution()
 	visible = false
+
+
+## Herkunft der Geodaten; ihre Nennung verlangen die Lizenzen.
+func _add_attribution() -> void:
+	var note: Label = UiStyle.label(WorldData.ATTRIBUTION, 13, UiStyle.TEXT_MUTED)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 28)
+	note.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_root.add_child(note)
 
 
 func open() -> void:

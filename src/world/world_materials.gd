@@ -12,6 +12,8 @@ const _GROUND_SURFACES: Array[StringName] = [
 	SurfaceRecipes.ASPHALT, SurfaceRecipes.ROCK, SurfaceRecipes.SOIL,
 ]
 const _FACADE_SHADER: Shader = preload("res://src/world/buildings/facade.gdshader")
+const _WIRE_SHADER: Shader = preload("res://src/world/props/wire.gdshader")
+const _WATER_SHADER: Shader = preload("res://src/world/water/water.gdshader")
 const _OPENING_SHADER: Shader = preload("res://src/world/buildings/opening.gdshader")
 ## Reihenfolge entspricht BuildingStyle.Layer.
 const _FACADE_SURFACES: Array[StringName] = [
@@ -42,8 +44,16 @@ var sidewalk: Material
 var concrete: Material
 var metal: StandardMaterial3D = StandardMaterial3D.new()
 var zinc: StandardMaterial3D = StandardMaterial3D.new()
+## Lackierte Teile; Farbe aus den Eckpunkten.
+var paint: StandardMaterial3D = StandardMaterial3D.new()
+var glass: StandardMaterial3D = StandardMaterial3D.new()
+var wire: ShaderMaterial = ShaderMaterial.new()
+var water: ShaderMaterial = ShaderMaterial.new()
 var facade: ShaderMaterial = ShaderMaterial.new()
 var opening: ShaderMaterial = ShaderMaterial.new()
+
+## Bodenarten der Welt als Textur, von Gelände und Gras gelesen.
+var ground_map: ImageTexture
 
 var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
 var _library: MaterialLibrary = MaterialLibrary.shared()
@@ -74,6 +84,15 @@ func create(world: WorldData) -> void:
 	zinc.metallic = 0.6
 	zinc.roughness = 0.5
 	zinc.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	paint.roughness = 0.5
+	glass.albedo_color = Color(0.55, 0.62, 0.62, 0.22)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	wire.shader = _WIRE_SHADER
+	water.shader = _WATER_SHADER
+	water.set_shader_parameter(&"macro_noise", _macro_noise)
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:
@@ -93,7 +112,8 @@ func _create_terrain(world: WorldData) -> void:
 	var map: Image = Image.create_from_data(
 		world.grid_size.x, world.grid_size.y, false, Image.FORMAT_R8, world.ground
 	)
-	terrain.set_shader_parameter(&"ground_map", ImageTexture.create_from_image(map))
+	ground_map = ImageTexture.create_from_image(map)
+	terrain.set_shader_parameter(&"ground_map", ground_map)
 	terrain.set_shader_parameter(&"map_origin", world.grid_origin)
 	terrain.set_shader_parameter(&"map_step", world.grid_step)
 	var tiles: PackedFloat32Array = []

@@ -37,6 +37,16 @@ const _TREE_ROW_SPACING: float = 9.0
 const _LAMP_SPACING: float = 34.0
 const _SAME_STOP_DISTANCE: float = 9.0
 const _TOWN_BUILDING_DISTANCE: float = 24.0
+const _ROADSIDE_GAP: float = 0.4
+## So weit vor der Kreuzung darf das Stoppschild in OSM eingetragen sein.
+const _STOP_NODE_REACH: float = 25.0
+## Objekte, die weder auf der Fahrbahn noch in Gebäuden stehen dürfen.
+const _ROADSIDE_KINDS: Array[WorldTypes.PointKind] = [
+	WorldTypes.PointKind.LAMP, WorldTypes.PointKind.GIVE_WAY, WorldTypes.PointKind.STOP_SIGN,
+	WorldTypes.PointKind.CITY_LIMIT, WorldTypes.PointKind.BENCH, WorldTypes.PointKind.PRIORITY,
+	WorldTypes.PointKind.SPEED_LIMIT, WorldTypes.PointKind.SPEED_END,
+	WorldTypes.PointKind.STREET_NAME,
+]
 
 var buildings: Array[BuildingData] = []
 var points: Array[WorldPoint] = []
@@ -48,7 +58,11 @@ var building_edges: EdgeIndex = EdgeIndex.new()
 
 var _extract: OsmExtract
 var _bounds: Rect2
+## Straßen, an denen Dinge aufgestellt werden (ohne Autobahn).
 var _road_edges: EdgeIndex = EdgeIndex.new()
+## Alle Fahrbahnen einschließlich der Autobahn.
+var _carriageways: EdgeIndex = EdgeIndex.new()
+var _carriageway_owners: Array[RoadSegment] = []
 var _road_owners: Array[RoadSegment] = []
 
 
@@ -137,33 +151,42 @@ func collect_points(ground: GroundBuilder) -> void:
 		if not _bounds.has_point(position):
 			continue
 		if tags.get("natural", "") == "tree":
-			_add_point(WorldTypes.PointKind.TREE, position, Vector2.ZERO, ground)
+			add_point(WorldTypes.PointKind.TREE, position, Vector2.ZERO, ground)
 		elif tags.get("amenity", "") == "bench":
-			_add_point(WorldTypes.PointKind.BENCH, position, _toward_road(position), ground)
+			add_point(WorldTypes.PointKind.BENCH, position, _toward_road(position), ground)
 		elif tags.get("power", "") == "tower":
-			_add_point(WorldTypes.PointKind.POWER_TOWER, position, Vector2.ZERO, ground)
+			add_point(WorldTypes.PointKind.POWER_TOWER, position, Vector2.ZERO, ground)
 		elif tags.get("power", "") == "pole":
-			_add_point(WorldTypes.PointKind.POWER_POLE, position, Vector2.ZERO, ground)
+			add_point(WorldTypes.PointKind.POWER_POLE, position, Vector2.ZERO, ground)
 		elif tags.get("highway", "") == "crossing":
 			var type: String = tags.get("crossing", tags.get("crossing_ref", ""))
-			_add_point(WorldTypes.PointKind.CROSSING, position, _road_direction(position), ground, type)
+			add_point(WorldTypes.PointKind.CROSSING, position, _road_direction(position), ground, type)
 		elif tags.get("traffic_sign", "") == "city_limit":
 			_add_city_limit(position, ground)
 	for way: OsmExtract.Way in _extract.ways.values():
 		if way.tag("natural") == "tree_row":
 			for spot: Vector2 in _spaced(_extract.line_of(way), _TREE_ROW_SPACING):
 				if _bounds.has_point(spot):
-					_add_point(WorldTypes.PointKind.TREE, spot, Vector2.ZERO, ground)
+					add_point(WorldTypes.PointKind.TREE, spot, Vector2.ZERO, ground)
 
 
 func index_roads(segments: Array[RoadSegment]) -> void:
 	for segment: RoadSegment in segments:
-		if segment.is_drivable() and segment.road_class != WorldTypes.RoadClass.MOTORWAY:
-			for index: int in range(1, segment.points.size()):
-				var a: Vector3 = segment.points[index - 1]
-				var b: Vector3 = segment.points[index]
-				_road_edges.add(Vector2(a.x, a.z), Vector2(b.x, b.z), _road_owners.size())
-			_road_owners.append(segment)
+		if not segment.is_drivable():
+			continue
+		_index_segment(segment, _carriageways, _carriageway_owners)
+		if segment.road_class != WorldTypes.RoadClass.MOTORWAY:
+			_index_segment(segment, _road_edges, _road_owners)
+
+
+static func _index_segment(
+	segment: RoadSegment, edges: EdgeIndex, owners: Array[RoadSegment]
+) -> void:
+	for index: int in range(1, segment.points.size()):
+		var a: Vector3 = segment.points[index - 1]
+		var b: Vector3 = segment.points[index]
+		edges.add(Vector2(a.x, a.z), Vector2(b.x, b.z), owners.size())
+	owners.append(segment)
 
 
 ## Straßenlaternen und Vorfahrtschilder entlang des Netzes.
@@ -179,9 +202,9 @@ func furnish_roads(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
 		if segment.lit or town_road:
 			_add_lamps(segment, ground)
 		if segment.yields_at_start:
-			_add_yield_sign(segment, true, ground)
+			add_junction_sign(segment, true, _yield_kind(segment, true), 1.0, ground)
 		if segment.yields_at_end:
-			_add_yield_sign(segment, false, ground)
+			add_junction_sign(segment, false, _yield_kind(segment, false), 1.0, ground)
 
 
 func collect_bus_stops(ground: GroundBuilder) -> void:
@@ -275,11 +298,15 @@ func _add_lamps(segment: RoadSegment, ground: GroundBuilder) -> void:
 		var side: Vector2 = Vector2(-direction.y, direction.x) * (1.0 if on_right else -1.0)
 		var walk: float = segment.sidewalk_right if on_right else segment.sidewalk_left
 		var position: Vector2 = spot + side * (segment.width * 0.5 + maxf(walk - 0.25, 0.5))
-		if _is_free(position, 0.4):
-			_add_point(WorldTypes.PointKind.LAMP, position, -side, ground)
+		if is_free(position, 0.4):
+			add_point(WorldTypes.PointKind.LAMP, position, -side, ground)
 
 
-func _add_yield_sign(segment: RoadSegment, at_start: bool, ground: GroundBuilder) -> void:
+## Schild rechts der Fahrbahn, [param setback] Meter vor der Kreuzungsfläche.
+func add_junction_sign(
+	segment: RoadSegment, at_start: bool, kind: WorldTypes.PointKind, setback: float,
+	ground: GroundBuilder
+) -> void:
 	var points_in: PackedVector3Array = segment.points
 	var trim: float = segment.start_trim if at_start else segment.end_trim
 	var travelled: float = 0.0
@@ -288,14 +315,14 @@ func _add_yield_sign(segment: RoadSegment, at_start: bool, ground: GroundBuilder
 		var a: Vector3 = points_in[step - 1 if at_start else count - step]
 		var b: Vector3 = points_in[step if at_start else count - step - 1]
 		var part: float = a.distance_to(b)
-		if travelled + part >= trim + 1.0:
-			var at: Vector3 = a.lerp(b, (trim + 1.0 - travelled) / part)
+		if travelled + part >= trim + setback:
+			var at: Vector3 = a.lerp(b, (trim + setback - travelled) / part)
 			var outward: Vector2 = Vector2(b.x - a.x, b.z - a.z).normalized()
 			# Rechts aus Sicht des auf die Kreuzung zufahrenden Fahrzeugs.
 			var right: Vector2 = Vector2(outward.y, -outward.x)
 			var position: Vector2 = Vector2(at.x, at.z) + right * (segment.width * 0.5 + 0.6)
-			if _is_free(position, 0.3):
-				_add_point(WorldTypes.PointKind.GIVE_WAY, position, outward, ground)
+			if is_free(position, 0.3):
+				add_point(kind, position, outward, ground)
 			return
 		travelled += part
 
@@ -322,22 +349,80 @@ func _add_city_limit(position: Vector2, ground: GroundBuilder) -> void:
 	if (village_position - center).dot(direction) < 0.0:
 		direction = -direction
 	var right: Vector2 = Vector2(-direction.y, direction.x)
-	_add_point(
+	add_point(
 		WorldTypes.PointKind.CITY_LIMIT, center + right * (segment.width * 0.5 + 1.6),
 		-direction, ground, village
 	)
 
 
-func _add_point(
+func add_point(
 	kind: WorldTypes.PointKind, position: Vector2, facing: Vector2, ground: GroundBuilder,
 	text: String = ""
 ) -> void:
+	if kind in _ROADSIDE_KINDS:
+		position = _beside_roads(position)
+		if position == Vector2.INF:
+			return
 	var point: WorldPoint = WorldPoint.new()
 	point.kind = kind
 	point.position = Vector3(position.x, ground.height_at(position), position.y)
 	point.facing = facing
 	point.text = text
 	points.append(point)
+
+
+## Schiebt eine Stelle von der Fahrbahn an deren Rand. Liefert [constant Vector2.INF],
+## wenn dort kein Platz ist.
+func _beside_roads(position: Vector2) -> Vector2:
+	const ATTEMPTS: int = 4
+	for _attempt: int in ATTEMPTS:
+		var moved: Vector2 = position
+		for edge: int in _carriageways.near(position, 9.0):
+			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
+				position, _carriageways.starts[edge], _carriageways.ends[edge]
+			)
+			var half: float = _carriageway_owners[_carriageways.owners[edge]].width * 0.5
+			if closest.distance_to(position) < half + 0.05:
+				moved = closest + closest.direction_to(position) * (half + _ROADSIDE_GAP)
+				break
+		if moved == position:
+			return Vector2.INF if _is_in_building(position) else position
+		position = moved
+	return Vector2.INF
+
+
+func _is_in_building(position: Vector2) -> bool:
+	const LARGEST_WALL_DISTANCE: float = 60.0
+	var tested: Dictionary[int, bool] = {}
+	for edge: int in building_edges.near(position, LARGEST_WALL_DISTANCE):
+		var owner: int = building_edges.owners[edge]
+		if tested.has(owner):
+			continue
+		tested[owner] = true
+		if Geometry2D.is_point_in_polygon(position, buildings[owner].footprint):
+			return true
+	return false
+
+
+## Stoppschild, wo OSM eines verzeichnet, sonst „Vorfahrt gewähren“.
+func _yield_kind(segment: RoadSegment, at_start: bool) -> WorldTypes.PointKind:
+	var end: Vector3 = segment.points[0] if at_start else segment.points[-1]
+	for id: int in _extract.node_tags:
+		var tags: Dictionary = _extract.node_tags[id]
+		if tags.get("highway", "") != "stop":
+			continue
+		var place: Vector2 = _extract.positions[id]
+		if place.distance_to(Vector2(end.x, end.z)) > _STOP_NODE_REACH:
+			continue
+		for index: int in range(1, segment.points.size()):
+			var a: Vector3 = segment.points[index - 1]
+			var b: Vector3 = segment.points[index]
+			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
+				place, Vector2(a.x, a.z), Vector2(b.x, b.z)
+			)
+			if closest.distance_to(place) < 1.0:
+				return WorldTypes.PointKind.STOP_SIGN
+	return WorldTypes.PointKind.GIVE_WAY
 
 
 func _toward_road(position: Vector2) -> Vector2:
@@ -353,7 +438,7 @@ func _road_direction(position: Vector2) -> Vector2:
 	return road[1] if not road.is_empty() else Vector2.ZERO
 
 
-func _is_free(position: Vector2, distance: float) -> bool:
+func is_free(position: Vector2, distance: float) -> bool:
 	for edge: int in building_edges.near(position, distance):
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
 			position, building_edges.starts[edge], building_edges.ends[edge]
@@ -367,7 +452,7 @@ func _detect_town(segment: RoadSegment, ground: GroundBuilder) -> void:
 	var inside: int = 0
 	for point: Vector3 in segment.points:
 		var place: Vector2 = Vector2(point.x, point.z)
-		if ground.is_built_up(place) or not _is_free(place, _TOWN_BUILDING_DISTANCE):
+		if ground.is_built_up(place) or not is_free(place, _TOWN_BUILDING_DISTANCE):
 			inside += 1
 	segment.in_town = (
 		segment.road_class > WorldTypes.RoadClass.LINK and inside * 2 > segment.points.size()

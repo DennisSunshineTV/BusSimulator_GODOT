@@ -77,3 +77,13 @@ func _orient() -> void:
 static func _with_heading(direction: Vector3, heading: Vector2) -> Vector3:
 	var flat: float = Vector2(direction.x, direction.z).length()
 	return Vector3(heading.x * flat, direction.y, heading.y * flat).normalized()
+
+
+## Punkt in [param distance] Metern Strecke, [param side] Meter rechts der Achse.
+func sample(distance: float, side: float) -> Vector3:
+	var index: int = clampi(distances.bsearch(distance), 1, points.size() - 1)
+	var length_here: float = maxf(distances[index] - distances[index - 1], 0.001)
+	# Über die Enden hinaus wird geradlinig verlängert.
+	var share: float = (distance - distances[index - 1]) / length_here
+	var center: Vector3 = points[index - 1].lerp(points[index], share)
+	return center + sides[index - 1].lerp(sides[index], clampf(share, 0.0, 1.0)) * side
