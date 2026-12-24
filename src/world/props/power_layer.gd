@@ -1,6 +1,6 @@
 class_name PowerLayer
 extends TileLayer
-## Freileitungen: Gittermasten, Holzmasten und durchhängende Leiterseile.
+## Freileitungen: Gittermasten, Holzmasten und durchhängende Leiterseile, dazu Funkmasten.
 
 const _WIRE_PARTS: int = 10
 const _STEEL: Color = Color(0.45, 0.48, 0.47)
@@ -42,6 +42,11 @@ func build(tile: Vector2i) -> Variant:
 		if step == line.points.size() - 2:
 			_add_mast(solid, line, step + 1, major, origin)
 		_add_wires(wires, line, step, major, origin)
+	for point: WorldPoint in WorldIndex.items(_index.points, tile):
+		if point.kind == WorldTypes.PointKind.RADIO_MAST:
+			var place: Vector2 = Vector2(point.position.x, point.position.z)
+			var foot: Vector3 = Vector3(place.x, _world.height_at(place), place.y)
+			RadioMast.add(solid, foot - origin, hash(place))
 	if solid.is_empty():
 		return null
 	var mesh: ArrayMesh = ArrayMesh.new()

@@ -232,7 +232,7 @@ void fragment() {
 	float roughness = orm.g;
 	float dry_roughness = roughness;
 	float metallic = 0.0;
-	vec3 up = normalize(world_normal);
+	vec3 up = unit_normal(world_normal);
 	vec3 normal = normalize(up + vec3(bump.x, 0.0, -bump.y));
 	soak(color, roughness, 0.7, ground_weather.x * 0.85);
 	// Halme und Krume streuen auch nass; nur offener Boden glänzt etwas.

@@ -336,7 +336,7 @@ static func _is_visible_from(outline: PackedVector2Array, center: Vector2) -> bo
 
 
 static func _triangulate(target: SurfaceBuilder, flat: PackedVector2Array, first: int) -> void:
-	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(flat)
+	var triangles: PackedInt32Array = Polygons.triangulate(flat)
 	for index: int in range(0, triangles.size(), 3):
 		var a: int = triangles[index]
 		var b: int = triangles[index + 1]

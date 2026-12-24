@@ -99,7 +99,8 @@ func _into_plot(edge: Plot.Edge) -> Vector2:
 
 
 func _fence_street(edge: Plot.Edge) -> void:
-	if _front_kind == _NO_FENCE:
+	# Vor einem Laden bleibt die Straßenseite offen.
+	if _front_kind == _NO_FENCE or not _site.plot.house.trade.is_empty():
 		return
 	var kind: Plot.Fence = _front_kind as Plot.Fence
 	var inset: Vector2 = _into_plot(edge) * (

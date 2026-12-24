@@ -33,7 +33,15 @@ const _ROAD_SURFACES: Dictionary[WorldTypes.Surface, StringName] = {
 	WorldTypes.Surface.GRAVEL: SurfaceRecipes.GRAVEL,
 	WorldTypes.Surface.DIRT: SurfaceRecipes.SOIL,
 	WorldTypes.Surface.CONCRETE: SurfaceRecipes.CONCRETE,
+	WorldTypes.Surface.CLAY: SurfaceRecipes.PLASTER, WorldTypes.Surface.TURF: SurfaceRecipes.LAWN,
+	WorldTypes.Surface.SAND: SurfaceRecipes.PLASTER,
 }
+## Beläge, die eine vorhandene Textur umfärben.
+const _TINTS: Dictionary[WorldTypes.Surface, Color] = {
+	WorldTypes.Surface.CLAY: Color(0.58, 0.29, 0.2), WorldTypes.Surface.TURF: Color(0.72, 1.0, 0.62),
+	WorldTypes.Surface.SAND: Color(0.84, 0.74, 0.58),
+}
+const _COURT_SHADER: Shader = preload("res://src/world/yards/court.gdshader")
 
 static var _ground_arrays: Array[Texture2DArray] = []
 static var _facade_arrays: Array[Texture2DArray] = []
@@ -54,6 +62,7 @@ var glass: StandardMaterial3D = StandardMaterial3D.new()
 ## Leuchtscheiben der Straßenlaternen.
 var lamp_lens: ShaderMaterial = ShaderMaterial.new()
 var wire: ShaderMaterial = ShaderMaterial.new()
+var court_lines: ShaderMaterial = ShaderMaterial.new()
 var water: ShaderMaterial = ShaderMaterial.new()
 var facade: ShaderMaterial = ShaderMaterial.new()
 var opening: ShaderMaterial = ShaderMaterial.new()
@@ -68,6 +77,7 @@ var crops: CropTable = CropTable.new()
 var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
 var _building_kit: BuildingKit
 var _yard_kit: YardKit
+var _fixture_kit: FixtureKit
 var _kit_mutex: Mutex = Mutex.new()
 var _library: MaterialLibrary = MaterialLibrary.shared()
 
@@ -89,6 +99,9 @@ func create(world: WorldData) -> void:
 	horizon.set_shader_parameter(&"crop_table", crops.texture)
 	for surface: WorldTypes.Surface in _ROAD_SURFACES:
 		_roads[surface] = _create_road(_ROAD_SURFACES[surface], surface == WorldTypes.Surface.ASPHALT)
+		_roads[surface].set_shader_parameter(&"tint", _TINTS.get(surface, Color.WHITE))
+	court_lines.shader = _COURT_SHADER
+	court_lines.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	sidewalk = _library.create_weathered(SurfaceRecipes.SIDEWALK)
 	concrete = _library.create_weathered(SurfaceRecipes.CONCRETE)
 	metal = _library.create_weathered_plain(Color(0.56, 0.58, 0.6), 0.45, 0.85)
@@ -119,6 +132,14 @@ func yard_kit() -> YardKit:
 		_yard_kit = YardKit.new(self)
 	_kit_mutex.unlock()
 	return _yard_kit
+
+
+func fixture_kit() -> FixtureKit:
+	_kit_mutex.lock()
+	if _fixture_kit == null:
+		_fixture_kit = FixtureKit.new(self)
+	_kit_mutex.unlock()
+	return _fixture_kit
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:

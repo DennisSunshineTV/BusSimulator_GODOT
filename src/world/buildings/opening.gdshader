@@ -139,7 +139,7 @@ void fragment() {
 	int traits = code >> 4;
 	int frame_index = int(COLOR.a * 7.0 + 0.5);
 	float seed = opening.w;
-	vec3 normal = normalize(world_normal);
+	vec3 normal = unit_normal(world_normal);
 	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), normal));
 	vec3 upward = cross(normal, right);
 	vec3 ray = normalize(world_position - CAMERA_POSITION_WORLD);
@@ -161,7 +161,7 @@ void fragment() {
 	if (kind == SKYLIGHT || kind == SOLAR || kind == CLOCK) { depth = 0.0; }
 
 	vec2 hit = UV + local.xy / local.z * depth;
-	vec3 wall = pow(COLOR.rgb, vec3(2.2));
+	vec3 wall = linear_color(COLOR.rgb);
 	vec3 albedo = wall * 0.85;
 	vec3 emission = vec3(0.0);
 	float roughness = 0.9;
@@ -279,7 +279,11 @@ void fragment() {
 				roughness = mix(roughness, 0.18, glass);
 			} else {
 				share = kind == SHOP ? min(share * 1.8, 1.0) : share;
-				look_inside(vec3(hit, 0.0), local, size, seed, kind == WINDOW, behind, glow);
+				if (kind == SHOP && traits > 0) {
+					look_into_shop(vec3(hit, 0.0), local, size, seed, soft, behind, glow);
+				} else {
+					look_inside(vec3(hit, 0.0), local, size, seed, kind == WINDOW, behind, glow);
+				}
 				roughness = mix(roughness, 0.03, glass);
 				specular = mix(specular, 0.62, glass);
 				// Jede Scheibe steht etwas anders im Rahmen, das zerlegt die Spiegelung.

@@ -15,6 +15,9 @@ const BOARDS: int = 0
 const LYING_RIBS: int = 1
 const STANDING_RIBS: int = 2
 
+## Oberkante von Schaufenstern und Ladentüren.
+const SHOP_HEAD: float = 2.3
+
 const _MARGIN: float = 0.7
 ## Oberkante gewöhnlicher Fenster über dem Fußboden.
 const _HEAD: float = 2.25
@@ -90,8 +93,35 @@ func _add_window(bay: Bay, bottom: float, width: float, height: float) -> Buildi
 	return panel
 
 
+## Schaufenster und Ladentür im Erdgeschoss der Straßenseite.
+func _plan_shop_front(wall: BuildingModel.Wall) -> void:
+	const PITCH: float = 2.7
+	const SILL: float = 0.38
+	var count: int = _bay_count(wall, PITCH)
+	var room: float = (wall.length - 2.0 * _MARGIN) / maxi(count, 1)
+	var door: int = mini(int(_style.between(0.2, 0.8) * count), count - 1)
+	for bay: int in count:
+		var middle: float = _bay_center(wall, bay, count)
+		if bay == door:
+			_add_shop(wall, middle, 0.0, Vector2(minf(1.5, room - 0.25), SHOP_HEAD))
+		else:
+			_add_shop(wall, middle, SILL, Vector2(room - 0.3, SHOP_HEAD - SILL))
+
+
+## Schaufenster oder Ladentür. Das Merkmal lässt dahinter einen Verkaufsraum entstehen.
+func _add_shop(wall: BuildingModel.Wall, middle: float, bottom: float, size: Vector2) -> void:
+	var panel: BuildingModel.WallPanel = _model.add_panel(
+		wall, BuildingModel.Opening.SHOP, middle, bottom, size.x, size.y
+	)
+	if panel != null and _model.building.has_shop:
+		panel.traits = 1
+
+
 func _plan_dwelling() -> void:
 	for wall: BuildingModel.Wall in _model.walls:
+		var is_shop: bool = _model.building.has_shop and wall.is_front
+		if is_shop:
+			_plan_shop_front(wall)
 		var count: int = _bay_count(wall, _style.pitch)
 		var door_bay: int = int(_style.between(0.3, 0.7) * count) if wall.is_front else -1
 		for number: int in count:
@@ -106,9 +136,9 @@ func _plan_dwelling() -> void:
 				bay.has_balcony = bay.is_terrace and (
 					_style.kind == WorldTypes.BuildingKind.APARTMENTS or _style.chance(0.4)
 				)
-			for level: int in _style.levels:
+			for level: int in range(1 if is_shop else 0, _style.levels):
 				_plan_bay(bay, level)
-			if not bay.is_door and _style.plinth > -50.0:
+			if not bay.is_door and not is_shop and _style.plinth > -50.0:
 				_add_cellar_window(bay)
 	_plan_gable_windows(minf(_style.window.x, 1.05), minf(_style.window.y, 1.3))
 
@@ -309,7 +339,7 @@ func _plan_industrial() -> void:
 			var ground: float = _model.ground_at(wall.point(middle, 0.6)) - _model.floor_height + 0.04
 			if _style.eaves - ground < 3.2:
 				continue
-			if wall.is_front and bay % 2 == 1:
+			if wall.is_front and bay % 2 == 1 and not _model.building.has_shop:
 				var gate: BuildingModel.WallPanel = _model.add_panel(
 					wall, BuildingModel.Opening.GATE, middle, ground, minf(3.6, room - 0.6),
 					minf(4.0, _style.eaves - 0.6 - ground)
@@ -317,11 +347,10 @@ func _plan_industrial() -> void:
 				if gate != null:
 					gate.traits = LYING_RIBS
 				continue
-			if wall.is_front and bay == 0:
-				_model.add_panel(
-					wall, BuildingModel.Opening.SHOP, middle, ground, minf(3.2, room - 0.5), 2.5
-				)
-			for level: int in range(1 if wall.is_front and bay == 0 else 0, _style.levels):
+			var is_glazed: bool = wall.is_front and (bay == 0 or _model.building.has_shop)
+			if is_glazed:
+				_add_shop(wall, middle, ground, Vector2(minf(3.2, room - 0.5), 2.5))
+			for level: int in range(1 if is_glazed else 0, _style.levels):
 				var bottom: float = level * _style.level_height + SILL
 				if _style.area > 1500.0 and not wall.is_front or bottom < ground + 0.6:
 					continue

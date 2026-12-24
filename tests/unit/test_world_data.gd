@@ -191,7 +191,7 @@ func test_junction_outlines_are_valid() -> void:
 		var flat: PackedVector2Array = []
 		for point: Vector3 in junction.outline:
 			flat.append(Vector2(point.x, point.z))
-		if Geometry2D.triangulate_polygon(flat).is_empty():
+		if Polygons.triangulate(flat).is_empty():
 			broken += 1
 	check(broken * 50 < _world.junctions.size(), "%d von %d fehlerhaft" % [
 		broken, _world.junctions.size()

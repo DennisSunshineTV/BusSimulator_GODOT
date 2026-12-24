@@ -15,6 +15,19 @@ float weather_hash(vec2 p) {
 	return fract((q.x + q.y) * q.z);
 }
 
+// Einheitsnormale. In vereinfachten Meshes heben sich gegenläufige Normalen stellenweise auf;
+// ohne Ersatz entstünden dort ungültige Bildpunkte, die beim Überstrahlen riesig werden.
+vec3 unit_normal(vec3 normal) {
+	float size = length(normal);
+	return size > 0.01 ? normal / size : vec3(0.0, 1.0, 0.0);
+}
+
+// Eckpunktfarbe (sRGB) als lineare Farbe. An Kanten rechnet die Kantenglättung über das Dreieck
+// hinaus; dort kann eine Farbe negativ werden, und die Potenz wäre keine Zahl mehr.
+vec3 linear_color(vec3 color) {
+	return pow(max(color, vec3(0.0)), vec3(2.2));
+}
+
 // Poröse Stoffe werden nass dunkler und satter, alle werden glatter.
 void soak(inout vec3 albedo, inout float roughness, float porosity, float wet) {
 	albedo *= mix(vec3(1.0), 0.42 + 0.35 * albedo, porosity * wet);

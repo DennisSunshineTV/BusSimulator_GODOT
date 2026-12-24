@@ -96,6 +96,72 @@ float sill_plant(vec2 p, float seed, out vec3 color) {
 	return inside;
 }
 
+// Bunte Ware auf Regalbrettern. "at" in Metern, "blur" ist die Größe eines Bildpunkts.
+vec3 shelf_goods(vec2 at, float seed, float blur) {
+	const float BOARD = 0.42;
+	float row = floor(at.y / BOARD);
+	float up = at.y - row * BOARD;
+	float wide = mix(0.1, 0.26, hash(seed + row * 3.1));
+	float number = floor(at.x / wide);
+	float pick = hash(number * 1.7 + row * 5.3 + seed);
+	float tall = mix(0.17, 0.35, hash(number * 2.9 + row + seed));
+	vec3 color = mix(vec3(0.55), 0.5 + 0.5 * cos(TAU * (vec3(0.0, 0.33, 0.67) + pick)), 0.6);
+	color *= mix(0.3, 0.85, hash(pick * 9.0));
+	bool is_gap = up > tall + 0.03 || abs(fract(at.x / wide) - 0.5) > 0.46;
+	color = up < 0.03 ? vec3(0.42, 0.4, 0.36) : (is_gap ? vec3(0.06) : color);
+	return mix(color, vec3(0.26, 0.25, 0.23), smoothstep(0.05, 0.2, blur));
+}
+
+// Verkaufsraum: Regale an den Wänden, Leuchtfelder an der Decke, vorn die Auslage und Plakate.
+void look_into_shop(vec3 p, vec3 dir, vec2 size, float seed, float blur, out vec3 day, out vec3 night) {
+	const float DEEP = 5.5;
+	bool is_door = size.y > 2.2;
+	vec3 low = vec3(-2.2, is_door ? -0.02 : -0.4, 0.0);
+	vec3 high = vec3(size.x + 2.2, low.y + 2.9, DEEP);
+	vec3 safe = mix(vec3(-1e-4), vec3(1e-4), step(0.0, dir)) + dir;
+	vec3 t = (mix(low, high, step(0.0, safe)) - p) / safe;
+	float reach = min(t.x, min(t.y, t.z));
+	vec3 at = p + safe * reach;
+	vec3 color;
+	float lamp = 0.0;
+	if (reach == t.y) {
+		vec2 tile = abs(fract(at.xz / vec2(1.8, 1.5)) - 0.5);
+		lamp = safe.y > 0.0 && tile.x < 0.33 && tile.y < 0.1 ? 1.0 : 0.0;
+		color = safe.y > 0.0 ? vec3(0.62) : vec3(0.32, 0.3, 0.27);
+	} else {
+		vec2 wall = vec2(reach == t.x ? at.z : at.x, at.y - low.y);
+		vec3 accent = 0.45 + 0.35 * cos(TAU * (vec3(0.0, 0.3, 0.6) + hash(seed * 23.0)));
+		color = wall.y > 2.15 ? accent : shelf_goods(wall, seed, blur * 2.0);
+	}
+	float away = 1.0 - 0.5 * at.z / DEEP;
+	day = color * (0.05 + 0.1 / (1.0 + at.z * at.z)) + vec3(lamp * 0.5);
+	night = color * 0.75 * away + vec3(lamp * 1.6);
+	// Auslage gleich hinter der Scheibe, davor ein Plakat.
+	vec2 near = p.xy + dir.xy / dir.z * 0.35;
+	float shown = hash(seed * 61.0);
+	if (!is_door && shown < 0.75 && near.y > 0.0) {
+		float wide = mix(0.16, 0.34, hash(seed * 7.0));
+		float number = floor(near.x / wide);
+		float tall = 0.1 + 0.42 * hash(number * 1.9 + seed * 3.0);
+		float side = abs(fract(near.x / wide) - 0.5);
+		if (near.y < 0.07 || (near.y < tall && side < 0.34)) {
+			vec3 ware = 0.5 + 0.5 * cos(TAU * (vec3(0.0, 0.33, 0.67) + hash(number * 5.1 + seed)));
+			ware = near.y < 0.07 ? vec3(0.5, 0.47, 0.42) : mix(vec3(0.5), ware, 0.5) * mix(0.4, 0.9, hash(number + seed * 13.0));
+			day = ware * 0.24;
+			night = ware * 0.6;
+		}
+	}
+	float slot = floor(p.x / 0.8);
+	vec2 sheet = vec2(p.x - slot * 0.8 - 0.16, p.y - (is_door ? 1.15 : 0.75) - 0.35 * hash(slot + seed * 31.0));
+	if (hash(slot * 3.0 + seed * 83.0) < 0.3 && sheet.x > 0.0 && sheet.x < 0.42 && sheet.y > 0.0 && sheet.y < 0.59) {
+		vec3 paper = 0.55 + 0.4 * cos(TAU * (vec3(0.0, 0.25, 0.55) + hash(slot + seed * 19.0)));
+		bool is_text = sheet.y < 0.26 && fract(sheet.y / 0.055) < 0.45 && sheet.x > 0.05 && sheet.x < 0.36;
+		paper = sheet.y > 0.42 && sheet.y < 0.53 && sheet.x > 0.05 && sheet.x < 0.37 ? vec3(0.85) : paper;
+		day = (is_text ? vec3(0.1) : paper) * 0.55;
+		night = paper * 0.25;
+	}
+}
+
 // Farbe bei Tag und Leuchten bei eingeschalteter Lampe. "p" liegt auf der Scheibe, z zeigt hinein.
 void look_inside(vec3 p, vec3 dir, vec2 size, float seed, bool is_home, out vec3 day, out vec3 night) {
 	float daylight;

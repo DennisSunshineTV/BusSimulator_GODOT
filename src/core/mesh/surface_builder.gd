@@ -150,7 +150,7 @@ func add_polygon(shape: PackedVector2Array, place: Transform3D, color: Color) ->
 	var first: int = vertices.size()
 	for point: Vector2 in shape:
 		add_vertex(place * Vector3(point.x, point.y, 0.0), place.basis.z.normalized(), point, color)
-	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(shape)
+	var triangles: PackedInt32Array = Polygons.triangulate(shape)
 	for index: int in range(0, triangles.size(), 3):
 		var a: int = triangles[index]
 		var b: int = triangles[index + 1]

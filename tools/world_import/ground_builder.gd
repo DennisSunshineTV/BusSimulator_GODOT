@@ -35,6 +35,8 @@ var _built_up: PackedByteArray = []
 var _commercial: PackedByteArray = []
 ## Wie stark das Gelände an Straßen angeglichen ist; 1 im Straßenbereich.
 var _graded: PackedFloat32Array = []
+## 1 unter befahrbaren Straßen; deren Damm darf kein Weg angraben.
+var _is_roadbed: PackedByteArray = []
 
 
 func _init(area: Rect2, step: float) -> void:
@@ -114,17 +116,16 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 ## Straße bleibt in jedem Fall frei, ebenso die Brückenfahrbahn an den Widerlagern.
 ## Wege folgen danach, dürfen aber keinen Straßendamm angraben.
 func _uncover_roads(segments: Array[RoadSegment]) -> void:
-	var is_roadbed: PackedByteArray = []
-	is_roadbed.resize(heights.size())
+	_is_roadbed.resize(heights.size())
 	for segment: RoadSegment in segments:
 		if segment.is_drivable():
-			_uncover(segment, is_roadbed, true)
+			_uncover(segment)
 	for segment: RoadSegment in segments:
 		if not segment.is_drivable():
-			_uncover(segment, is_roadbed, false)
+			_uncover(segment)
 
 
-func _uncover(segment: RoadSegment, is_roadbed: PackedByteArray, claims: bool) -> void:
+func _uncover(segment: RoadSegment) -> void:
 	# Auch die Rasterpunkte erfassen, zwischen denen der Fahrbahnrand interpoliert.
 	var reach: float = segment.width * 0.5 + raster.step * 1.5
 	var depth: float = _BRIDGE_CLEARANCE if segment.bridge else _ROAD_BED_DEPTH * 0.6
@@ -134,13 +135,57 @@ func _uncover(segment: RoadSegment, is_roadbed: PackedByteArray, claims: bool) -
 		raster.visit_near_line(
 			Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
 			func(cell: int, distance: float, along: float) -> void:
-				if claims:
+				if segment.is_drivable():
 					if distance < segment.width * 0.5 + 1.0:
-						is_roadbed[cell] = 1
-				elif is_roadbed[cell] != 0:
+						_is_roadbed[cell] = 1
+				elif _is_roadbed[cell] != 0:
 					return
 				heights[cell] = minf(heights[cell], lerpf(a.y, b.y, along) - depth)
 		)
+
+
+## Senkt das Gelände, wo es nach dem Einebnen der Höfe noch über einen Weg ragt.
+func clear_paths(segments: Array[RoadSegment]) -> void:
+	const SPACING: float = 1.5
+	const CLEARANCE: float = 0.04
+	for segment: RoadSegment in segments:
+		if segment.is_drivable() or segment.bridge or segment.tunnel:
+			continue
+		var path: RoadGeometry = RoadGeometry.create(segment)
+		for index: int in range(1, path.points.size()):
+			var steps: int = maxi(1, ceili(path.points[index - 1].distance_to(path.points[index]) / SPACING))
+			for step: int in steps + 1:
+				var share: float = step / float(steps)
+				var middle: Vector3 = path.points[index - 1].lerp(path.points[index], share)
+				var across: Vector3 = path.sides[index - 1].lerp(path.sides[index], share) * segment.width
+				for side: float in [-0.5, 0.0, 0.5] as Array[float]:
+					_lower_to(middle + across * side - Vector3.UP * CLEARANCE)
+
+
+## Senkt das Dreieck unter [param limit], bis es dort nicht mehr darüberliegt. Ecken unter
+## Straßen bleiben, dafür sinken die übrigen stärker.
+func _lower_to(limit: Vector3) -> void:
+	const LEAST_WEIGHT: float = 0.15
+	var local: Vector2 = (Vector2(limit.x, limit.z) - raster.origin) / raster.step
+	var column: int = clampi(floori(local.x), 0, raster.size.x - 2)
+	var row: int = clampi(floori(local.y), 0, raster.size.y - 2)
+	var part: Vector2 = local - Vector2(column, row)
+	var near: int = row * raster.size.x + column
+	var far: int = near + raster.size.x + 1
+	var side: int = near + 1 if part.x > part.y else near + raster.size.x
+	var corners: PackedInt32Array = [near, far, side]
+	var weights: PackedFloat32Array = [
+		1.0 - maxf(part.x, part.y), minf(part.x, part.y), absf(part.x - part.y)
+	]
+	var excess: float = -limit.y
+	var free: float = 0.0
+	for index: int in 3:
+		excess += heights[corners[index]] * weights[index]
+		free += weights[index] if _is_roadbed[corners[index]] == 0 else 0.0
+	if excess > 0.0 and free > LEAST_WEIGHT:
+		for corner: int in corners:
+			if _is_roadbed[corner] == 0:
+				heights[corner] -= excess / free
 
 
 func carve_streams(streams: Array[LinearFeature]) -> void:
@@ -191,7 +236,9 @@ func mark_yards(yards: Array[YardData]) -> void:
 				if kind in [WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FOREST, WorldTypes.Ground.ROCK]:
 					kind = WorldTypes.Ground.LAWN
 				ground[cell] = kind | WorldData.OCCUPIED_BIT
-		var is_loose: bool = yard.surface in [WorldTypes.Surface.GRAVEL, WorldTypes.Surface.DIRT]
+		var is_loose: bool = yard.surface in [
+			WorldTypes.Surface.GRAVEL, WorldTypes.Surface.DIRT, WorldTypes.Surface.CLAY, WorldTypes.Surface.SAND
+		]
 		var paved: WorldTypes.Ground = WorldTypes.Ground.GRAVEL if is_loose else WorldTypes.Ground.PAVED
 		for core: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, -CORE):
 			raster.fill_polygon(ground, core, [], paved | WorldData.OCCUPIED_BIT)

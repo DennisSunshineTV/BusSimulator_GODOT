@@ -38,7 +38,7 @@ func _init(p_planner: YardPlanner, p_pieces: Array[YardData]) -> void:
 	pieces = p_pieces
 	for piece: YardData in pieces:
 		piece.update_bounds()
-		area += YardPlanner.area_of(piece.outline)
+		area += Polygons.area(piece.outline)
 		for edge: int in piece.edges.size():
 			_add_rim(piece, edge)
 	_orient()
@@ -151,7 +151,7 @@ func is_free(outline: PackedVector2Array) -> bool:
 		rest = outside
 	var beyond: float = 0.0
 	for part: PackedVector2Array in rest:
-		beyond += YardPlanner.area_of(part)
+		beyond += Polygons.area(part)
 	if beyond > TOLERANCE or is_near_building(outline, 0.0):
 		return false
 	for other: PackedVector2Array in _taken:

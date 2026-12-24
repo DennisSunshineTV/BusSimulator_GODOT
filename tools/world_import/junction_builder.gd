@@ -171,7 +171,7 @@ static func _repair_outline(junction: RoadJunction, arms: Array[Arm]) -> void:
 	var heights: Dictionary[Vector2, float] = {}
 	for point: Vector3 in junction.outline:
 		flat.append(Vector2(point.x, point.z))
-	if not Geometry2D.triangulate_polygon(flat).is_empty():
+	if not Polygons.triangulate(flat).is_empty():
 		return
 	flat.clear()
 	for arm: Arm in arms:

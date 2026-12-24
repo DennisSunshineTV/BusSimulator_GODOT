@@ -14,6 +14,10 @@ extends Resource
 @export var name: String = ""
 @export var street: String = ""
 @export var house_number: String = ""
+## Branche auf dem Ladenschild; leer ohne Laden oder Betrieb.
+@export var trade: String = ""
+## Ob das Erdgeschoss Schaufenster hat.
+@export var has_shop: bool = false
 ## Unveränderliche Zufallsbasis aus der OSM-Kennung.
 @export var variation: int = 0
 

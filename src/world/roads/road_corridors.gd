@@ -33,10 +33,11 @@ static func of_junction(junction: RoadJunction, gap: float) -> Array[PackedVecto
 			continue
 		var walks: Vector2 = junction.corner_sidewalks[number]
 		var directions: PackedVector3Array = RoadLayer.corner_directions(corner)
+		var widths: PackedFloat32Array = RoadLayer.corner_widths(corner, walks)
 		var inner: PackedVector2Array = []
 		var outer: PackedVector2Array = []
 		for index: int in corner.size():
-			var width: float = lerpf(walks.x, walks.y, index / (corner.size() - 1.0)) + gap
+			var width: float = widths[index] + gap
 			var out: Vector2 = Vector2(directions[index].x, directions[index].z)
 			var at: Vector2 = Vector2(corner[index].x, corner[index].z)
 			inner.append(at - out * 0.3)

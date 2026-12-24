@@ -210,7 +210,7 @@ func _plan_household(household: Household) -> Plot:
 			return null
 	outline = _without_corridors(outline, household.house.bounds.get_center())
 	outline = _simplified(outline)
-	if outline.size() < 3 or _area(outline) < _SMALLEST_AREA:
+	if outline.size() < 3 or Polygons.area(outline) < _SMALLEST_AREA:
 		return null
 	plot.outline = outline
 	plot.bounds = Rect2(outline[0], Vector2.ZERO)
@@ -408,21 +408,14 @@ static func _piece_around(pieces: Array[PackedVector2Array], center: Vector2) ->
 	var best: PackedVector2Array = []
 	var best_area: float = 0.0
 	for piece: PackedVector2Array in pieces:
-		if Geometry2D.is_polygon_clockwise(piece):
+		if Polygons.is_clockwise(piece):
 			continue
 		if Geometry2D.is_point_in_polygon(center, piece):
 			return piece
-		if _area(piece) > best_area:
-			best_area = _area(piece)
+		if Polygons.area(piece) > best_area:
+			best_area = Polygons.area(piece)
 			best = piece
 	return best
-
-
-static func _area(outline: PackedVector2Array) -> float:
-	var sum: float = 0.0
-	for index: int in outline.size():
-		sum += outline[index - 1].cross(outline[index]) * 0.5
-	return absf(sum)
 
 
 ## Entfernt doppelte Punkte und solche auf gerader Strecke.

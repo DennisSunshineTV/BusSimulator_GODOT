@@ -3,6 +3,8 @@ extends TileLayer
 ## Zäune und Lagergut auf Betriebshöfen, nur in der Nähe.
 
 const _FENCE_HEIGHT: float = 1.85
+## Ballfang um Tennisplätze.
+const _COURT_FENCE_HEIGHT: float = 3.2
 ## Halbe Größe des Hindernisses je [enum YardData.Goods].
 const _OBSTACLES: Dictionary[YardData.Goods, Vector3] = {
 	YardData.Goods.BLOCKS: Vector3(4.85, 1.0, 1.1), YardData.Goods.PAVERS: Vector3(4.85, 0.8, 1.1),
@@ -36,6 +38,8 @@ func build(tile: Vector2i) -> Variant:
 	for yard: YardData in yards:
 		for border: Plot.Border in _borders_in(yard, area):
 			fences.add_border(border)
+			if yard.kind == WorldTypes.YardKind.SPORTS and border.from.distance_to(border.to) > 6.0:
+				_add_windscreen(canvas, border, tile)
 		var places: Array[Transform3D] = _goods_in(yard, tile)
 		for number: int in places.size():
 			if area.has_point(Vector2(yard.goods[number].x, yard.goods[number].y)):
@@ -61,6 +65,27 @@ func instantiate(data: Variant) -> Node3D:
 	return node
 
 
+## Grüne Windschutzplane am Zaun eines Tennisplatzes, zwischen den Pfosten leicht bewegt.
+func _add_windscreen(canvas: PlotCanvas, border: Plot.Border, tile: Vector2i) -> void:
+	const LOW: float = 0.12
+	const HIGH: float = 2.0
+	const GREEN: Color = Color(0.06, 0.2, 0.12)
+	var ground: GroundLevel = _index.ground_level(tile)
+	var side: Vector2 = (border.to - border.from).orthogonal().normalized()
+	var steps: int = maxi(2, roundi(border.from.distance_to(border.to) / 1.1))
+	for step: int in steps:
+		var ends: PackedVector3Array = []
+		for end: int in 2:
+			var place: Vector2 = border.from.lerp(border.to, (step + end) / float(steps))
+			var sway: float = 0.045 + 0.03 * sin((step + end) * 2.1)
+			ends.append(ground.at(place + side * sway) - canvas.origin)
+		var shade: Color = GREEN * (0.92 + 0.12 * sin(step * 1.7))
+		canvas.paint.add_quad(
+			ends[0] + Vector3.UP * HIGH, ends[1] + Vector3.UP * HIGH, ends[1] + Vector3.UP * LOW,
+			ends[0] + Vector3.UP * LOW, Rect2(0, 0, 1, 1), shade
+		)
+
+
 ## Zaunstrecken, deren Mitte in der Kachel liegt.
 static func _borders_in(yard: YardData, area: Rect2) -> Array[Plot.Border]:
 	var result: Array[Plot.Border] = []
@@ -73,6 +98,8 @@ static func _borders_in(yard: YardData, area: Rect2) -> Array[Plot.Border]:
 			border.to = line[index]
 			border.kind = Plot.Fence.MESH
 			border.height = _FENCE_HEIGHT
+			if yard.kind == WorldTypes.YardKind.SPORTS:
+				border.height = _COURT_FENCE_HEIGHT
 			border.look = absi(yard.variation)
 			result.append(border)
 	return result
@@ -84,16 +111,16 @@ func _goods_in(yard: YardData, tile: Vector2i) -> Array[Transform3D]:
 	var result: Array[Transform3D] = []
 	if yard.goods.is_empty():
 		return result
-	var deck: YardDeck = YardDeck.new(_world, _index.ground_level(tile), yard, WorldStreamer.tile_rect(tile))
+	var ground: GroundLevel = _index.ground_level(tile)
 	for entry: Vector3 in yard.goods:
 		var place: Vector2 = Vector2(entry.x, entry.y)
 		var along: Vector2 = Vector2.from_angle(entry.z)
 		var side: Vector2 = -along.orthogonal()
-		var ahead: Vector3 = deck.at(place + along * REACH) - deck.at(place - along * REACH)
-		var right: Vector3 = deck.at(place + side * REACH) - deck.at(place - side * REACH)
+		var ahead: Vector3 = ground.deck_at(place + along * REACH) - ground.deck_at(place - along * REACH)
+		var right: Vector3 = ground.deck_at(place + side * REACH) - ground.deck_at(place - side * REACH)
 		var up: Vector3 = right.cross(ahead).normalized()
 		result.append(Transform3D(
-			Basis(ahead.normalized(), up, ahead.normalized().cross(up)), deck.at(place)
+			Basis(ahead.normalized(), up, ahead.normalized().cross(up)), ground.deck_at(place)
 		))
 	return result
 
@@ -108,7 +135,7 @@ func add_obstacles(target: SurfaceBuilder, tile: Vector2i) -> void:
 			var a: Vector3 = _index.ground_level(tile).at(border.from) - origin
 			var b: Vector3 = _index.ground_level(tile).at(border.to) - origin
 			target.add_quad(
-				a + Vector3.UP * _FENCE_HEIGHT, b + Vector3.UP * _FENCE_HEIGHT, b + Vector3.DOWN * DEPTH,
+				a + Vector3.UP * border.height, b + Vector3.UP * border.height, b + Vector3.DOWN * DEPTH,
 				a + Vector3.DOWN * DEPTH, Rect2()
 			)
 		var places: Array[Transform3D] = _goods_in(yard, tile)

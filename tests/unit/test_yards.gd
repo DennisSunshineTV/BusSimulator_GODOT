@@ -11,9 +11,9 @@ func test_outlines_are_consistent() -> void:
 	for yard: YardData in _world.yards:
 		var is_sound: bool = (
 			yard.outline.size() >= 3 and yard.edges.size() == yard.outline.size()
-			and Geometry2D.is_polygon_clockwise(yard.outline)
+			and Polygons.is_clockwise(yard.outline)
 			and yard.goods.size() == yard.goods_kinds.size()
-			and not Geometry2D.triangulate_polygon(yard.outline).is_empty()
+			and not Polygons.triangulate(yard.outline).is_empty()
 		)
 		broken += 0 if is_sound else 1
 	check_equal(broken, 0, "Fehlerhafte Umrisse")
@@ -45,7 +45,7 @@ func test_every_hall_has_a_yard() -> void:
 	for building: BuildingData in _world.buildings:
 		if (
 			building.kind != WorldTypes.BuildingKind.INDUSTRIAL
-			or YardPlanner.area_of(building.footprint) < 100.0
+			or Polygons.area(building.footprint) < 100.0
 		):
 			continue
 		halls += 1
@@ -88,18 +88,17 @@ func test_decks_meet_roads_and_cover_the_ground() -> void:
 		var area: Rect2 = WorldStreamer.tile_rect(tile)
 		var level: GroundLevel = _index.ground_level(tile)
 		for yard: YardData in WorldIndex.items(_index.yards, tile):
-			var deck: YardDeck = YardDeck.new(_world, level, yard, area)
 			for edge: int in yard.edges.size():
 				var middle: Vector2 = (yard.outline[edge] + yard.outline[(edge + 1) % yard.edges.size()]) * 0.5
 				if not area.has_point(middle):
 					continue
 				points += 1
-				sunk += 1 if deck.height_at(middle) < _world.surface_height_at(middle) else 0
+				sunk += 1 if level.deck_height_at(middle) < _world.surface_height_at(middle) else 0
 				var beyond: Vector2 = middle + yard.outward(edge) * 0.15
 				var road: float = maxf(level.road_height_at(beyond), level.height_at(beyond))
 				if yard.edges[edge] == YardData.Edge.ROAD and is_finite(level.road_height_at(beyond)):
 					joints += 1
-					step = maxf(step, absf(deck.height_at(middle) - road))
+					step = maxf(step, absf(level.deck_height_at(middle) - road))
 	check(points > 100, "%d Randpunkte geprüft" % points)
 	check(joints > 30, "%d Kanten an Fahrbahnen geprüft" % joints)
 	check_equal(sunk, 0, "Decke unter dem Gelände")

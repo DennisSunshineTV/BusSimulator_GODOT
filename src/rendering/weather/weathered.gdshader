@@ -28,13 +28,13 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 up = normalize(FRONT_FACING ? world_normal : -world_normal);
+	vec3 up = unit_normal(FRONT_FACING ? world_normal : -world_normal);
 	vec3 albedo = tint;
 	float roughness = roughness_scale;
 	float metal = metallic;
 	vec3 normal = up;
 	if (painted) {
-		albedo *= pow(COLOR.rgb, vec3(2.2));
+		albedo *= linear_color(COLOR.rgb);
 	}
 	if (textured) {
 		vec2 uv = UV;
@@ -55,6 +55,10 @@ void fragment() {
 		} else {
 			side = (INV_VIEW_MATRIX * vec4(TANGENT, 0.0)).xyz;
 			rise = (INV_VIEW_MATRIX * vec4(BINORMAL, 0.0)).xyz;
+			if (any(isnan(side)) || any(isnan(rise))) {
+				side = vec3(0.0);
+				rise = vec3(0.0);
+			}
 		}
 		uv /= tile_size;
 		albedo *= texture(albedo_map, uv).rgb;

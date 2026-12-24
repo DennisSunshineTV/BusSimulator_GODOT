@@ -62,6 +62,9 @@ func _design(site: YardSite) -> void:
 			_light_edges(1200.0)
 		WorldTypes.YardKind.FARM:
 			_add_sundries(GOODS[WorldTypes.YardKind.FARM], 0.4)
+		WorldTypes.YardKind.SPORTS:
+			if site.pieces[0].surface == WorldTypes.Surface.CLAY:
+				_add_fences()
 		_:
 			_plant_edges()
 	trees.append_array(bays.trees)

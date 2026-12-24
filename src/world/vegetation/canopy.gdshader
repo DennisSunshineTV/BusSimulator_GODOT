@@ -29,7 +29,7 @@ void fragment() {
 	vec3 color = mix(leaf, conifer, stand);
 	color *= mix(0.45, 1.3, smoothstep(0.3, 0.7, crowns.r)) * mix(0.7, 1.5, fine.g) * mix(0.6, 1.0, COLOR.b);
 	color *= mix(1.0, 0.72, ground_weather.x);
-	vec3 normal = normalize(world_normal);
+	vec3 normal = unit_normal(world_normal);
 	normal = normalize(normal + vec3(crowns.r - 0.5, 0.0, crowns.g - 0.5) * 1.6);
 	normal = normalize(normal + vec3(fine.r - 0.5, fine.g - 0.4, fine.r - fine.g) * 0.9);
 	float cover = snow_cover(0.4 + normal.y * 0.5, fine.r, ground_weather.z) * mix(0.8, 0.4, bare * (1.0 - stand));

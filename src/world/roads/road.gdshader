@@ -21,6 +21,7 @@ uniform sampler2D crack_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tile_size = 2.0;
 // 1 für Asphalt: Risse, Flickstellen und Fahrspuren.
 uniform float wear = 1.0;
+uniform vec3 tint : source_color = vec3(1.0);
 
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -91,7 +92,7 @@ void fragment() {
 	vec2 position = world_position.xz;
 	vec2 broad = texture(macro_noise, position / 61.0).rg;
 	vec2 medium = texture(macro_noise, position / 7.3).rg;
-	vec3 surface = texture(albedo_map, position / tile_size).rgb;
+	vec3 surface = texture(albedo_map, position / tile_size).rgb * tint;
 	vec3 orm = texture(orm_map, position / tile_size).rgb;
 	vec2 bump = texture(normal_map, position / tile_size).xy * 2.0 - 1.0;
 
@@ -123,7 +124,7 @@ void fragment() {
 	vec3 albedo = mix(surface, vec3(0.68, 0.68, 0.65), paint);
 	roughness = mix(roughness, 0.62, paint);
 	float occlusion = orm.r;
-	vec3 up = normalize(world_normal);
+	vec3 up = unit_normal(world_normal);
 	vec3 relief = vec3(bump.x, 0.0, -bump.y) * (1.0 - paint * 0.6);
 	vec3 normal = normalize(up + relief);
 

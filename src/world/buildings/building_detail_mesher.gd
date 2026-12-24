@@ -16,6 +16,8 @@ const _STEPS: Array[Color] = [
 const _SURROUND_WIDTH: float = 0.14
 
 var canvas: PartCanvas
+## Beschriftungen in Kachelkoordinaten.
+var labels: Array[LabelSpec] = []
 
 var _index: WorldIndex
 var _model: BuildingModel
@@ -54,7 +56,13 @@ func add(model: BuildingModel) -> void:
 				_add_porch(panel)
 				fittings.add_door(panel)
 			BuildingModel.Opening.SHOP:
-				_add_steps(panel)
+				if panel.origin.y < _model.floor_height + 0.05:
+					_add_steps(panel)
+	if not model.building.trade.is_empty():
+		var label: LabelSpec = TradeSign.add(canvas, model)
+		if label != null:
+			label.transform.origin -= canvas.origin
+			labels.append(label)
 	if _style.has_timber_frame:
 		TimberFrame.add(canvas, model)
 	if _style.is_tiled() and model.tower == null:

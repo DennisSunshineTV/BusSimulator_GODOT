@@ -27,6 +27,7 @@ var _props: PropLayer
 var _gardens: PlotLayer
 var _yards: YardLayer
 var _yard_details: YardDetailLayer
+var _fixtures: FixtureLayer
 var _trees: TreePlacer
 var _cars: CarPlacer
 
@@ -41,6 +42,7 @@ func _init(
 	_gardens = PlotLayer.new(world, index, plots, materials, 0.0)
 	_yards = YardLayer.new(world, index, materials, 0.0)
 	_yard_details = YardDetailLayer.new(world, index, materials, 0.0)
+	_fixtures = FixtureLayer.new(world, index, materials, 0.0)
 	_trees = TreePlacer.new(world, index, plots)
 	_cars = CarPlacer.new(world, index, plots)
 	radius = p_radius
@@ -66,6 +68,7 @@ func build(tile: Vector2i) -> Variant:
 	_add_trunks(structures, tile)
 	_gardens.add_obstacles(structures, tile)
 	_yard_details.add_obstacles(structures, tile)
+	_fixtures.add_obstacles(structures, tile)
 	CarPlacer.add_obstacles(structures, _cars.place(tile), origin)
 	var obstacles: PackedVector3Array = structures.faces()
 	obstacles.append_array(surfaces.railing().faces())

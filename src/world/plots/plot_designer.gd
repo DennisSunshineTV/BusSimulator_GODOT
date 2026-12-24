@@ -25,8 +25,10 @@ func _init(world: WorldData, index: WorldIndex) -> void:
 func design(plot: Plot) -> void:
 	_site = PlotSite.new(_world, _index, plot)
 	_choose_paving()
-	_add_driveways()
-	_add_path()
+	var has_forecourt: bool = not plot.house.trade.is_empty() and _add_forecourt()
+	if not has_forecourt:
+		_add_driveways()
+		_add_path()
 	_add_terrace()
 	_add_cars()
 	if _site.chance(0.6):
@@ -35,10 +37,33 @@ func design(plot: Plot) -> void:
 		_add_mailbox()
 	if _site.chance(0.15):
 		_add_rain_barrel()
-	if _site.front_gap() >= NARROW_FRONT:
+	if _site.front_gap() >= NARROW_FRONT and not has_forecourt:
 		_add_front_garden()
 	_add_back_garden()
 	FencePlanner.new(_site).enclose()
+
+
+## Offener, gepflasterter Vorplatz vor einem Laden, mit Tischen vor Café und Gasthaus.
+func _add_forecourt() -> bool:
+	const TABLE_TRADES: PackedStringArray = [
+		"Café", "Eiscafé", "Gasthaus", "Gaststätte", "Restaurant", "Ristorante", "Pizzeria", "Taverne",
+		"Imbiss"
+	]
+	const TABLE_ROOM: float = 3.2
+	var front: Rect2 = _site.house
+	if _paving == Plot.Paving.GRAVEL:
+		_paving = Plot.Paving.PAVERS
+	var patch: Plot.Patch = _site.add_entry(front.position, Vector2(front.end.x, front.position.y), _paving)
+	if patch == null:
+		return false
+	if _site.plot.house.trade in TABLE_TRADES and _site.front_gap() > TABLE_ROOM:
+		for table: int in floori(front.size.x / TABLE_ROOM):
+			_site.add_item(
+				Plot.Thing.TABLE, _site.plot.to_world(
+					Vector2(front.position.x + (table + 0.5) * TABLE_ROOM, front.position.y - 1.75)
+				), _site.plot.along, 1.4
+			)
+	return true
 
 
 func _choose_paving() -> void:

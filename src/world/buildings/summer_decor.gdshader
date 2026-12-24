@@ -9,7 +9,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 albedo = pow(COLOR.rgb, vec3(2.2));
+	vec3 albedo = linear_color(COLOR.rgb);
 	float roughness = 0.75;
 	soak(albedo, roughness, 0.4, ground_weather.x * 0.7);
 	ALBEDO = albedo;

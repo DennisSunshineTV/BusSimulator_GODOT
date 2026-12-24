@@ -167,11 +167,13 @@ func collect_points(ground: GroundBuilder) -> void:
 		if tags.get("natural", "") == "tree":
 			add_point(WorldTypes.PointKind.TREE, position, Vector2.ZERO, ground)
 		elif tags.get("amenity", "") == "bench":
-			add_point(WorldTypes.PointKind.BENCH, position, _toward_road(position), ground)
+			add_point(WorldTypes.PointKind.BENCH, position, toward_road(position), ground)
 		elif tags.get("power", "") == "tower":
 			add_point(WorldTypes.PointKind.POWER_TOWER, position, Vector2.ZERO, ground)
 		elif tags.get("power", "") == "pole":
 			add_point(WorldTypes.PointKind.POWER_POLE, position, Vector2.ZERO, ground)
+		elif tags.get("man_made", "") == "mast":
+			add_point(WorldTypes.PointKind.RADIO_MAST, position, Vector2.ZERO, ground)
 		elif tags.get("highway", "") == "crossing":
 			var type: String = tags.get("crossing", tags.get("crossing_ref", ""))
 			add_point(WorldTypes.PointKind.CROSSING, position, _road_direction(position), ground, type)
@@ -378,7 +380,7 @@ func add_point(
 	text: String = ""
 ) -> void:
 	if kind in _ROADSIDE_KINDS:
-		position = _beside_roads(position)
+		position = beside_roads(position)
 		if position == Vector2.INF:
 			return
 	var point: WorldPoint = WorldPoint.new()
@@ -389,9 +391,15 @@ func add_point(
 	points.append(point)
 
 
+## Wie [method off_roads], aber nur außerhalb von Gebäuden.
+func beside_roads(position: Vector2) -> Vector2:
+	var moved: Vector2 = off_roads(position)
+	return Vector2.INF if moved != Vector2.INF and _is_in_building(moved) else moved
+
+
 ## Schiebt eine Stelle von der Fahrbahn an deren Rand. Liefert [constant Vector2.INF],
 ## wenn dort kein Platz ist.
-func _beside_roads(position: Vector2) -> Vector2:
+func off_roads(position: Vector2) -> Vector2:
 	const ATTEMPTS: int = 4
 	for _attempt: int in ATTEMPTS:
 		var moved: Vector2 = position
@@ -404,7 +412,7 @@ func _beside_roads(position: Vector2) -> Vector2:
 				moved = closest + closest.direction_to(position) * (half + _ROADSIDE_GAP)
 				break
 		if moved == position:
-			return Vector2.INF if _is_in_building(position) else position
+			return position
 		position = moved
 	return Vector2.INF
 
@@ -443,7 +451,7 @@ func _yield_kind(segment: RoadSegment, at_start: bool) -> WorldTypes.PointKind:
 	return WorldTypes.PointKind.GIVE_WAY
 
 
-func _toward_road(position: Vector2) -> Vector2:
+func toward_road(position: Vector2) -> Vector2:
 	var road: Array = _nearest_road(position)
 	if road.is_empty():
 		return Vector2.DOWN

@@ -130,7 +130,7 @@ func _add_roof() -> void:
 
 
 func _add_roof_piece(piece: RoofPlan.Piece) -> void:
-	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(piece.polygon)
+	var triangles: PackedInt32Array = Polygons.triangulate(piece.polygon)
 	var count: int = piece.polygon.size()
 	var normal: Vector3 = Vector3(-piece.gradient.x, 1.0, -piece.gradient.y).normalized()
 	var right: Vector2 = Vector2(piece.gradient.y, -piece.gradient.x).normalized()
@@ -220,7 +220,7 @@ func _add_flat(area: PackedVector2Array, height: float, upward: bool) -> void:
 			_style.roof_color if upward else _style.trim_color
 		)
 	_finish(BuildingStyle.Layer.FLAT_ROOF if upward else BuildingStyle.Layer.SHEET_METAL)
-	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(area)
+	var triangles: PackedInt32Array = Polygons.triangulate(area)
 	for index: int in range(0, triangles.size(), 3):
 		var a: int = triangles[index]
 		var b: int = triangles[index + 1]

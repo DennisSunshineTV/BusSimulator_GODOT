@@ -25,14 +25,36 @@ func _init(
 
 func build(tile: Vector2i) -> Variant:
 	var plots: Array[Plot] = _plots.of(tile)
-	if plots.is_empty():
+	var hedges: Array[Plot.Border] = _mapped_hedges(tile)
+	if plots.is_empty() and hedges.is_empty():
 		return null
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var canvas: PlotCanvas = PlotCanvas.new(Vector3(corner.x, 0.0, corner.y))
 	var ground: GroundLevel = _index.ground_level(tile)
 	for plot: Plot in plots:
 		_draw(plot, canvas, ground)
+	for hedge: Plot.Border in hedges:
+		HedgeMesher.plant(canvas, ground, hedge)
 	return _finish(canvas)
+
+
+## Geschnittene Hecken aus der Karte, etwa um Friedhöfe.
+func _mapped_hedges(tile: Vector2i) -> Array[Plot.Border]:
+	var result: Array[Plot.Border] = []
+	for entry: Array in WorldIndex.items(_index.lines, tile):
+		var line: LinearFeature = entry[0]
+		var step: int = entry[1]
+		if line.kind != WorldTypes.LineKind.HEDGE or not _index.is_trimmed(line):
+			continue
+		var border: Plot.Border = Plot.Border.new()
+		border.from = Vector2(line.points[step].x, line.points[step].z)
+		border.to = Vector2(line.points[step + 1].x, line.points[step + 1].z)
+		border.kind = Plot.Fence.HEDGE
+		border.look = absi(hash(line.points[0]))
+		border.height = 1.25 + (border.look % 7) * 0.09
+		if border.from.distance_to(border.to) > 0.3:
+			result.append(border)
+	return result
 
 
 func _draw(plot: Plot, canvas: PlotCanvas, ground: GroundLevel) -> void:
@@ -80,6 +102,8 @@ func add_obstacles(target: SurfaceBuilder, tile: Vector2i) -> void:
 			_add_wall(target, border.from, border.to, border.height, origin)
 		for gate: Plot.Gate in plot.gates:
 			_add_wall(target, gate.from, gate.to, gate.height, origin)
+	for hedge: Plot.Border in _mapped_hedges(tile):
+		_add_wall(target, hedge.from, hedge.to, hedge.height, origin)
 
 
 func _add_wall(

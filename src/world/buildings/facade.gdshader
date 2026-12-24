@@ -50,8 +50,8 @@ void fragment() {
 	vec3 albedo = texture(albedo_maps, uv).rgb * gains[layer];
 	vec3 orm = texture(orm_maps, uv).rgb;
 	vec2 bump = texture(normal_maps, uv).xy * 2.0 - 1.0;
-	vec3 tint = pow(COLOR.rgb, vec3(2.2));
-	vec3 normal = normalize(world_normal);
+	vec3 tint = linear_color(COLOR.rgb);
+	vec3 normal = unit_normal(world_normal);
 	vec3 right = abs(normal.y) < 0.99 ? normalize(cross(vec3(0.0, 1.0, 0.0), normal)) : vec3(1.0, 0.0, 0.0);
 	vec3 upward = cross(normal, right);
 	float roughness = orm.g;

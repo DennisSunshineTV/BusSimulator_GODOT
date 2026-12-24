@@ -10,7 +10,9 @@ const _MARKING_LIFT: float = 0.006
 const _KERB_WIDTH: float = 0.12
 const _VERGE_WIDTH: float = 1.3
 const _STEP: float = 2.0
-const _LOOSE: Array[WorldTypes.Surface] = [WorldTypes.Surface.GRAVEL, WorldTypes.Surface.DIRT]
+const _LOOSE: Array[WorldTypes.Surface] = [
+	WorldTypes.Surface.GRAVEL, WorldTypes.Surface.DIRT, WorldTypes.Surface.CLAY, WorldTypes.Surface.SAND
+]
 ## Höfe, auf denen Autos parken, haben einen hohen Bordstein.
 const _KERBED: Array[WorldTypes.YardKind] = [
 	WorldTypes.YardKind.PARKING, WorldTypes.YardKind.BUSINESS, WorldTypes.YardKind.LOGISTICS
@@ -25,7 +27,6 @@ var _world: WorldData
 var _ground: GroundLevel
 var _origin: Vector3
 var _area: Rect2
-var _deck: YardDeck
 
 
 func _init(world: WorldData, ground: GroundLevel, area: Rect2) -> void:
@@ -36,7 +37,6 @@ func _init(world: WorldData, ground: GroundLevel, area: Rect2) -> void:
 
 
 func add(yard: YardData) -> void:
-	_deck = YardDeck.new(_world, _ground, yard, _area)
 	_add_deck(yard)
 	_add_joints(yard)
 	add_verge(yard)
@@ -155,8 +155,9 @@ func _add_cell(
 	target.add_triangle(ring[0], ring[2], ring[3])
 
 
-func _add_piece(target: SurfaceBuilder, piece: PackedVector2Array) -> void:
-	var triangles: PackedInt32Array = Geometry2D.triangulate_polygon(piece)
+func _add_piece(target: SurfaceBuilder, cut: PackedVector2Array) -> void:
+	var piece: PackedVector2Array = _with_joint_points(cut)
+	var triangles: PackedInt32Array = Polygons.triangulate(piece)
 	if triangles.is_empty():
 		return
 	var first: int = target.vertices.size()
@@ -172,9 +173,25 @@ func _add_piece(target: SurfaceBuilder, piece: PackedVector2Array) -> void:
 			target.add_triangle(first + a, first + b, first + c)
 
 
+## Entlang der Straße folgt die Decke deren Rand in kurzen Schritten; sonst klafft an jedem
+## Knick der Fahrbahn ein Spalt.
+func _with_joint_points(piece: PackedVector2Array) -> PackedVector2Array:
+	const SPACING: float = 0.5
+	var result: PackedVector2Array = []
+	for index: int in piece.size():
+		var a: Vector2 = piece[index - 1]
+		var b: Vector2 = piece[index]
+		var steps: int = ceili(a.distance_to(b) / SPACING)
+		if steps > 1 and _ground.is_yard_joint((a + b) * 0.5):
+			for step: int in range(1, steps):
+				result.append(a.lerp(b, step / float(steps)))
+		result.append(b)
+	return result
+
+
 func _add_point(target: SurfaceBuilder, place: Vector2) -> int:
 	target.add_custom(Vector4(0.0, 0.0, _NO_YIELD, _NO_YIELD))
-	return target.add_vertex(_deck.at(place) - _origin, _normal_at(place), Vector2.ONE)
+	return target.add_vertex(_ground.deck_at(place) - _origin, _normal_at(place), Vector2.ONE)
 
 
 func _normal_at(place: Vector2) -> Vector3:
@@ -198,7 +215,7 @@ func _add_row(row: BayRow, target: SurfaceBuilder) -> void:
 		for side: int in 3:
 			var place: Vector2 = row.origin + row.along * along + row.inward * half * side
 			target.add_vertex(
-				_deck.at(place) + Vector3.UP * _MARKING_LIFT - _origin, _normal_at(place),
+				_ground.deck_at(place) + Vector3.UP * _MARKING_LIFT - _origin, _normal_at(place),
 				Vector2((side - 1) * half, along)
 			)
 			target.add_custom(Vector4(half, _BAY_STYLE, row.bay.x, _NO_YIELD))
@@ -214,10 +231,12 @@ func _add_row(row: BayRow, target: SurfaceBuilder) -> void:
 				target.add_triangle(a, a + 3, a + 4)
 
 
-## Schmaler Streifen unter den Rand der Straße; er schließt die Fuge zum Hof.
+## Schmaler Streifen unter den Rändern von Straße und Hof. Er schließt die Fuge und die
+## haarfeinen Höhenunterschiede dazwischen.
 func _add_joints(yard: YardData) -> void:
-	const REACH: float = 0.3
-	const DROP: float = 0.07
+	## Abstand von der Kante nach außen und Tiefe unter ihr.
+	const PROFILE: Array[Vector2] = [Vector2(-0.25, 0.06), Vector2(0.0, 0.012), Vector2(0.4, 0.07)]
+	const STEP: float = 1.0
 	var target: SurfaceBuilder = _surface(yard)
 	var count: int = yard.edges.size()
 	for edge: int in count:
@@ -225,24 +244,22 @@ func _add_joints(yard: YardData) -> void:
 		var to: Vector2 = yard.outline[(edge + 1) % count]
 		if yard.edges[edge] != YardData.Edge.ROAD or not _area.has_point((from + to) * 0.5):
 			continue
-		var out: Vector2 = yard.outward(edge) * REACH
-		var steps: int = maxi(1, ceili(from.distance_to(to) / _STEP))
+		var out: Vector2 = yard.outward(edge)
+		var steps: int = maxi(1, ceili(from.distance_to(to) / STEP))
 		var first: int = target.vertices.size()
 		for step: int in steps + 1:
-			var place: Vector2 = from.lerp(to, step / float(steps))
-			_add_point(target, place)
-			var low: int = _add_point(target, place)
-			target.vertices[low] += Vector3(out.x, -DROP, out.y)
+			for low: Vector2 in PROFILE:
+				var corner: int = _add_point(target, from.lerp(to, step / float(steps)))
+				target.vertices[corner] += Vector3(out.x * low.x, -low.y, out.y * low.x)
 		for step: int in steps:
-			var near: int = first + step * 2
-			target.add_triangle(near, near + 1, near + 3)
-			target.add_triangle(near, near + 3, near + 2)
+			for side: int in PROFILE.size() - 1:
+				var near: int = first + step * PROFILE.size() + side
+				target.add_triangle(near, near + 4, near + 1)
+				target.add_triangle(near, near + 3, near + 4)
 
 
 ## Einfassung und Böschung entlang der freien Kanten.
 func add_verge(yard: YardData) -> void:
-	if _deck == null:
-		_deck = YardDeck.new(_world, _ground, yard, _area)
 	var kerb: float = 0.1 if yard.kind in _KERBED else 0.015
 	if yard.surface in _LOOSE:
 		kerb = 0.0
@@ -295,7 +312,7 @@ func _add_rim(from: Vector2, to: Vector2, start: Vector2, end: Vector2, kerb: fl
 ## Sechs Punkte von der Decke nach außen: Bordstein innen, oben, außen, dann die Böschung.
 func _rim_profile(place: Vector2, out: Vector2, kerb: float) -> PackedVector3Array:
 	const BELOW_GROUND: float = 0.12
-	var level: float = _deck.height_at(place)
+	var level: float = _ground.deck_height_at(place)
 	var width: float = _KERB_WIDTH if kerb > 0.0 else 0.0
 	var outer: Vector2 = place + out * width
 	var foot: Vector2 = place + out * (width + _VERGE_WIDTH)
@@ -317,7 +334,7 @@ func _add_bed(bed: PackedVector2Array) -> void:
 	var middle: Vector2 = (bed[0] + bed[2]) * 0.5
 	var top: float = -INF
 	for corner: Vector2 in bed:
-		top = maxf(top, _deck.height_at(corner) + HEIGHT)
+		top = maxf(top, _ground.deck_height_at(corner) + HEIGHT)
 	var inner: PackedVector3Array = []
 	for index: int in bed.size():
 		var a: Vector2 = bed[index - 1]

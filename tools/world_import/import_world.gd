@@ -64,8 +64,9 @@ func _import() -> WorldData:
 	yards.plan(areas, objects.buildings, network.segments, crossroads.junctions)
 	var designer: YardDesigner = YardDesigner.new(yards)
 	designer.design_all()
-	YardLeveler.new(ground).level(yards.yards, objects.buildings)
+	YardLeveler.new(ground).level(yards.yards + SportsPlanner.lawns(areas), objects.buildings)
 	ground.mark_yards(yards.yards)
+	ground.clear_paths(network.segments)
 	_step("Höfe: %d Flächen" % yards.yards.size())
 	ground.mark_buildings(objects.buildings)
 	objects.collect_lines(ground)
@@ -79,6 +80,15 @@ func _import() -> WorldData:
 	objects.index_roads(network.segments)
 	objects.collect_points(ground)
 	_furnish_yards(designer, objects, ground)
+	var fixtures: FixturePlanner = FixturePlanner.new(objects, yards, ground)
+	fixtures.plan(extract, areas, _AREA)
+	var sports: SportsPlanner = SportsPlanner.new(fixtures)
+	sports.plan(areas, _AREA)
+	GravePlanner.new(fixtures, objects, yards, ground).plan(areas, _AREA)
+	_step("Gegenstände: %d" % fixtures.places.size())
+	var trades: TradePlanner = TradePlanner.new(objects)
+	trades.plan(extract, areas, _AREA)
+	_step("Läden und Betriebe: %d" % trades.count)
 	objects.furnish_roads(network.segments, ground)
 	SignPlanner.new(objects, extract, ground).plan(network.segments, crossroads.junctions)
 	objects.collect_bus_stops(network.segments, ground)
@@ -98,6 +108,9 @@ func _import() -> WorldData:
 	world.buildings = objects.buildings
 	world.yards = yards.yards
 	world.points = objects.points
+	world.fixtures = fixtures.places
+	world.fixture_kinds = fixtures.kinds
+	world.courts = sports.courts
 	world.bus_stops = objects.bus_stops
 	world.bus_routes = objects.bus_routes
 	world.linear_features = objects.lines
@@ -163,7 +176,7 @@ static func _halls(areas: Array[OsmExtract.Area]) -> Array[PackedVector2Array]:
 	const LEAST_AREA: float = 900.0
 	var result: Array[PackedVector2Array] = []
 	for area: OsmExtract.Area in areas:
-		if area.tag("building") != "" and YardPlanner.area_of(area.outer) > LEAST_AREA:
+		if area.tag("building") != "" and Polygons.area(area.outer) > LEAST_AREA:
 			result.append(area.outer)
 	return result
 

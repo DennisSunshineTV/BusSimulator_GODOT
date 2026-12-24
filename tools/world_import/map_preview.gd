@@ -66,7 +66,7 @@ func _draw() -> void:
 		outline.append(outline[0])
 		draw_polyline(outline, Color(0.1, 0.4, 1.0), 0.25)
 	for building: BuildingData in _world.buildings:
-		if not Geometry2D.triangulate_polygon(building.footprint).is_empty():
+		if not Polygons.triangulate(building.footprint).is_empty():
 			draw_colored_polygon(building.footprint, Color(0.45, 0.28, 0.25))
 	for stop: BusStop in _world.bus_stops:
 		var at: Vector2 = Vector2(stop.position.x, stop.position.z)

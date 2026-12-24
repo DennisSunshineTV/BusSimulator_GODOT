@@ -6,6 +6,10 @@ extends RefCounted
 ## Größte Neigung auf dem Hof und an der Böschung daneben.
 const _YARD_SLOPE: float = 0.075
 const _BANK_SLOPE: float = 0.45
+## Um so viel reicht die eingeebnete Fläche über den Hof hinaus.
+const _RIM: float = 2.0
+## Am Sportplatz bis zum nächsten Rasterpunkt, damit auch der Zaun waagerecht steht.
+const _COURT_RIM: float = 5.8
 ## Breite der Böschung.
 const _BANK: float = 14.0
 const _LEAST_PAD_AREA: float = 180.0
@@ -27,6 +31,9 @@ func _init(ground: GroundBuilder) -> void:
 
 
 func level(yards: Array[YardData], buildings: Array[BuildingData]) -> void:
+	_flatten_courts(yards.filter(
+		func(yard: YardData) -> bool: return yard.kind == WorldTypes.YardKind.SPORTS
+	))
 	_collect(yards)
 	var pads: Dictionary[int, float] = _place_pads(buildings)
 	for cell: int in pads:
@@ -37,32 +44,103 @@ func level(yards: Array[YardData], buildings: Array[BuildingData]) -> void:
 	_close_border()
 
 
+## Sportplätze sind eben. Benachbarte Plätze teilen sich eine Fläche, am Hang liegen sie auf
+## Terrassen.
+func _flatten_courts(courts: Array[YardData]) -> void:
+	const TERRACE: float = 0.8
+	var areas: Array[PackedInt32Array] = []
+	var outlines: Array[PackedVector2Array] = []
+	var levels: PackedFloat32Array = []
+	for court: YardData in courts:
+		outlines.append(Geometry2D.offset_polygon(court.outline, _COURT_RIM)[0])
+		areas.append(_raster.cells_in(outlines[-1]))
+		levels.append(_mean_height(areas[-1]))
+	var is_done: PackedByteArray = []
+	is_done.resize(courts.size())
+	for first: int in courts.size():
+		if is_done[first] == 1:
+			continue
+		is_done[first] = 1
+		var cells: PackedInt32Array = areas[first].duplicate()
+		for other: int in range(first + 1, courts.size()):
+			if (
+				is_done[other] == 0 and absf(levels[other] - levels[first]) < TERRACE
+				and not Geometry2D.intersect_polygons(outlines[first], outlines[other]).is_empty()
+			):
+				is_done[other] = 1
+				cells.append_array(areas[other])
+		_flatten(cells)
+
+
+func _mean_height(cells: PackedInt32Array) -> float:
+	var sum: float = 0.0
+	for cell: int in cells:
+		sum += _heights[cell]
+	return sum / maxi(cells.size(), 1)
+
+
+## Legt alle Rasterpunkte in die ausgleichende Ebene; sie darf nur wenig geneigt sein.
+func _flatten(cells: PackedInt32Array) -> void:
+	const COURT_SLOPE: float = 0.015
+	var usual: float = _mean_height(cells)
+	var middle: Vector2 = Vector2.ZERO
+	for cell: int in cells:
+		middle += _place_of(cell) / cells.size()
+	var spread: Vector3 = Vector3.ZERO
+	var lean: Vector2 = Vector2.ZERO
+	for cell: int in cells:
+		var from: Vector2 = _place_of(cell) - middle
+		spread += Vector3(from.x * from.x, from.x * from.y, from.y * from.y)
+		lean += from * (_heights[cell] - usual)
+	var scale: float = spread.x * spread.z - spread.y * spread.y
+	if absf(scale) < 0.001:
+		return
+	var slope: Vector2 = Vector2(
+		lean.x * spread.z - lean.y * spread.y, lean.y * spread.x - lean.x * spread.y
+	) / scale
+	slope = slope.limit_length(COURT_SLOPE)
+	for cell: int in cells:
+		if not _ground.is_road_level(cell):
+			_heights[cell] = usual + slope.dot(_place_of(cell) - middle)
+
+
+func _place_of(cell: int) -> Vector2:
+	return _raster.position_of(cell % _raster.size.x, floori(cell / float(_raster.size.x)))
+
+
 func _collect(yards: Array[YardData]) -> void:
-	const RIM: float = 2.0
+	const BANK: int = 1
+	const YARD: int = 2
+	const COURT: int = 3
 	var kind: PackedByteArray = []
 	kind.resize(_heights.size())
 	for yard: YardData in yards:
 		for grown: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, _BANK):
 			for cell: int in _raster.cells_in(grown):
-				kind[cell] = maxi(kind[cell], 1)
+				kind[cell] = BANK
 	for yard: YardData in yards:
-		for grown: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, RIM):
-			_raster.fill_polygon(kind, grown, [], 2)
+		var is_court: bool = yard.kind == WorldTypes.YardKind.SPORTS
+		for grown: PackedVector2Array in Geometry2D.offset_polygon(
+			yard.outline, _COURT_RIM if is_court else _RIM
+		):
+			_raster.fill_polygon(kind, grown, [], COURT if is_court else YARD)
 	_rise.resize(_heights.size())
 	var width: int = _raster.size.x
 	for cell: int in range(width + 1, _heights.size() - width - 1):
 		var column: int = cell % width
-		if kind[cell] == 0 or column == 0 or column == width - 1 or _ground.is_road_level(cell):
+		if kind[cell] == 0 or kind[cell] == COURT or column == 0 or column == width - 1:
+			continue
+		if _ground.is_road_level(cell):
 			continue
 		_open.append(cell)
-		_rise[cell] = (_YARD_SLOPE if kind[cell] == 2 else _BANK_SLOPE) * _raster.step
+		_rise[cell] = (_YARD_SLOPE if kind[cell] == YARD else _BANK_SLOPE) * _raster.step
 
 
 ## Wunschhöhe unter jedem größeren Gebäude: die mittlere Höhe ringsum.
 func _place_pads(buildings: Array[BuildingData]) -> Dictionary[int, float]:
 	var pads: Dictionary[int, float] = {}
 	for building: BuildingData in buildings:
-		if YardPlanner.area_of(building.footprint) < _LEAST_PAD_AREA:
+		if Polygons.area(building.footprint) < _LEAST_PAD_AREA:
 			continue
 		var height: float = _level_around(building.footprint)
 		for grown: PackedVector2Array in Geometry2D.offset_polygon(building.footprint, 3.0):

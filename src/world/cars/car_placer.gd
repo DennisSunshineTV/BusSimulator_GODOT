@@ -66,7 +66,7 @@ func _park_in_yards(spots: Array[CarSpot], tile: Vector2i) -> void:
 	for yard: YardData in WorldIndex.items(_index.yards, tile):
 		if yard.rows.is_empty():
 			continue
-		var deck: YardDeck = YardDeck.new(_world, _index.ground_level(tile), yard, area)
+		var level: GroundLevel = _index.ground_level(tile)
 		var random: RandomNumberGenerator = RandomNumberGenerator.new()
 		random.seed = yard.variation
 		var share: float = random.randf_range(0.2, 0.7)
@@ -80,7 +80,7 @@ func _park_in_yards(spots: Array[CarSpot], tile: Vector2i) -> void:
 				if not is_used or not area.has_point(row.center_of(bay)):
 					continue
 				var heading: Vector2 = row.along if row.is_parallel else row.inward
-				spots.append(CarSpot.on_ground(at, -heading if is_reversed else heading, look, deck.height_at))
+				spots.append(CarSpot.on_ground(at, -heading if is_reversed else heading, look, level.deck_height_at))
 
 
 ## Nur ruhige Wohnstraßen ohne Buslinie.

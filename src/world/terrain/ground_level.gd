@@ -1,7 +1,7 @@
 class_name GroundLevel
 extends RefCounted
 ## Sichtbare Bodenhöhe einer Kachel und ihrer Umgebung: Gelände samt Gehwegen und Böschungen der
-## Straßen, gemessen an denselben Dreiecken, die gezeichnet werden.
+## Straßen, gemessen an denselben Dreiecken, die gezeichnet werden. Dazu die Decke der Höfe.
 
 const _CELL: float = 4.0
 ## So weit über die Kachel hinaus darf gemessen werden.
@@ -16,6 +16,7 @@ var _cells: Dictionary[Vector2i, PackedInt32Array] = {}
 ## Fahrbahnen und Kreuzungen, getrennt vom Boden daneben.
 var _road_faces: PackedVector3Array = []
 var _road_cells: Dictionary[Vector2i, PackedInt32Array] = {}
+var _deck: YardDeck
 
 
 ## Teuer; [method WorldIndex.ground_level] hebt das Ergebnis auf.
@@ -36,6 +37,14 @@ static func create(world: WorldData, index: WorldIndex, tile: Vector2i) -> Groun
 	for builder: RoadLayer.Builder in builders:
 		_add(level.faces, level._cells, builder.verge(), builder.origin, area)
 		_add(level.faces, level._cells, builder.covered, builder.origin, area)
+	level._deck = YardDeck.new(world)
+	var yards: Dictionary[YardData, bool] = {}
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			for yard: YardData in WorldIndex.items(index.yards, tile + Vector2i(x, y)):
+				yards[yard] = true
+	for yard: YardData in yards:
+		level._deck.add(yard, area)
 	return level
 
 
@@ -92,6 +101,20 @@ static func _top_at(
 		if u >= MARGIN and v >= MARGIN and u + v <= 1.0 - MARGIN:
 			height = maxf(height, a.y + u * b.y + v * c.y)
 	return height
+
+
+## Höhe der befestigten Decke; nur auf Höfen gültig.
+func deck_height_at(place: Vector2) -> float:
+	return _deck.height_at(place, self)
+
+
+func deck_at(place: Vector2) -> Vector3:
+	return Vector3(place.x, _deck.height_at(place, self), place.y)
+
+
+## Ob die Stelle auf der Kante zwischen einem Hof und einer Straße liegt.
+func is_yard_joint(place: Vector2) -> bool:
+	return _deck.is_joint(place)
 
 
 ## Punkt auf dem Boden.

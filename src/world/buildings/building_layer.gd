@@ -30,7 +30,8 @@ func build(tile: Vector2i) -> Variant:
 		for building: BuildingData in buildings:
 			fine.add(BuildingModel.create(building, _world, _index))
 		return [
-			fine.canvas.to_mesh(_materials), fine.canvas.parts.to_multimeshes(_materials.building_kit().meshes)
+			fine.canvas.to_mesh(_materials), fine.canvas.parts.to_multimeshes(_materials.building_kit().meshes),
+			fine.labels
 		]
 	else:
 		var coarse: BuildingMesher = BuildingMesher.new(origin)
@@ -51,4 +52,6 @@ func instantiate(data: Variant) -> Node3D:
 	node.mesh = content[0]
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
+	for spec: LabelSpec in content[2] as Array[LabelSpec]:
+		node.add_child(spec.instantiate())
 	return node

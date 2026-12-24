@@ -17,6 +17,9 @@ var lines: Dictionary[Vector2i, Array] = {}
 var water: Dictionary[Vector2i, Array] = {}
 ## Höfe in jeder Kachel, die sie samt Rand berühren.
 var yards: Dictionary[Vector2i, Array] = {}
+## Nummern in [member WorldData.fixtures].
+var fixtures: Dictionary[Vector2i, PackedInt32Array] = {}
+var courts: Dictionary[Vector2i, Array] = {}
 var geometries: Array[RoadGeometry] = []
 ## Straßen, auf denen eine Buslinie verkehrt (Index in [member geometries]).
 var bus_roads: Dictionary[int, bool] = {}
@@ -57,6 +60,13 @@ static func create(world: WorldData) -> WorldIndex:
 		_add(index.water, area[0], area)
 	for yard: YardData in world.yards:
 		index._add_yard(yard)
+	for number: int in world.fixtures.size():
+		var tile: Vector2i = WorldStreamer.tile_of(Vector2(world.fixtures[number].x, world.fixtures[number].y))
+		if not index.fixtures.has(tile):
+			index.fixtures[tile] = PackedInt32Array()
+		index.fixtures[tile].append(number)
+	for court: CourtData in world.courts:
+		_add(index.courts, Vector3(court.center.x, 0.0, court.center.y), court)
 	return index
 
 
@@ -104,6 +114,26 @@ func yard_at(place: Vector2) -> YardData:
 		if yard.contains(place):
 			return yard
 	return null
+
+
+## Ob eine Hecke im Ort steht und geschnitten wird, statt am Feldrand zu wuchern.
+func is_trimmed(hedge: LinearFeature) -> bool:
+	var middle: Vector3 = hedge.points[floori(hedge.points.size() * 0.5)]
+	return _world.ground_at(Vector2(middle.x, middle.z)) in [
+		WorldTypes.Ground.LAWN, WorldTypes.Ground.PAVED
+	]
+
+
+## Standhöhe auf Gehweg, Fahrbahn, Hof oder Gelände.
+func standing_height(place: Vector2) -> float:
+	var spot: RoadSpot = road_spot(place, 9.0)
+	if spot != null:
+		var height: float = spot.standing_height()
+		if not is_nan(height):
+			return height
+	if yard_at(place) != null:
+		return ground_level(WorldStreamer.tile_of(place)).deck_height_at(place)
+	return _world.height_at(place)
 
 
 func _add_road(geometry: RoadGeometry) -> void:

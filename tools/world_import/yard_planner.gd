@@ -35,12 +35,15 @@ const _MARGINS: Dictionary[WorldTypes.YardKind, float] = {
 const _CLOSING: float = 3.5
 ## Schmalere Zipfel fallen weg.
 const _SLIVER: float = 0.35
+const _HAIR: float = 0.01
 const _ROAD_GAP: float = 0.02
 const _HOUSE_GAP: float = 3.5
 const _BRIDGE_GAP: float = 6.0
 const _SMALLEST_AREA: float = 20.0
 ## Kleinere Stücke bleiben nur als Restfläche zwischen Fahrgassen.
 const _SMALLEST_REST: float = 1.5
+## Schmale Lücken zwischen zwei Fahrgassen, in denen sonst Gras wüchse.
+const _SMALLEST_GAP: float = 0.02
 const _ENTRY_REACH: float = 70.0
 ## Straßen werden stückweise abgezogen, sonst dauert jeder Schnitt zu lange.
 const _ROAD_CHUNK: int = 16
@@ -123,7 +126,7 @@ func _add_mapped(area: OsmExtract.Area) -> void:
 	if area.tag("amenity") == "parking":
 		if area.tag("parking") in _HIDDEN_PARKING:
 			return
-		var is_small: bool = area_of(area.outer) < 320.0
+		var is_small: bool = Polygons.area(area.outer) < 320.0
 		var fallback: WorldTypes.Surface = WorldTypes.Surface.ASPHALT
 		if absi(variation) % 100 < (60 if is_small else 30):
 			fallback = WorldTypes.Surface.PAVING
@@ -131,6 +134,11 @@ func _add_mapped(area: OsmExtract.Area) -> void:
 	elif area.tag("amenity") in ["fuel", "bus_station", "car_wash"]:
 		_add_site(
 			WorldTypes.YardKind.BUSINESS, _surface_of(area, WorldTypes.Surface.ASPHALT), area.outer, variation
+		)
+	elif SportsPlanner.is_pitch(area) and SportsPlanner.surface_of(area) >= 0:
+		_add_site(
+			WorldTypes.YardKind.SPORTS, SportsPlanner.surface_of(area) as WorldTypes.Surface, area.outer,
+			variation
 		)
 	elif area.tag("place") == "square" or area.tag("highway") == "pedestrian" and area.tag("area") == "yes":
 		_add_site(
@@ -165,14 +173,14 @@ func _add_estate(area: OsmExtract.Area) -> void:
 		if not Geometry2D.is_point_in_polygon(houses.bounds[number].get_center(), area.outer):
 			continue
 		_is_settled[number] = 1
-		var surface: float = area_of(building.footprint)
+		var surface: float = Polygons.area(building.footprint)
 		covered += surface
 		largest = maxf(largest, surface)
 		if surface > 20.0:
 			members.append(building)
 	if members.is_empty():
 		return
-	var total: float = area_of(area.outer)
+	var total: float = Polygons.area(area.outer)
 	var kind: WorldTypes.YardKind = WorldTypes.YardKind.BUSINESS
 	if area.tag("landuse") == "farmyard":
 		kind = WorldTypes.YardKind.FARM
@@ -203,7 +211,7 @@ func _add_lone_buildings() -> void:
 				pass
 			_:
 				continue
-		if area_of(building.footprint) < 90.0:
+		if Polygons.area(building.footprint) < 90.0:
 			continue
 		for outline: PackedVector2Array in _around([building], _MARGINS[kind]):
 			_add_site(kind, _surface_for(kind, building.variation), outline, building.variation)
@@ -251,7 +259,7 @@ static func _around(members: Array[BuildingData], margin: float) -> Array[Packed
 ## Umlaufsinn, in dem [Geometry2D] äußere Umrisse liefert.
 static func _positive(outline: PackedVector2Array) -> PackedVector2Array:
 	var result: PackedVector2Array = outline.duplicate()
-	if Geometry2D.is_polygon_clockwise(result):
+	if Polygons.is_clockwise(result):
 		result.reverse()
 	return result
 
@@ -259,14 +267,14 @@ static func _positive(outline: PackedVector2Array) -> PackedVector2Array:
 ## Umrisse ohne die Löcher.
 static func _outers(parts: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
 	return parts.filter(
-		func(part: PackedVector2Array) -> bool: return not Geometry2D.is_polygon_clockwise(part)
+		func(part: PackedVector2Array) -> bool: return not Polygons.is_clockwise(part)
 	)
 
 
 ## Schneidet eine Fläche zu und nimmt die übrigen Stücke auf.
 func _settle(site: Site) -> void:
 	var parts: Array[PackedVector2Array] = [site.outline]
-	if site.kind != WorldTypes.YardKind.SQUARE:
+	if site.kind not in [WorldTypes.YardKind.SQUARE, WorldTypes.YardKind.SPORTS]:
 		parts = _with_entry(site)
 	var area: Rect2 = RoadCorridors.bounds_of(parts[0])
 	for number: int in roads.near(area):
@@ -281,23 +289,33 @@ func _settle(site: Site) -> void:
 	for number: int in placed.near(area):
 		parts = _without(parts, placed.outlines[number])
 	for part: PackedVector2Array in parts:
-		for core: PackedVector2Array in _outers(
-			Geometry2D.offset_polygon(part, -_SLIVER, Geometry2D.JOIN_MITER)
-		):
-			for outline: PackedVector2Array in _outers(
-				Geometry2D.offset_polygon(core, _SLIVER, Geometry2D.JOIN_MITER)
-			):
-				_store(site, outline)
+		var rests: Array[PackedVector2Array] = [part]
+		for outline: PackedVector2Array in _opened(part, _SLIVER):
+			_store(site, outline, _SMALLEST_REST)
+			rests = _without(rests, outline)
+		for rest: PackedVector2Array in rests:
+			for outline: PackedVector2Array in _opened(rest, _HAIR):
+				_store(site, outline, _SMALLEST_GAP)
 
 
-func _store(site: Site, outline: PackedVector2Array) -> void:
+## Stücke ohne Ausläufer, die schmaler als das Doppelte von [param reach] sind.
+static func _opened(part: PackedVector2Array, reach: float) -> Array[PackedVector2Array]:
+	var result: Array[PackedVector2Array] = []
+	for core: PackedVector2Array in _outers(
+		Geometry2D.offset_polygon(part, -reach, Geometry2D.JOIN_MITER)
+	):
+		result.append_array(_outers(Geometry2D.offset_polygon(core, reach, Geometry2D.JOIN_MITER)))
+	return result
+
+
+func _store(site: Site, outline: PackedVector2Array, least: float) -> void:
 	var tidy: PackedVector2Array = _tidied(outline)
-	if tidy.size() < 3:
+	if tidy.size() < 3 or Polygons.triangulate(tidy).is_empty():
 		return
-	if not Geometry2D.is_polygon_clockwise(tidy):
+	if not Polygons.is_clockwise(tidy):
 		tidy.reverse()
-	var surface: float = area_of(tidy)
-	if surface < _SMALLEST_REST or surface < _SMALLEST_AREA and not _is_enclosed(tidy):
+	var surface: float = Polygons.area(tidy)
+	if surface < least or surface < _SMALLEST_AREA and not _is_enclosed(tidy):
 		return
 	var yard: YardData = YardData.new()
 	yard.kind = site.kind
@@ -360,7 +378,7 @@ static func _without(
 		var pieces: Array[PackedVector2Array] = Geometry2D.clip_polygons(part, cut)
 		var center: float = NAN
 		for piece: PackedVector2Array in pieces:
-			if Geometry2D.is_polygon_clockwise(piece) and area_of(piece) > LEAST_HOLE:
+			if Polygons.is_clockwise(piece) and Polygons.area(piece) > LEAST_HOLE:
 				center = RoadCorridors.bounds_of(piece).get_center().x
 		if is_nan(center):
 			result.append_array(_outers(pieces))
@@ -451,10 +469,3 @@ func _neighbour_at(place: Vector2, yard: int) -> YardData.Edge:
 	if placed.find(place, yard) >= 0:
 		return YardData.Edge.SEAM
 	return YardData.Edge.WALL if houses.has(place) else YardData.Edge.FREE
-
-
-static func area_of(outline: PackedVector2Array) -> float:
-	var sum: float = 0.0
-	for index: int in outline.size():
-		sum += outline[index - 1].cross(outline[index]) * 0.5
-	return absf(sum)

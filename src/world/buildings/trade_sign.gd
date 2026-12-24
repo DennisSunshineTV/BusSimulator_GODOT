@@ -1,0 +1,99 @@
+class_name TradeSign
+extends RefCounted
+## Ladenschild über dem Erdgeschoss und Markisen über den Schaufenstern.
+
+## Tafelfarben, dazu je eine Schriftfarbe.
+const _BOARDS: Array[Color] = [
+	Color(0.07, 0.17, 0.11), Color(0.3, 0.05, 0.06), Color(0.06, 0.11, 0.24), Color(0.12, 0.12, 0.13),
+	Color(0.87, 0.84, 0.74), Color(0.9, 0.9, 0.89), Color(0.82, 0.6, 0.1),
+]
+const _INKS: Array[Color] = [
+	Color(0.92, 0.86, 0.66), Color(0.94, 0.92, 0.86), Color(0.92, 0.93, 0.95), Color(0.9, 0.9, 0.88),
+	Color(0.24, 0.12, 0.07), Color(0.62, 0.07, 0.07), Color(0.12, 0.1, 0.08),
+]
+## Ab dieser Farbe sind Tafeln hell; sie leuchten abends von innen.
+const _FIRST_LIGHT: int = 4
+const _LETTER_WIDTH: float = 0.72
+const _AWNINGS: PackedStringArray = [
+	"Bäckerei", "Metzgerei", "Café", "Eiscafé", "Blumen", "Lebensmittel", "Mode", "Schreibwaren"
+]
+
+
+## Baut das Schild eines Gebäudes; [code]null[/code], wenn an der Front kein Platz ist.
+static func add(canvas: PartCanvas, model: BuildingModel) -> LabelSpec:
+	var front: BuildingModel.Wall = null
+	for wall: BuildingModel.Wall in model.walls:
+		if wall.is_front:
+			front = wall
+	if front == null or front.length < 2.6:
+		return null
+	var look: int = absi(model.building.variation)
+	var is_hall: bool = model.style.kind == WorldTypes.BuildingKind.INDUSTRIAL
+	var height: float = 0.85 if is_hall else 0.46
+	var width: float = clampf(
+		model.building.trade.length() * height * _LETTER_WIDTH * 0.62 + height * 1.4, 1.4,
+		front.length - 0.8
+	)
+	var level: float = _level(model, height, is_hall)
+	var middle: float = front.length * 0.5
+	if model.is_blocked(front, middle, level):
+		return null
+	var place: Vector2 = front.point(middle, 0.07)
+	var center: Vector3 = Vector3(place.x, model.floor_height + level, place.y)
+	var right: Vector3 = Vector3(front.direction.x, 0.0, front.direction.y)
+	var out: Vector3 = Vector3(front.normal.x, 0.0, front.normal.y)
+	var basis: Basis = Basis(right, Vector3.UP, out)
+	var kind: int = (look >> 3) % _BOARDS.size()
+	canvas.painted_box(
+		center, Basis(right * width * 0.5, Vector3.UP * height * 0.5, out * 0.06),
+		_BOARDS[kind] if kind < _FIRST_LIGHT else Color(0.5, 0.5, 0.51)
+	)
+	if kind >= _FIRST_LIGHT:
+		var face: Transform3D = Transform3D(basis, center + out * 0.063 - canvas.origin)
+		var half: Vector2 = Vector2(width * 0.5 - 0.025, height * 0.5 - 0.025)
+		canvas.lens.add_polygon(
+			[-half, Vector2(-half.x, half.y), half, Vector2(half.x, -half.y)], face,
+			Color(_BOARDS[kind], 0.16)
+		)
+	else:
+		_add_spotlights(canvas, center + Vector3.UP * height * 0.5, right * width, out)
+	if model.building.trade in _AWNINGS and (look >> 6) % 5 < 3:
+		_add_awnings(canvas, model)
+	return LabelSpec.create(
+		model.building.trade, center + out * 0.072, basis, height * 0.5, width - height * 0.5, _INKS[kind]
+	)
+
+
+## Mitte des Schilds über dem Fußboden: an Häusern über den Schaufenstern, an Hallen unterm Dach.
+static func _level(model: BuildingModel, height: float, is_hall: bool) -> float:
+	if is_hall:
+		return maxf(model.style.eaves - 0.5 - height * 0.5, 2.9)
+	var level: float = OpeningPlanner.SHOP_HEAD + 0.12 + height * 0.5
+	if model.style.levels == 1:
+		return minf(level, model.style.eaves - 0.1 - height * 0.5)
+	return level
+
+
+## Kleine Strahler an Auslegern über dunklen Tafeln.
+static func _add_spotlights(canvas: PartCanvas, top: Vector3, span: Vector3, out: Vector3) -> void:
+	const STEEL: Color = Color(0.15, 0.15, 0.16)
+	var count: int = clampi(roundi(span.length() / 1.3), 2, 5)
+	for lamp: int in count:
+		var root: Vector3 = top + span * ((lamp + 0.5) / count - 0.5)
+		var head: Vector3 = root + out * 0.34 + Vector3.UP * 0.16
+		canvas.tube(root, head, 0.01, 4, STEEL)
+		canvas.painted_box(head, Basis(span.normalized() * 0.07, Vector3.UP * 0.025, out * 0.045), STEEL)
+
+
+static func _add_awnings(canvas: PartCanvas, model: BuildingModel) -> void:
+	const COLORS: Array[Color] = [
+		Color(0.5, 0.1, 0.09), Color(0.12, 0.3, 0.18), Color(0.72, 0.6, 0.4), Color(0.16, 0.22, 0.38)
+	]
+	var color: Color = COLORS[absi(model.building.variation >> 9) % COLORS.size()]
+	for panel: BuildingModel.WallPanel in model.panels:
+		if panel.kind != BuildingModel.Opening.SHOP or not panel.wall.is_front:
+			continue
+		canvas.place(BuildingKit.Part.AWNING, Transform3D(
+			Basis(panel.right * (panel.size.x + 0.16), panel.up, panel.right.cross(panel.up)),
+			panel.at(-0.08, panel.size.y + 0.05)
+		), color)

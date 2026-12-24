@@ -104,9 +104,9 @@ Der Import plant alle befestigten Flächen abseits der Straßen, zur Laufzeit we
 |---|---|
 | `YardPlanner` (Import) | Schneidet Parkplätze, Betriebshöfe und Vorplätze genau am Straßenrand zu und benennt jede Kante: frei, Naht, Straße, Wand |
 | `BayPlanner`, `YardDesigner` (Import) | Stellplätze entlang der Fahrgassen, Lagergut, Zäune, Laternen und Bäume je Art des Hofs |
-| `YardLeveler` (Import) | Ebnet das Gelände ein; auf dem Hof höchstens 7,5 % Neigung, daneben eine Böschung |
+| `YardLeveler` (Import) | Ebnet das Gelände ein; auf dem Hof höchstens 7,5 % Neigung, daneben eine Böschung. Sportplätze liegen in einer Ebene |
 | `YardData`, `BayRow` | Gespeichertes Ergebnis |
-| `YardDeck` | Höhe der Decke; gleicht sich auf 4,5 m an Fahrbahn oder Gehweg an |
+| `YardDeck` | Höhe der Decke; gleicht sich auf 4,5 m an Fahrbahn oder Gehweg an. `GroundLevel` hält eine je Kachel |
 | `YardLayer`, `YardMesher` | Decke, Markierung, Bordstein und Böschung |
 | `YardDetailLayer`, `YardKit` | Zäune und vorgefertigtes Lagergut in der Nähe |
 
@@ -115,6 +115,24 @@ Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
 
 - **Neues Lagergut:** Eintrag in `YardData.Goods`, Form in `GoodsMesher`, Hindernis in
   `YardDetailLayer`, Größe und Auswahl in `YardDesigner`; danach die Welt neu importieren.
+
+## Gegenstände, Sportplätze und Läden
+
+| Teil | Aufgabe |
+|---|---|
+| `FixturePlanner` (Import) | Übernimmt einzelne Gegenstände aus der Karte und richtet Spielplätze ein |
+| `GravePlanner` (Import) | Grabreihen zwischen den Wegen eines Friedhofs, Hecke und Bäume |
+| `SportsPlanner` (Import) | Belag, Spielfelder, Tore, Netze und Flutlicht je Sportart |
+| `TradePlanner` (Import) | Ordnet Läden und Betriebe einem Gebäude zu; auf dem Schild steht nur die Branche |
+| `Fixture` | Arten, Hindernisse und Lage; in `WorldData` stehen nur Ort, Drehung und Art |
+| `FixtureKit`, `FixtureLayer` | Vier Ausführungen je Art als fertige Meshes, gezeichnet über `MultiMesh` |
+| `StreetThings`, `PlayThings`, `GraveMesher` | Bauen die Formen mit den Werkzeugen aus `ThingMesher` |
+| `CourtMesher`, `court.gdshader` | Linien der Spielfelder als dünne Fläche über Rasen oder Belag |
+| `TradeSign` | Ladenschild und Markisen; Schaufenster setzt `OpeningPlanner` |
+
+- **Neuer Gegenstand:** Eintrag in `Fixture.Kind`, Hindernis in `Fixture.OBSTACLES`, Form in einem der
+  Mesher, Zuordnung in `FixturePlanner`; danach die Welt neu importieren.
+- **Neue Branche:** Eintrag in `TradePlanner`. Echte Firmennamen werden nicht übernommen.
 
 ## Bewuchs und Boden
 
@@ -246,6 +264,8 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 | Bodenzustand | ein Wert für die ganze Welt | Das Gebiet ist klein; Haftung und Bild stimmen immer überein |
 | Scheinwerfer | ein Kegel mit Lichtverteilung, am Tag gedimmt | Spart eine Schattenkarte; die Nacht ist im Bild stark aufgehellt |
 | Kontaktschatten | aus | Erzeugten schwarze Punkte auf Gras |
+| Vielecke | `Polygons` statt `Geometry2D` | Kilometer vom Ursprung entfernt reicht einfache Genauigkeit für kleine Stücke nicht; Decken bekamen Löcher |
+| Eckpunktfarben | `linear_color()` statt `pow()` | Kantenglättung rechnet über Dreiecke hinaus; negative Farben ergaben riesige Leuchtflecken |
 | LOD | `MeshLodBuilder` | Godot erzeugt LODs sonst nur für importierte Dateien |
 
 ## Bekannte Grenzen

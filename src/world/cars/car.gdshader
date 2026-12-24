@@ -41,7 +41,7 @@ vec3 tail_lamp(vec2 at, vec3 red) {
 
 void fragment() {
 	bool is_paint = COLOR.a < 0.5;
-	vec3 albedo = is_paint ? paint.rgb : pow(COLOR.rgb, vec3(2.2));
+	vec3 albedo = is_paint ? paint.rgb : linear_color(COLOR.rgb);
 	float roughness = gloss.x;
 	float metallic = gloss.y;
 	if (gloss.z > 1.5) {
@@ -49,7 +49,7 @@ void fragment() {
 	} else if (gloss.z > 0.5) {
 		albedo = headlamp(UV);
 	}
-	vec3 up = normalize(world_normal);
+	vec3 up = unit_normal(world_normal);
 	roughness = mix(roughness, 0.12, ground_weather.x * 0.6 * step(0.1, roughness));
 	float cover = snow_cover(up.y + 0.1, weather_hash(floor(world_position.xz * 9.0)) * 0.3, ground_weather.z);
 	lay_snow(albedo, roughness, metallic, cover);

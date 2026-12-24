@@ -18,7 +18,7 @@ varying vec3 facing;
 void vertex() {
 	place = VERTEX;
 	facing = abs(NORMAL);
-	COLOR.rgb = pow(COLOR.rgb, vec3(2.2));
+	COLOR.rgb = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
 }
 
 void fragment() {

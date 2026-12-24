@@ -114,17 +114,7 @@ func instantiate(data: Variant) -> Node3D:
 
 ## Standhöhe auf Gehweg, Fahrbahn oder Gelände.
 func _foot(place: Vector3) -> Vector3:
-	var flat: Vector2 = Vector2(place.x, place.z)
-	var spot: RoadSpot = _index.road_spot(flat, 9.0)
-	if spot != null:
-		var height: float = spot.standing_height()
-		if not is_nan(height):
-			return Vector3(place.x, height, place.z)
-	var yard: YardData = _index.yard_at(flat)
-	if yard != null:
-		var level: GroundLevel = _index.ground_level(WorldStreamer.tile_of(flat))
-		return YardDeck.new(_world, level, yard, Rect2(flat, Vector2.ZERO)).at(flat)
-	return Vector3(place.x, _world.height_at(flat), place.z)
+	return Vector3(place.x, _index.standing_height(Vector2(place.x, place.z)), place.z)
 
 
 func _add_points(site: Site, tile: Vector2i) -> void:

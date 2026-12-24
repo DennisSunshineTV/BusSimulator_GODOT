@@ -1,6 +1,6 @@
 class_name YardLayer
 extends TileLayer
-## Decken, Stellplätze und Einfassungen befestigter Höfe.
+## Decken, Stellplätze und Einfassungen befestigter Höfe sowie die Linien der Spielfelder.
 
 var _world: WorldData
 var _index: WorldIndex
@@ -32,9 +32,12 @@ func build_surfaces(tile: Vector2i) -> YardMesher:
 
 func build(tile: Vector2i) -> Variant:
 	var mesher: YardMesher = build_surfaces(tile)
-	if mesher == null:
-		return null
-	var mesh: ArrayMesh = mesher.to_mesh(_materials)
+	var mesh: ArrayMesh = mesher.to_mesh(_materials) if mesher != null else ArrayMesh.new()
+	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
+	var lines: SurfaceBuilder = SurfaceBuilder.new()
+	for court: CourtData in WorldIndex.items(_index.courts, tile):
+		CourtMesher.add(lines, court, _index, Vector3(corner.x, 0.0, corner.y))
+	lines.append_to(mesh, _materials.court_lines)
 	return mesh if mesh.get_surface_count() > 0 else null
 
 

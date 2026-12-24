@@ -211,7 +211,7 @@ func _plant_line(plan: Plan, line: LinearFeature, step: int) -> void:
 	var b: Vector2 = Vector2(line.points[step + 1].x, line.points[step + 1].z)
 	var length: float = a.distance_to(b)
 	var side: Vector2 = (b - a).orthogonal().normalized()
-	if line.kind == WorldTypes.LineKind.HEDGE:
+	if line.kind == WorldTypes.LineKind.HEDGE and not _index.is_trimmed(line):
 		for number: int in int(length / 0.7):
 			plan.add(TreeSpecies.Id.BUSH, a.lerp(b, number * 0.7 / length), 0.72)
 	elif line.kind == WorldTypes.LineKind.STREAM:
