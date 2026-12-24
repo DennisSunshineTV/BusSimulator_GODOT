@@ -2,7 +2,8 @@ extends Node
 ## Führt Tests aus und beendet das Programm mit 0 (bestanden) oder 1.
 ##
 ## Aufruf: [code]godot --headless --path . res://tests/test_runner.tscn -- --tests[/code]
-## Mit [code]--suite=unit[/code] oder [code]--suite=integration[/code] läuft nur ein Teil.
+## Mit [code]--suite=unit[/code] oder [code]--suite=integration[/code] läuft nur ein Teil, mit
+## [code]--share=2/3[/code] nur jede dritte Datei, beginnend bei der zweiten.
 ## Die Fahrtests ([code]driving[/code]) laufen mit [code]--fixed-fps 20[/code] so schnell wie möglich.
 ## Die Gruppe [code]rendering[/code] braucht eine Grafikkarte und läuft ohne [code]--headless[/code].
 
@@ -33,15 +34,19 @@ func _ready() -> void:
 
 
 func _run_suite(directory: String) -> void:
+	var only: String = LaunchOptions.current().only
+	var share: PackedStringArray = LaunchOptions.current().share.split("/")
+	var files: Array[String] = []
 	for file_name: String in DirAccess.get_files_at(directory):
-		if (
-			file_name.begins_with("test_") and file_name.ends_with(".gd")
-			and (LaunchOptions.current().only.is_empty() or LaunchOptions.current().only in file_name)
-		):
-			await _run_file(directory.path_join(file_name))
+		if file_name.begins_with("test_") and file_name.ends_with(".gd") and (only.is_empty() or only in file_name):
+			files.append(file_name)
+	for number: int in files.size():
+		if share.size() < 2 or number % share[1].to_int() == share[0].to_int() - 1:
+			await _run_file(directory.path_join(files[number]))
 
 
 func _run_file(path: String) -> void:
+	var started: int = Time.get_ticks_msec()
 	print("\n%s" % path.trim_prefix("res://tests/"))
 	var script: GDScript = load(path) as GDScript
 	if script == null or not script.can_instantiate():
@@ -61,6 +66,7 @@ func _run_file(path: String) -> void:
 		_report(test.failures.is_empty(), method_name, test.failures)
 		test.queue_free()
 		await get_tree().process_frame
+	print("  %.1f s" % ((Time.get_ticks_msec() - started) / 1000.0))
 
 
 func _report(passed: bool, test_name: String, failures: PackedStringArray) -> void:

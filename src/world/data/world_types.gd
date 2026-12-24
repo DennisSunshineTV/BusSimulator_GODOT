@@ -19,6 +19,8 @@ enum PointKind {
 }
 enum LineKind { STREAM, FENCE, WALL, HEDGE, POWER_MAJOR, POWER_MINOR }
 enum YardKind { PARKING, SQUARE, BUSINESS, WORKS, LOGISTICS, FARM, PUBLIC, SPORTS }
+## Richtungspfeil auf einem Fahrstreifen.
+enum Arrow { NONE, LEFT, THROUGH, RIGHT, THROUGH_LEFT, THROUGH_RIGHT, MERGE_LEFT, MERGE_RIGHT }
 
 ## Klassen, auf denen Kraftfahrzeuge regulär fahren. Nur sie bilden Kreuzungen.
 const LAST_DRIVABLE_CLASS: RoadClass = RoadClass.SERVICE

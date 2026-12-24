@@ -8,12 +8,15 @@ if (-not $Godot) { Write-Error "Pfad zu Godot fehlt (-Godot oder `$env:GODOT).";
 & $Godot --headless --path $PSScriptRoot --import | Out-Null
 
 $parts = @(
-    @{ Suite = "unit"; Only = "" }
+    @{ Suite = "unit"; Only = ""; Share = "1/3" }
+    @{ Suite = "unit"; Only = ""; Share = "2/3" }
+    @{ Suite = "unit"; Only = ""; Share = "3/3" }
     @{ Suite = "integration"; Only = "test_application" }
     @{ Suite = "integration"; Only = "test_drive" }
     @{ Suite = "integration"; Only = "test_scene_loading" }
     @{ Suite = "driving"; Only = "test_driving" }
     @{ Suite = "driving"; Only = "test_world_drive" }
+    @{ Suite = "driving"; Only = "test_line_trip" }
     @{ Suite = "rendering"; Only = "" }
 )
 # Eine neue Datei in einer aufgeteilten Gruppe darf nicht unbemerkt fehlen.
@@ -27,14 +30,14 @@ foreach ($suite in "integration", "driving") {
 
 $runs = foreach ($part in $parts) {
     $suite = $part.Suite
-    $name = "$suite-$($part.Only)".TrimEnd("-")
+    $name = "$suite-$($part.Only)$($part.Share)".TrimEnd("-").Replace("/", "von")
     $log = Join-Path ([IO.Path]::GetTempPath()) "bus-sim-tests-$name.log"
     # Fahrtests brauchen keine Echtzeit: fester Zeitschritt, so schnell wie möglich.
     $pace = if ($suite -eq "driving") { "--fixed-fps 20 " } else { "" }
     # Texturen und Shader entstehen auf der Grafikkarte. Der Hauptbildschirm beginnt immer bei (0, 0),
     # damit liegt das Fenster vollständig auf ihm und nicht über zwei Bildschirmen.
     $output = if ($suite -eq "rendering") { "--position 160,60 " } else { "--headless " }
-    $arguments = "$output$pace--path `"$PSScriptRoot`" res://tests/test_runner.tscn -- --tests --suite=$suite --only=$($part.Only)"
+    $arguments = "$output$pace--path `"$PSScriptRoot`" res://tests/test_runner.tscn -- --tests --suite=$suite --only=$($part.Only) --share=$($part.Share)"
     $process = Start-Process $Godot $arguments -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $null = $process.Handle  # Sonst bleibt ExitCode in PowerShell 5.1 leer.
     [pscustomobject]@{ Suite = $name; Process = $process; Log = $log }

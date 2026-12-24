@@ -117,7 +117,7 @@ func test_fences_leave_gaps() -> void:
 				var spot: RoadSpot = _index.road_spot(place, 8.0)
 				if (
 					spot != null and spot.distance > 0.0 and spot.distance < spot.geometry.length()
-					and absf(spot.offset) < spot.geometry.segment.width * 0.5
+					and absf(spot.offset) < spot.half()
 				):
 					on_road.append(place)
 				for patch: Plot.Patch in plot.patches:
@@ -170,7 +170,7 @@ func test_no_cars_on_bus_routes() -> void:
 			var road: RoadSpot = _index.road_spot(
 				Vector2(spot.place.origin.x, spot.place.origin.z), 5.0
 			)
-			if road == null or absf(road.offset) > road.geometry.segment.width * 0.5:
+			if road == null or absf(road.offset) > road.half():
 				continue
 			check(
 				not _index.bus_roads.has(_index.geometries.find(road.geometry)),

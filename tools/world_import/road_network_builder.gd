@@ -1,7 +1,7 @@
 class_name RoadNetworkBuilder
 extends RefCounted
-## Baut aus OSM-Wegen ein Straßennetz: Abschnitte zwischen Knoten, weiche Kurven,
-## glatte Höhenprofile und lichte Höhen an Brücken.
+## Baut aus OSM-Wegen ein Straßennetz: Abschnitte zwischen Knoten mit weichen Kurven. Die Höhen
+## bestimmt [RoadProfile].
 
 
 class Piece:
@@ -13,32 +13,13 @@ class Piece:
 	var samples: PackedInt32Array
 
 
-class Crossing:
-	extends RefCounted
-	var upper: PackedInt32Array
-	var lower: PackedInt32Array
-	var clearance: float
-
-
 const _CURVE_SPACING: float = 3.0
 const _STRAIGHT_SPACING: float = 6.0
 ## Ab diesem Knick gilt ein Punkt als Ecke und wird nicht ausgerundet.
 const _CORNER_ANGLE: float = deg_to_rad(55.0)
-const _SMOOTHING_PASSES: int = 120
-const _CROSSING_ROUNDS: int = 10
 ## Durchfahrtshöhe plus Überbau der Brücke.
 const _ROAD_CLEARANCE: float = 5.7
 const _PATH_CLEARANCE: float = 4.0
-const _RAMP_PER_METER: float = 30.0
-const _GRADIENT_PASSES: int = 250
-const _MAX_GRADIENTS: Dictionary[WorldTypes.RoadClass, float] = {
-	WorldTypes.RoadClass.MOTORWAY: 0.06,
-	WorldTypes.RoadClass.LINK: 0.08,
-	WorldTypes.RoadClass.MAIN: 0.1,
-	WorldTypes.RoadClass.MINOR: 0.12,
-	WorldTypes.RoadClass.LOCAL: 0.17,
-	WorldTypes.RoadClass.LIVING: 0.17,
-}
 
 var segments: Array[RoadSegment] = []
 ## Straßenabschnitte, die nicht in [member segments] landen, gibt es nicht; der
@@ -51,11 +32,7 @@ var _elevation: ElevationModel
 var _bounds: Rect2
 var _pieces: Array[Piece] = []
 var _next_virtual_node: int = -1
-var _positions: PackedVector2Array = []
-var _heights: PackedFloat32Array = []
-var _targets: PackedFloat32Array = []
-var _pulls: PackedFloat32Array = []
-var _neighbors: Array[PackedInt32Array] = []
+var _profile: RoadProfile = RoadProfile.new()
 var _node_samples: Dictionary[int, int] = {}
 
 
@@ -66,6 +43,7 @@ func _init(extract: OsmExtract, elevation: ElevationModel, bounds: Rect2) -> voi
 
 
 func build() -> void:
+	_mark_bus_lines()
 	var ways: Array[OsmExtract.Way] = []
 	for way: OsmExtract.Way in _extract.ways.values():
 		if RoadAttributes.is_road(way):
@@ -75,13 +53,24 @@ func build() -> void:
 	_merge_pieces()
 	for piece: Piece in _pieces:
 		_sample_piece(piece)
-	_solve_heights()
+	_profile.solve(_find_crossings())
 	_create_segments()
+
+
+## Kennzeichnet alle Wege, über die eine Buslinie führt.
+func _mark_bus_lines() -> void:
+	for relation: OsmExtract.Relation in _extract.relations.values():
+		if relation.tag("route") != "bus":
+			continue
+		for member: Array in relation.members:
+			var way: OsmExtract.Way = _extract.ways.get(member[1]) if member[0] == "way" else null
+			if way != null and way.tag("highway") not in ["", "platform"]:
+				way.tags[RoadAttributes.BUS_TAG] = "yes"
 
 
 ## Höhe der Straße an einem OSM-Knoten oder NAN.
 func height_of_node(osm_node: int) -> float:
-	return _heights[_node_samples[osm_node]] if _node_samples.has(osm_node) else NAN
+	return _profile.heights[_node_samples[osm_node]] if _node_samples.has(osm_node) else NAN
 
 
 ## Kurze Unterführungen werden offen gebaut: Die obere Straße erhält eine Brücke.
@@ -224,6 +213,8 @@ func _add_piece(way: OsmExtract.Way, nodes: PackedInt64Array) -> void:
 	var piece: Piece = Piece.new()
 	piece.segment = RoadAttributes.create_segment(way)
 	piece.segment.set_meta(&"sidewalk", _sidewalk_tag(way))
+	if way.tags.has(RoadAttributes.BUS_TAG):
+		piece.segment.set_meta(&"bus", true)
 	piece.key = RoadAttributes.merge_key(way, piece.segment)
 	piece.nodes = nodes
 	piece.layer = way.tag("layer").to_int()
@@ -260,6 +251,9 @@ func _merge_pieces() -> void:
 		var before: int = first.nodes[-2] if first.nodes[-1] == node else first.nodes[1]
 		var after: int = second.nodes[1] if second.nodes[0] == node else second.nodes[-2]
 		if first.segment.is_drivable() and _is_corner(before, node, after):
+			continue
+		var is_facing: bool = (first.nodes[-1] == node) == (second.nodes[-1] == node)
+		if is_facing and RoadAttributes.is_lopsided(first.segment):
 			continue
 		if first.nodes[-1] != node:
 			if second.nodes[-1] == node:
@@ -341,133 +335,26 @@ func _node_sample(piece: Piece, index: int) -> int:
 
 
 func _add_sample(piece: Piece, position: Vector2) -> int:
-	var height: float = _elevation.height_at(position)
-	_positions.append(position)
-	_heights.append(height)
-	_targets.append(height)
-	_pulls.append(0.0 if piece.segment.bridge else _pull_of(piece.segment.road_class))
-	_neighbors.append(PackedInt32Array())
-	return _positions.size() - 1
-
-
-## Wie eng die Straße dem Gelände folgt. Autobahnen liegen auf Dämmen und in Einschnitten.
-static func _pull_of(road_class: WorldTypes.RoadClass) -> float:
-	match road_class:
-		WorldTypes.RoadClass.MOTORWAY, WorldTypes.RoadClass.LINK:
-			return 0.015
-		WorldTypes.RoadClass.MAIN, WorldTypes.RoadClass.MINOR:
-			return 0.03
-		WorldTypes.RoadClass.TRACK, WorldTypes.RoadClass.PATH, WorldTypes.RoadClass.STEPS:
-			return 0.15
-	return 0.06
+	return _profile.add_sample(position, _elevation.height_at(position), piece.segment)
 
 
 func _connect(piece: Piece, sample: int) -> void:
-	var previous: int = piece.samples[-1]
-	_neighbors[previous].append(sample)
-	_neighbors[sample].append(previous)
+	_profile.connect_samples(piece.samples[-1], sample, piece.segment)
 	piece.samples.append(sample)
 
 
-func _solve_heights() -> void:
-	_span_bridges()
-	_relax(_SMOOTHING_PASSES)
-	_span_bridges()
-	var crossings: Array[Crossing] = _find_crossings()
-	var edges: Array[Vector2i] = []
-	var limits: PackedFloat32Array = []
-	_collect_gradient_limits(edges, limits)
-	for round_index: int in _CROSSING_ROUNDS:
-		for crossing: Crossing in crossings:
-			var gap: float = _heights[crossing.upper[0]] - _heights[crossing.lower[0]]
-			var missing: float = crossing.clearance - gap
-			if missing > 0.0:
-				_shift(crossing.upper, missing * 0.6)
-				_shift(crossing.lower, -missing * 0.4)
-		if round_index < _CROSSING_ROUNDS - 1:
-			_relax(6)
-		_limit_gradients(edges, limits)
-
-
-## Brücken verlaufen gestreckt von Widerlager zu Widerlager. Die gewöhnliche
-## Glättung käme auf langen Brücken nicht zum Ende und ließe sie durchhängen.
-func _span_bridges() -> void:
-	const PASSES: int = 500
-	const OVERSHOOT: float = 1.9
-	var free: PackedInt32Array = []
-	for sample: int in _pulls.size():
-		if _pulls[sample] == 0.0 and _neighbors[sample].size() > 1:
-			free.append(sample)
-	for _pass: int in PASSES:
-		var largest: float = 0.0
-		for sample: int in free:
-			var total: float = 0.0
-			var weight: float = 0.0
-			for other: int in _neighbors[sample]:
-				var share: float = 1.0 / maxf(_positions[sample].distance_to(_positions[other]), 0.5)
-				total += _heights[other] * share
-				weight += share
-			var change: float = (total / weight - _heights[sample]) * OVERSHOOT
-			_heights[sample] += change
-			largest = maxf(largest, absf(change))
-		if largest < 0.001:
-			return
-
-
-## Größte zulässige Höhendifferenz je Strecke, abhängig von der Straßenklasse.
-func _collect_gradient_limits(edges: Array[Vector2i], limits: PackedFloat32Array) -> void:
-	for piece: Piece in _pieces:
-		if not _MAX_GRADIENTS.has(piece.segment.road_class):
-			continue
-		var gradient: float = _MAX_GRADIENTS[piece.segment.road_class]
-		for index: int in range(1, piece.samples.size()):
-			var edge: Vector2i = Vector2i(piece.samples[index - 1], piece.samples[index])
-			edges.append(edge)
-			limits.append(gradient * _positions[edge.x].distance_to(_positions[edge.y]))
-
-
-func _limit_gradients(edges: Array[Vector2i], limits: PackedFloat32Array) -> void:
-	for _pass: int in _GRADIENT_PASSES:
-		var changed: bool = false
-		for index: int in edges.size():
-			var edge: Vector2i = edges[index]
-			var rise: float = _heights[edge.y] - _heights[edge.x]
-			var excess: float = absf(rise) - limits[index]
-			if excess > 0.001:
-				var shift: float = signf(rise) * excess * 0.5
-				_heights[edge.x] += shift
-				_heights[edge.y] -= shift
-				changed = true
-		if not changed:
-			return
-
-
-func _relax(passes: int) -> void:
-	for _pass: int in passes:
-		for sample: int in _heights.size():
-			var linked: PackedInt32Array = _neighbors[sample]
-			if linked.is_empty():
-				continue
-			var total: float = 0.0
-			var weight: float = 0.0
-			for other: int in linked:
-				var share: float = 1.0 / maxf(_positions[sample].distance_to(_positions[other]), 0.5)
-				total += _heights[other] * share
-				weight += share
-			_heights[sample] = lerpf(total / weight, _targets[sample], _pulls[sample])
-
-
-func _find_crossings() -> Array[Crossing]:
+func _find_crossings() -> Array[RoadProfile.Crossing]:
+	var positions: PackedVector2Array = _profile.positions
 	var index: EdgeIndex = EdgeIndex.new()
 	var first_samples: PackedInt32Array = []
 	var second_samples: PackedInt32Array = []
 	for number: int in _pieces.size():
 		var samples: PackedInt32Array = _pieces[number].samples
 		for i: int in range(1, samples.size()):
-			index.add(_positions[samples[i - 1]], _positions[samples[i]], number)
+			index.add(positions[samples[i - 1]], positions[samples[i]], number)
 			first_samples.append(samples[i - 1])
 			second_samples.append(samples[i])
-	var crossings: Array[Crossing] = []
+	var crossings: Array[RoadProfile.Crossing] = []
 	for edge: int in index.starts.size():
 		var piece: Piece = _pieces[index.owners[edge]]
 		if piece.layer <= 0 and not piece.segment.bridge:
@@ -488,35 +375,13 @@ func _find_crossings() -> Array[Crossing]:
 			)
 			if hit == null:
 				continue
-			var crossing: Crossing = Crossing.new()
-			crossing.upper = [first_samples[edge], second_samples[edge]]
-			crossing.lower = [first_samples[other], second_samples[other]]
-			crossing.clearance = (
+			var crossing: RoadProfile.Crossing = RoadProfile.Crossing.new(
+				[first_samples[edge], second_samples[edge]], [first_samples[other], second_samples[other]],
 				_ROAD_CLEARANCE if lower.segment.is_drivable() else _PATH_CLEARANCE
 			)
+			crossing.share_by_rank(piece.segment.rank(), lower.segment.rank())
 			crossings.append(crossing)
 	return crossings
-
-
-## Hebt die Umgebung eines Punkts entlang der Straßen mit sanfter Rampe.
-func _shift(origin: PackedInt32Array, amount: float) -> void:
-	var radius: float = clampf(absf(amount) * _RAMP_PER_METER, 90.0, 250.0)
-	var distances: Dictionary[int, float] = {}
-	var open: Array[int] = []
-	for sample: int in origin:
-		distances[sample] = 0.0
-		open.append(sample)
-	while not open.is_empty():
-		var current: int = open.pop_front()
-		for next: int in _neighbors[current]:
-			var distance: float = (
-				distances[current] + _positions[current].distance_to(_positions[next])
-			)
-			if distance < radius and distance < distances.get(next, INF):
-				distances[next] = distance
-				open.append(next)
-	for sample: int in distances:
-		_heights[sample] += amount * (0.5 + 0.5 * cos(PI * distances[sample] / radius))
 
 
 func _create_segments() -> void:
@@ -524,8 +389,8 @@ func _create_segments() -> void:
 	for piece: Piece in _pieces:
 		var segment: RoadSegment = piece.segment
 		for sample: int in piece.samples:
-			var position: Vector2 = _positions[sample]
-			segment.points.append(Vector3(position.x, _heights[sample], position.y))
+			var position: Vector2 = _profile.positions[sample]
+			segment.points.append(Vector3(position.x, _profile.heights[sample], position.y))
 		segment.start_node = _node_index(piece.nodes[0], node_indices)
 		segment.end_node = _node_index(piece.nodes[-1], node_indices)
 		segments.append(segment)
@@ -535,7 +400,7 @@ func _node_index(osm_node: int, indices: Dictionary[int, int]) -> int:
 	if not indices.has(osm_node):
 		indices[osm_node] = node_positions.size()
 		var sample: int = _node_samples[osm_node]
-		var position: Vector2 = _positions[sample]
-		node_positions.append(Vector3(position.x, _heights[sample], position.y))
+		var position: Vector2 = _profile.positions[sample]
+		node_positions.append(Vector3(position.x, _profile.heights[sample], position.y))
 		node_osm_ids.append(osm_node)
 	return indices[osm_node]

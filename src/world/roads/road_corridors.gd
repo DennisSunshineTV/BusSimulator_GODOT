@@ -4,8 +4,9 @@ extends RefCounted
 
 
 ## Straßenstück zwischen zwei Punkten der Mittellinie; [param gap] ist der Abstand zum Gehweg.
+## Mindestens [param least] Meter neben der Fahrbahn gehören dazu, auch ohne Gehweg.
 static func of_road(
-	geometry: RoadGeometry, from: int, to: int, gap: float
+	geometry: RoadGeometry, from: int, to: int, gap: float, least: float = 0.0
 ) -> PackedVector2Array:
 	var segment: RoadSegment = geometry.segment
 	var right: PackedVector2Array = []
@@ -13,15 +14,17 @@ static func of_road(
 	for index: int in range(from, to + 1):
 		var center: Vector2 = Vector2(geometry.points[index].x, geometry.points[index].z)
 		var side: Vector2 = Vector2(geometry.sides[index].x, geometry.sides[index].z)
-		right.append(center + side * (segment.width * 0.5 + segment.sidewalk_right + gap))
-		left.append(center - side * (segment.width * 0.5 + segment.sidewalk_left + gap))
+		right.append(center + side * (geometry.halves[index] + maxf(segment.sidewalk_right + gap, least)))
+		left.append(center - side * (geometry.halves[index] + maxf(segment.sidewalk_left + gap, least)))
 	left.reverse()
 	right.append_array(left)
 	return right
 
 
 ## Kreuzungsfläche und die Gehwege an ihren Ecken.
-static func of_junction(junction: RoadJunction, gap: float) -> Array[PackedVector2Array]:
+static func of_junction(
+	junction: RoadJunction, gap: float, least: float = 0.0
+) -> Array[PackedVector2Array]:
 	var result: Array[PackedVector2Array] = []
 	var outline: PackedVector2Array = []
 	for point: Vector3 in junction.outline:
@@ -37,7 +40,7 @@ static func of_junction(junction: RoadJunction, gap: float) -> Array[PackedVecto
 		var inner: PackedVector2Array = []
 		var outer: PackedVector2Array = []
 		for index: int in corner.size():
-			var width: float = widths[index] + gap
+			var width: float = maxf(widths[index] + gap, least)
 			var out: Vector2 = Vector2(directions[index].x, directions[index].z)
 			var at: Vector2 = Vector2(corner[index].x, corner[index].z)
 			inner.append(at - out * 0.3)

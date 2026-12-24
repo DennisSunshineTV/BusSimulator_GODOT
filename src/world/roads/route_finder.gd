@@ -11,10 +11,6 @@ class Link:
 	var cost: float
 
 
-const _STEP: float = 2.0
-## Schmalere Straßen werden mittig befahren.
-const _NARROW: float = 4.4
-const _LANE_SHARE: float = 0.25
 const _SERVICE_PENALTY: float = 4.0
 
 var _index: WorldIndex
@@ -61,19 +57,17 @@ func find(from: Vector2, travel: Vector2, to: Vector2) -> PackedVector3Array:
 	)
 	if links.is_empty():
 		return []
-	var path: PackedVector3Array = []
 	var length: float = start.geometry.length()
-	_append_lane(
-		path, start.geometry, is_forward, start.distance if is_forward else length - start.distance,
-		length
-	)
+	var legs: Array[LanePath.Leg] = [LanePath.Leg.new(
+		start.geometry, is_forward, start.distance if is_forward else length - start.distance
+	)]
 	for link: Link in links:
 		var geometry: RoadGeometry = _index.geometries[link.segment]
 		var until: float = geometry.length()
 		if geometry == goal.geometry:
 			until = goal.distance if link.is_forward else until - goal.distance
-		_append_lane(path, geometry, link.is_forward, 0.0, until)
-	return path
+		legs.append(LanePath.Leg.new(geometry, link.is_forward, 0.0, until))
+	return LanePath.over(legs, _index).points
 
 
 func _shortest(from: int, goal_segment: int) -> Array[Link]:
@@ -109,18 +103,3 @@ static func _trace(
 		node = origins[node]
 	result.reverse()
 	return result
-
-
-static func _append_lane(
-	path: PackedVector3Array, geometry: RoadGeometry, is_forward: bool, from: float, to: float
-) -> void:
-	var width: float = geometry.segment.width
-	var side: float = 0.0 if width < _NARROW or geometry.segment.oneway else width * _LANE_SHARE
-	var length: float = geometry.length()
-	var steps: int = maxi(1, ceili((to - from) / _STEP))
-	for step: int in steps + 1:
-		var travelled: float = lerpf(from, to, step / float(steps))
-		if is_forward:
-			path.append(geometry.sample(travelled, side))
-		else:
-			path.append(geometry.sample(length - travelled, -side))

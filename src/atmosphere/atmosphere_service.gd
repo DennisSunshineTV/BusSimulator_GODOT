@@ -21,6 +21,8 @@ const _NATURAL_CHANGE_SECONDS: float = 80.0
 ## langsamer Uhr erlebt.
 const _GROUND_SPEED: float = 20.0
 const _SPELL_HOURS: Vector2 = Vector2(1.0, 3.5)
+## Auch in Echtzeit wechselt das Wetter während einer Schicht.
+const _LEAST_SPELL_SPEED: float = 6.0
 ## Folgewetter mit Gewicht für das wechselhafte Wetter.
 const _FOLLOWERS: Dictionary[Weather.Kind, Array] = {
 	Weather.Kind.CLEAR: [Weather.Kind.FAIR, Weather.Kind.FAIR, Weather.Kind.OVERCAST],
@@ -36,6 +38,8 @@ const _FOLLOWERS: Dictionary[Weather.Kind, Array] = {
 var day: int = Season.DAYS[Season.Id.SUMMER]
 var hours: float = 15.0
 var time_speed: float = 0.0
+## Im Liniendienst läuft die Uhr in Echtzeit, damit der Fahrplan stimmt.
+var is_real_time: bool = false
 ## Ob die Uhr läuft. Das Hauptmenü zeigt eine stehende Tageszeit.
 var is_running: bool = false
 var weather: Weather = Weather.create(Weather.Kind.FAIR)
@@ -210,22 +214,22 @@ func _blend_weather(delta: float) -> void:
 
 ## Schreibt Uhr und Wetter um [param delta] Sekunden Echtzeit fort.
 func advance(delta: float) -> void:
-	var passed: float = delta * time_speed
-	hours += passed / 3600.0
+	var pace: float = 1.0 if is_real_time else time_speed
+	hours += delta * pace / 3600.0
 	if hours >= 24.0:
 		hours -= 24.0
 		day = day % Season.DAYS_PER_YEAR + 1
 	if _change < 1.0:
 		_blend_weather(delta)
 	elif is_changeable:
-		_spell_hours -= passed / 3600.0
+		_spell_hours -= delta * maxf(pace, _LEAST_SPELL_SPEED if is_real_time else 0.0) / 3600.0
 		if _spell_hours <= 0.0:
 			set_weather(_next_kind(), _NATURAL_CHANGE_SECONDS)
 	cloud_drift += Vector2(_WIND_DIRECTION.x, _WIND_DIRECTION.z) * weather.wind * 2.2 * delta * (
-		clampf(time_speed, 1.0, 12.0)
+		clampf(pace, 1.0, 12.0)
 	)
 	ground.advance(
-		delta * maxf(time_speed, _GROUND_SPEED), weather, temperature(),
+		delta * maxf(pace, _GROUND_SPEED), weather, temperature(),
 		daylight() * (1.0 - weather.cloud_cover)
 	)
 

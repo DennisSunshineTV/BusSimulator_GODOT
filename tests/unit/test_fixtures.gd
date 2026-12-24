@@ -43,7 +43,7 @@ func test_fixtures_keep_clear() -> void:
 		var spot: RoadSpot = _index.road_spot(place, 9.0)
 		# Hinter dem Ende einer Sackgasse ist der Versatz nur eine Projektion.
 		if spot != null and spot.distance > 0.01 and spot.distance < spot.geometry.length() - 0.01:
-			on_roads += 1 if absf(spot.offset) < spot.geometry.segment.width * 0.5 else 0
+			on_roads += 1 if absf(spot.offset) < spot.half() else 0
 		if _world.fixture_kinds[number] == Fixture.Kind.PUMP:
 			continue
 		for building: BuildingData in WorldIndex.items(_index.buildings, WorldStreamer.tile_of(place)):

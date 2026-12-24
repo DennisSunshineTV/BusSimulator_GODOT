@@ -159,7 +159,8 @@ func _add_clear_parts(piece: YardData, line: PackedVector2Array) -> void:
 		for step: int in steps:
 			var here: Vector2 = line[index - 1].lerp(line[index], step / float(steps))
 			var next: Vector2 = line[index - 1].lerp(line[index], (step + 1) / float(steps))
-			if _site.is_open_ground((here + next) * 0.5):
+			var is_open: bool = _site.is_open_ground((here + next) * 0.5)
+			if is_open and not _site.is_beside_road(here) and not _site.is_beside_road(next):
 				if part.is_empty() or step == 0:
 					part.append(here)
 				if index == line.size() - 1 and step == steps - 1:
@@ -183,7 +184,7 @@ static func _finish_fence(piece: YardData, part: PackedVector2Array) -> void:
 func _light_edges(least_area: float) -> void:
 	if _site.area < least_area:
 		return
-	for place: Vector4 in _along_edges(32.0, 0.75):
+	for place: Vector4 in _along_edges(32.0, 1.15):
 		lamps.append(place)
 
 

@@ -111,7 +111,7 @@ func _park_along(spots: Array[CarSpot], number: int, tile: Vector2i) -> void:
 		at += _SLOT
 		if not is_used:
 			continue
-		var side: float = geometry.segment.width * 0.5 - _HALF_CAR - 0.12
+		var side: float = geometry.half_at(along) - _HALF_CAR - 0.12
 		side = side if is_right else -side
 		var center: Vector3 = geometry.sample(along, side)
 		var place_2d: Vector2 = Vector2(center.x, center.z)

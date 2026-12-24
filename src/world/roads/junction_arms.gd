@@ -18,7 +18,11 @@ class Arm:
 		return Vector3(-side.z, 0.0, side.x) if at_end else Vector3(side.z, 0.0, -side.x)
 
 	func has_centre_line() -> bool:
-		return RoadMarkings.style_of(geometry.segment) in [RoadMarkings.Style.TOWN, RoadMarkings.Style.RURAL]
+		return RoadLanes.has_centre_line(geometry.segment)
+
+	## Halbe Fahrbahnbreite an der Kreuzung.
+	func half() -> float:
+		return geometry.halves[-1 if at_end else 0]
 
 
 var arms: Array[Arm] = []
@@ -26,6 +30,7 @@ var arms: Array[Arm] = []
 
 static func collect(junctions: Array[RoadJunction], roads: Array[RoadGeometry]) -> Dictionary[RoadJunction, JunctionArms]:
 	const SAME: float = 0.1
+	const SAME_LEVEL: float = 2.0
 	var ends: Dictionary[Vector2i, Array] = {}
 	for geometry: RoadGeometry in roads:
 		if not geometry.segment.is_drivable():
@@ -46,7 +51,8 @@ static func collect(junctions: Array[RoadJunction], roads: Array[RoadGeometry]) 
 			for y: int in range(-1, 2):
 				for arm: Arm in ends.get(home + Vector2i(x, y), []) as Array:
 					var line: PackedVector3Array = arm.geometry.segment.points
-					if line[-1 if arm.at_end else 0].distance_to(junction.center) < SAME:
+					var gap: Vector3 = line[-1 if arm.at_end else 0] - junction.center
+					if Vector2(gap.x, gap.z).length() < SAME and absf(gap.y) < SAME_LEVEL:
 						meeting.arms.append(arm)
 		meeting.arms.sort_custom(func(a: Arm, b: Arm) -> bool: return _angle_of(a) < _angle_of(b))
 		result[junction] = meeting
@@ -68,7 +74,7 @@ func across_at(edge: Vector3, usual: Vector3) -> Vector3:
 	for arm: Arm in arms:
 		var side: Vector3 = arm.geometry.sides[-1 if arm.at_end else 0]
 		for direction: Vector3 in [side, -side] as Array[Vector3]:
-			var border: Vector3 = arm.place() + direction * arm.geometry.segment.width * 0.5
+			var border: Vector3 = arm.place() + direction * arm.half()
 			if border.distance_to(edge) < SAME and direction.dot(usual) > 0.3:
 				return direction
 	return usual
@@ -79,9 +85,9 @@ func main() -> RoadGeometry:
 	var best: RoadGeometry = null
 	for arm: Arm in arms:
 		var segment: RoadSegment = arm.geometry.segment
-		if best == null or segment.road_class < best.segment.road_class:
+		if best == null or segment.rank() < best.segment.rank():
 			best = arm.geometry
-		elif segment.road_class == best.segment.road_class and segment.width > best.segment.width:
+		elif segment.rank() == best.segment.rank() and segment.width > best.segment.width:
 			best = arm.geometry
 	return best
 
@@ -89,12 +95,12 @@ func main() -> RoadGeometry:
 ## Nummern der beiden Arme, zwischen denen die Hauptstraße hindurchführt; leer, wo sich
 ## gleichrangige Straßen kreuzen.
 func through() -> PackedInt32Array:
-	var best: WorldTypes.RoadClass = WorldTypes.RoadClass.STEPS
+	var best: float = INF
 	for arm: Arm in arms:
-		if arm.has_centre_line() and arm.geometry.segment.road_class < best:
-			best = arm.geometry.segment.road_class
+		if arm.has_centre_line():
+			best = minf(best, arm.geometry.segment.rank())
 	var found: PackedInt32Array = []
 	for number: int in arms.size():
-		if arms[number].has_centre_line() and arms[number].geometry.segment.road_class == best:
+		if arms[number].has_centre_line() and arms[number].geometry.segment.rank() == best:
 			found.append(number)
 	return found if found.size() == 2 else PackedInt32Array()

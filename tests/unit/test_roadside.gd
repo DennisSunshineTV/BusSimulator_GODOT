@@ -138,7 +138,7 @@ func test_ironwork_lies_on_the_street() -> void:
 			kinds[item.kind] = kinds.get(item.kind, 0) + 1
 			var spot: RoadSpot = _index.road_spot(Vector2(item.place.x, item.place.z), 9.0)
 			check(spot != null, "Deckel an einer Straße")
-			var beyond: float = absf(spot.offset) - spot.geometry.segment.width * 0.5
+			var beyond: float = absf(spot.offset) - spot.half()
 			var walk: float = spot.geometry.segment.sidewalk_right if spot.offset > 0.0 else spot.geometry.segment.sidewalk_left
 			check(beyond < walk, "%s liegt %.1f m neben der Straße" % [Ironwork.Kind.keys()[item.kind], beyond - walk])
 			check(item.side.cross(item.ahead).y > 0.9, "Deckel liegt flach")

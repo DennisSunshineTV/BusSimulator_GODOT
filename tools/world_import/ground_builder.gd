@@ -2,12 +2,6 @@ class_name GroundBuilder
 extends RefCounted
 ## Bodenarten und Geländehöhen im Weltraster, angepasst an Straßen und Gewässer.
 
-## Gelände liegt unter der Fahrbahn, damit es nie durch die Straßendecke stößt.
-const _ROAD_BED_DEPTH: float = 0.25
-const _CORE_MARGIN: float = 3.0
-const _SLOPE_WIDTH: float = 12.0
-const _CORE_WEIGHT: float = 1000.0
-const _BRIDGE_CLEARANCE: float = 0.5
 ## Später Genanntes überdeckt Früheres.
 const _LAYERS: Array[Dictionary] = [
 	{"landuse": ["residential", "farmyard", "cemetery", "religious", "allotments", "construction"],
@@ -89,73 +83,25 @@ func sample_elevation(elevation: ElevationModel) -> void:
 	WorkerThreadPool.wait_for_group_task_completion(task)
 
 
-## Formt Dämme und Einschnitte: im Straßenbereich genau, daneben auslaufend.
+## Passt das Gelände an alle Straßen und Wege an und hält sie von Bewuchs frei.
 func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void:
-	var weights: PackedFloat32Array = []
-	var sums: PackedFloat32Array = []
-	var blends: PackedFloat32Array = []
-	for list: PackedFloat32Array in [weights, sums, blends] as Array[PackedFloat32Array]:
-		list.resize(raster.cell_count())
-	for segment: RoadSegment in segments:
-		if segment.bridge:
-			continue
-		var core: float = segment.width * 0.5
+	var grader: RoadGrader = RoadGrader.new(raster, segments)
+	grader.grade(heights, junctions)
+	heights = grader.heights
+	_graded = grader.blends
+	_is_roadbed = grader.beds
+	for number: int in segments.size():
+		var segment: RoadSegment = segments[number]
+		var beside: float = 0.5
 		if segment.is_drivable():
-			core += maxf(segment.sidewalk_left, segment.sidewalk_right) + _CORE_MARGIN
-		else:
-			core += 1.0
-		var reach: float = core + (_SLOPE_WIDTH if segment.is_drivable() else 5.0)
-		var line: PackedVector3Array = _line_of(segment)
+			beside += maxf(segment.sidewalk_left, segment.sidewalk_right) + 0.7
+		var line: PackedVector3Array = grader.lines[number]
+		var halves: PackedFloat32Array = grader.halves[number]
 		for index: int in range(1, line.size()):
-			_grade_line(line[index - 1], line[index], core, reach, weights, sums, blends)
+			_mark_line(line[index - 1], line[index], maxf(halves[index - 1], halves[index]) + beside)
 	for junction: RoadJunction in junctions:
 		for point: Vector3 in junction.outline:
-			_grade_line(junction.center, point, 4.5, 14.0, weights, sums, blends)
-	for cell: int in heights.size():
-		if weights[cell] > 0.0:
-			var target: float = sums[cell] / weights[cell] - _ROAD_BED_DEPTH
-			heights[cell] = lerpf(heights[cell], target, blends[cell])
-	_graded = blends
-	_uncover_roads(segments)
-
-
-## Wege enden sichtbar schon vor der Straße, in die sie münden; nur bis dorthin formen sie das
-## Gelände.
-static func _line_of(segment: RoadSegment) -> PackedVector3Array:
-	return segment.points if segment.is_drivable() else RoadGeometry.create(segment).points
-
-
-## Neben Brücken treffen hohe Dämme auf tiefer liegende Straßen. Die untere
-## Straße bleibt in jedem Fall frei, ebenso die Brückenfahrbahn an den Widerlagern.
-## Wege folgen danach, dürfen aber keinen Straßendamm angraben.
-func _uncover_roads(segments: Array[RoadSegment]) -> void:
-	_is_roadbed.resize(heights.size())
-	for segment: RoadSegment in segments:
-		if segment.is_drivable():
-			_uncover(segment)
-	for segment: RoadSegment in segments:
-		if not segment.is_drivable():
-			_uncover(segment)
-
-
-func _uncover(segment: RoadSegment) -> void:
-	# Auch die Rasterpunkte erfassen, zwischen denen der Fahrbahnrand interpoliert.
-	var reach: float = segment.width * 0.5 + raster.step * 1.5
-	var depth: float = _BRIDGE_CLEARANCE if segment.bridge else _ROAD_BED_DEPTH * 0.6
-	var line: PackedVector3Array = _line_of(segment)
-	for index: int in range(1, line.size()):
-		var a: Vector3 = line[index - 1]
-		var b: Vector3 = line[index]
-		raster.visit_near_line(
-			Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
-			func(cell: int, distance: float, along: float) -> void:
-				if segment.is_drivable():
-					if distance < segment.width * 0.5 + 1.0:
-						_is_roadbed[cell] = 1
-				elif _is_roadbed[cell] != 0:
-					return
-				heights[cell] = minf(heights[cell], lerpf(a.y, b.y, along) - depth)
-		)
+			_mark_line(junction.center, point, 2.5)
 
 
 ## Senkt das Gelände, wo es nach dem Einebnen der Höfe noch über einen Weg ragt. Reicht das nicht,
@@ -232,19 +178,6 @@ func triangle_at(place: Vector2) -> PackedInt32Array:
 	var part: Vector2 = local - Vector2(column, row)
 	var near: int = row * raster.size.x + column
 	return [near, near + raster.size.x + 1, near + 1 if part.x > part.y else near + raster.size.x]
-
-
-func mark_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void:
-	for segment: RoadSegment in segments:
-		var reach: float = segment.width * 0.5 + 0.5
-		if segment.is_drivable():
-			reach += maxf(segment.sidewalk_left, segment.sidewalk_right) + 0.7
-		var line: PackedVector3Array = _line_of(segment)
-		for index: int in range(1, line.size()):
-			_mark_line(line[index - 1], line[index], reach)
-	for junction: RoadJunction in junctions:
-		for point: Vector3 in junction.outline:
-			_mark_line(junction.center, point, 2.5)
 
 
 ## Ob ein Rasterpunkt ganz an eine Straße angeglichen ist und deshalb fest bleibt.
@@ -347,22 +280,6 @@ static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
 
 func _sample_row(row: int, elevation: ElevationModel, target: PackedFloat32Array) -> void:
 	elevation.sample_row(raster.position_of(0, row), raster.step, raster.size.x, target, row)
-
-
-func _grade_line(
-	a: Vector3, b: Vector3, core: float, reach: float,
-	weights: PackedFloat32Array, sums: PackedFloat32Array, blends: PackedFloat32Array
-) -> void:
-	raster.visit_near_line(
-		Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
-		func(cell: int, distance: float, along: float) -> void:
-			var blend: float = 1.0 - smoothstep(core, reach, distance)
-			# Nahe Straßen dominieren, sonst zieht eine Nachbarstraße das Planum schief.
-			var weight: float = _CORE_WEIGHT / (1.0 + distance * distance) if distance < core else blend
-			weights[cell] += weight
-			sums[cell] += weight * lerpf(a.y, b.y, along)
-			blends[cell] = maxf(blends[cell], blend)
-	)
 
 
 func _mark_line(a: Vector3, b: Vector3, reach: float) -> void:

@@ -24,7 +24,16 @@ func add(junction: RoadJunction) -> void:
 		flat.append(Vector2(point.x, point.z))
 		_add_plain_point(target, point - _target.origin, look)
 	# Umriss läuft gegen den Uhrzeigersinn, Vorderseiten im Uhrzeigersinn.
-	if _is_visible_from(flat, Vector2(junction.center.x, junction.center.z)):
+	if not junction.triangles.is_empty():
+		var first: int = center + 1
+		for point: Vector3 in junction.inner:
+			_add_plain_point(target, point - _target.origin, look)
+		for at: int in range(0, junction.triangles.size(), 3):
+			target.add_triangle(
+				first + junction.triangles[at], first + junction.triangles[at + 1],
+				first + junction.triangles[at + 2]
+			)
+	elif _is_visible_from(flat, Vector2(junction.center.x, junction.center.z)):
 		for index: int in count:
 			target.add_triangle(center, center + 1 + (index + 1) % count, center + 1 + index)
 	else:
@@ -86,6 +95,7 @@ func _add_junction_skirt(
 ## Bordsteinkurve; in der Mitte abgesenkt, damit man die Seitenstraße queren kann.
 func _add_corner(junction: RoadJunction, number: int, character: StreetCharacter) -> void:
 	const LEAST_LENGTH: float = 3.0
+	const LEAST_TURN: float = deg_to_rad(20.0)
 	var corner: PackedVector3Array = junction.corners[number]
 	if corner.size() < 2:
 		return
@@ -100,9 +110,13 @@ func _add_corner(junction: RoadJunction, number: int, character: StreetCharacter
 	edge.outward[-1] = arms.across_at(corner[-1], edge.outward[-1])
 	edge.untangle()
 	var length: float = edge.along[-1]
+	# Gegenüber einer Einmündung läuft der Bord gerade durch.
+	var is_turning: bool = edge.outward[0].angle_to(edge.outward[-1]) > LEAST_TURN
 	for index: int in corner.size():
 		var from_end: float = minf(edge.along[index], length - edge.along[index])
-		var lowered: float = smoothstep(0.12, 0.3, from_end / length) if length > LEAST_LENGTH else 0.0
+		var lowered: float = 0.0
+		if is_turning and length > LEAST_LENGTH:
+			lowered = smoothstep(0.12, 0.3, from_end / length)
 		edge.kerbs.append(lerpf(1.0, KerbPlan.LOWERED, lowered))
 		edge.joined.append(int(
 			_is_at_yard(corner[index] + edge.outward[index] * (edge.sidewalks[index] + RoadMesher.YARD_PROBE))

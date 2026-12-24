@@ -4,9 +4,12 @@ extends RefCounted
 
 const _MAX_TANGENT: float = 12.0
 const _MAX_TRIM: float = 32.0
+## Kleinster Bordsteinradius, wo eine Buslinie abbiegen kann.
+const _BUS_RADIUS: float = 8.0
 ## Winkel zwischen zwei Punkten einer Rundung.
 const _ARC_STEP: float = deg_to_rad(11.0)
 const FILLET_STEPS: int = 6
+const _STRAIGHT_STEP: float = 2.5
 ## Fast gestreckte Winkel bilden keine Ecke.
 const _STRAIGHT_ANGLE: float = deg_to_rad(165.0)
 
@@ -27,6 +30,8 @@ static func fit(arm: JunctionArm, next: JunctionArm) -> float:
 		return 0.0
 	var corner: Vector2 = hit
 	var radius: float = minf(_corner_radius(arm.segment), _corner_radius(next.segment))
+	if arm.segment.has_meta(&"bus") and next.segment.has_meta(&"bus"):
+		radius = maxf(radius, _BUS_RADIUS)
 	var tangent: float = minf(radius / tan(angle * 0.5), _MAX_TANGENT)
 	var own: float = maxf(tangent, _length_for_walks(arm.sidewalk_left, next.sidewalk_right, angle))
 	var other: float = maxf(tangent, _length_for_walks(next.sidewalk_right, arm.sidewalk_left, angle))
@@ -117,7 +122,8 @@ static func fillet(edge: Vector2, along: Vector2, on_circle: Vector2) -> PackedV
 	return points
 
 
-## Bordsteinkurve von der linken Kante von [param arm] zur rechten von [param next].
+## Bordsteinkurve von der linken Kante von [param arm] zur rechten von [param next]. Ihre Höhen
+## steigen gleichmäßig; genauer legt sie [JunctionShaper] fest.
 static func curve(arm: JunctionArm, next: JunctionArm, tangent: float) -> PackedVector3Array:
 	const SHORTEST: float = 0.02
 	var from: Vector2 = Vector2(arm.edge_left.x, arm.edge_left.z)
@@ -125,6 +131,11 @@ static func curve(arm: JunctionArm, next: JunctionArm, tangent: float) -> Packed
 	var flat: PackedVector2Array = [from]
 	if tangent > 0.0:
 		flat.append_array(_rounding(arm, next, tangent))
+	else:
+		# Zwischenpunkte, damit der Rand der Steigung der durchgehenden Straße folgen kann.
+		var parts: int = ceili(from.distance_to(to) / _STRAIGHT_STEP)
+		for part: int in range(1, parts):
+			flat.append(from.lerp(to, part / float(parts)))
 	flat.append(to)
 
 	var total: float = 0.0

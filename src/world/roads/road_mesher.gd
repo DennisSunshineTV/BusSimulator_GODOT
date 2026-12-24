@@ -34,10 +34,9 @@ static func build(world: WorldData, index: WorldIndex, tile: Vector2i) -> RoadSu
 func _add_road(number: int, from: int, to: int) -> void:
 	var geometry: RoadGeometry = _index.geometries[number]
 	var segment: RoadSegment = geometry.segment
-	var half: float = segment.width * 0.5
 	var drop: float = -_CLASS_DROP * segment.road_class
 	var target: SurfaceBuilder = _target.road(segment.surface)
-	var style: float = RoadMarkings.style_of(segment)
+	var style: float = RoadMarkings.of_road(geometry)
 	var total: float = geometry.length()
 	var first: int = target.vertices.size()
 	var rows: int = to - from
@@ -49,6 +48,8 @@ func _add_road(number: int, from: int, to: int) -> void:
 		var center: Vector3 = geometry.points[index] - _target.origin + Vector3(0.0, drop, 0.0)
 		var along: float = geometry.distances[index]
 		var look: Color = _look_at(geometry, index)
+		var half: float = geometry.halves[index]
+		var inner: Vector2 = RoadLanes.inner_lines(segment, half)
 		for side: float in [-half, 0.0, half] as Array[float]:
 			target.add_vertex(
 				center + geometry.sides[index] * side, geometry.ups[index], Vector2(side, along), look
@@ -58,6 +59,7 @@ func _add_road(number: int, from: int, to: int) -> void:
 				along if segment.yields_at_start else NO_YIELD,
 				total - along if segment.yields_at_end else NO_YIELD
 			))
+			target.add_second_uv(inner)
 	if to == geometry.points.size() - 1 and not segment.end_mouth.is_empty():
 		_add_mouth_row(target, geometry, true)
 		rows += 1
@@ -77,7 +79,7 @@ func _add_road(number: int, from: int, to: int) -> void:
 func _add_mouth_row(target: SurfaceBuilder, geometry: RoadGeometry, at_end: bool) -> void:
 	var mouth: PackedVector3Array = geometry.segment.end_mouth if at_end else geometry.segment.start_mouth
 	var index: int = geometry.points.size() - 1 if at_end else 0
-	var half: float = geometry.segment.width * 0.5
+	var half: float = geometry.halves[index]
 	var look: Color = _look_at(geometry, index)
 	for corner: int in 3:
 		var place: Vector3 = mouth[0].lerp(mouth[1], corner * 0.5)
@@ -93,7 +95,7 @@ func _add_mouth_row(target: SurfaceBuilder, geometry: RoadGeometry, at_end: bool
 func _look_at(geometry: RoadGeometry, index: int) -> Color:
 	var look: Color = Color(1.0, 1.0, geometry.character.age, geometry.character.variation)
 	for side: int in 2:
-		var reach: float = (geometry.segment.width * 0.5 + YARD_PROBE) * (side * 2 - 1)
+		var reach: float = (geometry.halves[index] + YARD_PROBE) * (side * 2 - 1)
 		if _is_at_yard(geometry.points[index], geometry.sides[index] * reach):
 			look[side] = 0.0
 	return look
@@ -151,7 +153,6 @@ func _edge_of(
 ) -> RoadEdge:
 	var geometry: RoadGeometry = _index.geometries[number]
 	var side: float = 1.0 if is_right else -1.0
-	var half: float = geometry.segment.width * 0.5
 	var edge: RoadEdge = RoadEdge.new()
 	edge.character = geometry.character
 	edge.is_mirrored = not is_right
@@ -162,7 +163,7 @@ func _edge_of(
 			edge.door = stop.platform.door
 	for distance: float in _sections(geometry, from, to, walk, _kerbs.cuts(number, is_right)):
 		var across: Vector3 = geometry.across(distance) * side
-		edge.line.append(geometry.sample(distance, half * side))
+		edge.line.append(geometry.sample(distance, geometry.half_at(distance) * side))
 		edge.outward.append(across)
 		edge.sidewalks.append(walk)
 		edge.along.append(distance)

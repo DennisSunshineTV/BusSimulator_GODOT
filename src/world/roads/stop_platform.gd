@@ -110,10 +110,8 @@ func outward_at(along: float) -> Vector3:
 
 ## Standfläche [param along] Meter vor dem Mast und [param beyond] Meter hinter dem Bordstein.
 func place_at(along: float, beyond: float) -> Vector3:
-	var place: Vector3 = geometry.sample(
-		distance + side * along, side * (geometry.segment.width * 0.5 + beyond)
-	)
 	var at: float = distance + side * along
+	var place: Vector3 = geometry.sample(at, side * (geometry.half_at(at) + beyond))
 	var past: float = maxf(from - at, at - to)
 	var kerb: float = lerpf(KerbPlan.RAISED, 1.0, clampf(past / KerbPlan.SLOPE, 0.0, 1.0))
 	place.y = geometry.sample(at, 0.0).y
@@ -141,9 +139,9 @@ func _platform_area(margin: float) -> PackedVector2Array:
 	for corner: int in (PARTS + 1) * 2:
 		var is_outside: bool = corner > PARTS
 		var step: int = PARTS * 2 + 1 - corner if is_outside else corner
+		var at: float = lerpf(from - KerbPlan.SLOPE, to + KerbPlan.SLOPE, step / float(PARTS))
 		var place: Vector3 = geometry.sample(
-			lerpf(from - KerbPlan.SLOPE, to + KerbPlan.SLOPE, step / float(PARTS)),
-			side * (geometry.segment.width * 0.5 + (width + margin if is_outside else 0.0))
+			at, side * (geometry.half_at(at) + (width + margin if is_outside else 0.0))
 		)
 		outline.append(Vector2(place.x, place.z))
 	return outline

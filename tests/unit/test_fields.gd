@@ -157,5 +157,5 @@ func _road_gap(index: WorldIndex, tile: Vector2i, place: Vector2) -> float:
 			var a: Vector2 = Vector2(geometry.points[step].x, geometry.points[step].z)
 			var b: Vector2 = Vector2(geometry.points[step + 1].x, geometry.points[step + 1].z)
 			var near: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
-			gap = minf(gap, near.distance_to(place) - geometry.segment.width * 0.5)
+			gap = minf(gap, near.distance_to(place) - geometry.halves[step])
 	return gap

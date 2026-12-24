@@ -4,6 +4,7 @@ extends Resource
 
 @export var osm_id: int
 @export var name: String
+@export var village: String
 ## Standort des Masts am Fahrbahnrand.
 @export var position: Vector3
 ## Vom Mast zur Fahrbahn.

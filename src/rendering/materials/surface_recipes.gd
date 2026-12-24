@@ -10,6 +10,7 @@ const CONCRETE: StringName = &"concrete"
 const PLASTER: StringName = &"plaster"
 const GRASS: StringName = &"grass"
 const FABRIC: StringName = &"fabric"
+const FOLDS: StringName = &"folds"
 const LAWN: StringName = &"lawn"
 const CROP: StringName = &"crop"
 const SOIL: StringName = &"soil"
@@ -63,6 +64,7 @@ static func all() -> Array[SurfaceRecipe]:
 	list.append(_recipe(FABRIC, "fabric", 0.4, 0.002).with_colors([
 		Color(0.07, 0.11, 0.24), Color(0.17, 0.25, 0.46)
 	]).with_resolution(512))
+	list.append(_recipe(FOLDS, "folds", 0.55, 0.02).with_resolution(512))
 	return list
 
 

@@ -52,7 +52,7 @@ func _init(
 				_road_lines.add(a, b, number)
 				continue
 			ground.raster.visit_near_line(
-				a, b, road.width * 0.5 + 2.5, func(cell: int, _distance: float, _along: float) -> void:
+				a, b, road.widest() * 0.5 + 2.5, func(cell: int, _distance: float, _along: float) -> void:
 					if not ground.is_road_level(cell):
 						_bridged[cell] = true
 			)
@@ -133,7 +133,7 @@ func _half_width(owner: int) -> float:
 		return 0.8
 	var road: RoadSegment = _roads[owner]
 	var walk: float = maxf(road.sidewalk_left, road.sidewalk_right) if road.is_drivable() else 0.0
-	return road.width * 0.5 + walk
+	return road.widest() * 0.5 + walk
 
 
 func _crossings(stream: LinearFeature) -> PackedVector2Array:

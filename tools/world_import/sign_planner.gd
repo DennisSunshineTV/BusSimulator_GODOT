@@ -93,7 +93,7 @@ func _plan_transition(from: Arm, to: Arm) -> void:
 	var heading: Vector2 = to.outward()
 	var start: Vector3 = to.segment.points[0] if to.at_start else to.segment.points[-1]
 	var at: Vector2 = Vector2(start.x, start.z)
-	var beside: Vector2 = Vector2(-heading.y, heading.x) * (to.segment.width * 0.5 + 1.5)
+	var beside: Vector2 = Vector2(-heading.y, heading.x) * (to.segment.width_at_end(not to.at_start) * 0.5 + 1.5)
 	if from.segment.in_town != to.segment.in_town:
 		if to.segment.in_town and to.segment.road_class <= WorldTypes.RoadClass.LOCAL:
 			_add_town_sign(at, beside, heading)

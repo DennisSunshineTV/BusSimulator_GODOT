@@ -10,6 +10,8 @@ const _STEP: float = 0.25
 const _LONGEST_TRIM: float = 80.0
 ## Strecke, auf der sich der Weg der Straßenhöhe angleicht.
 const _BLEND: float = 10.0
+## Knoten eines Wegendes, das erst beim Teilen auf einer Straße entstanden ist.
+const _ON_ROAD: int = -1
 
 var _segments: Array[RoadSegment]
 var _pavement: PavementIndex
@@ -41,18 +43,84 @@ func settle_ramps(ground: GroundBuilder) -> void:
 
 ## Kürzt alle Wege und liefert die verbleibenden Abschnitte.
 func trim() -> Array[RoadSegment]:
+	var cuts: Array[PackedFloat32Array] = []
+	cuts.resize(_segments.size())
+	var search: Callable = func(number: int) -> void:
+		if not _segments[number].is_drivable():
+			cuts[number] = _crossings_on(_segments[number])
+	WorkerThreadPool.wait_for_group_task_completion(
+		WorkerThreadPool.add_group_task(search, _segments.size())
+	)
 	var result: Array[RoadSegment] = []
-	for segment: RoadSegment in _segments:
-		if segment.is_drivable():
-			result.append(segment)
+	for number: int in _segments.size():
+		if _segments[number].is_drivable():
+			result.append(_segments[number])
 			continue
-		var total: float = segment.length()
-		segment.start_trim = _trim_end(segment, false)
-		segment.end_trim = _trim_end(segment, true)
-		if segment.start_trim + segment.end_trim < total - 0.5:
-			segment.start_mouth = _mouth_of(segment, false)
-			segment.end_mouth = _mouth_of(segment, true)
-			result.append(segment)
+		for part: RoadSegment in _split(_segments[number], cuts[number]):
+			var total: float = part.length()
+			part.start_trim = _trim_end(part, false)
+			part.end_trim = _trim_end(part, true)
+			if part.start_trim + part.end_trim < total - 0.5:
+				part.start_mouth = _mouth_of(part, false)
+				part.end_mouth = _mouth_of(part, true)
+				_duck_under_road(part, false)
+				_duck_under_road(part, true)
+				result.append(part)
+	return result
+
+
+## Teilt einen Weg mitten auf jeder Straße, die er unterwegs ohne gemeinsamen Punkt überquert.
+static func _split(segment: RoadSegment, cuts: PackedFloat32Array) -> Array[RoadSegment]:
+	if cuts.is_empty():
+		return [segment]
+	var parts: Array[RoadSegment] = []
+	var from: float = 0.0
+	for number: int in cuts.size() + 1:
+		var to: float = cuts[number] if number < cuts.size() else segment.length()
+		var part: RoadSegment = segment.duplicate()
+		part.points = _between(segment.points, from, to)
+		if number > 0:
+			part.start_node = _ON_ROAD
+		if number < cuts.size():
+			part.end_node = _ON_ROAD
+		parts.append(part)
+		from = to
+	return parts
+
+
+static func _between(line: PackedVector3Array, from: float, to: float) -> PackedVector3Array:
+	const SPECK: float = 0.05
+	var result: PackedVector3Array = [_along(line, from)]
+	var travelled: float = 0.0
+	for index: int in range(1, line.size()):
+		travelled += line[index - 1].distance_to(line[index])
+		if travelled > from + SPECK and travelled < to - SPECK:
+			result.append(line[index])
+	result.append(_along(line, to))
+	return result
+
+
+## Strecken bis zu den Stellen, an denen der Weg unterwegs eine Straße überquert.
+func _crossings_on(segment: RoadSegment) -> PackedFloat32Array:
+	const STEP: float = 1.0
+	var line: PackedVector3Array = segment.points
+	var result: PackedFloat32Array = []
+	var covered: PackedFloat32Array = []
+	var was_free: bool = false
+	var travelled: float = 0.0
+	for index: int in range(1, line.size()):
+		var length: float = line[index - 1].distance_to(line[index])
+		var steps: int = maxi(1, ceili(length / STEP))
+		for step: int in range(1, steps + 1):
+			var share: float = step / float(steps)
+			if is_nan(_pavement.height_at(line[index - 1].lerp(line[index], share))):
+				if covered.size() > 1:
+					result.append(covered[floori(covered.size() * 0.5)])
+				covered.clear()
+				was_free = true
+			elif was_free:
+				covered.append(travelled + length * share)
+		travelled += length
 	return result
 
 
@@ -128,6 +196,57 @@ func _mouth_of(segment: RoadSegment, at_end: bool) -> PackedVector3Array:
 			reached[index] = corners[index] + heading * gaps[1 - index]
 			reached[index].y = level
 	return reached
+
+
+## Wo ein Weg spitz einmündet, überlappt er den Fahrbahnrand. Dort verläuft er knapp darunter,
+## damit an der Überlappung keine Kante auf der Fahrbahn steht.
+func _duck_under_road(segment: RoadSegment, from_end: bool) -> void:
+	const STEP: float = 1.0
+	const DEPTH: float = 0.06
+	const FREE_STEPS: int = 4
+	var at: float = segment.end_trim if from_end else segment.start_trim
+	if at <= 0.0:
+		return
+	var line: PackedVector3Array = segment.points.duplicate()
+	if from_end:
+		line.reverse()
+	var last: float = _length_of(line) - (segment.start_trim if from_end else segment.end_trim)
+	var distances: PackedFloat32Array = []
+	var places: PackedVector3Array = []
+	var free: int = 0
+	while at < last and free < FREE_STEPS:
+		var place: Vector3 = _along(line, at)
+		var ahead: Vector3 = _along(line, at + 0.3) - _along(line, at - 0.3)
+		var across: Vector3 = Vector3(-ahead.z, 0.0, ahead.x).normalized() * segment.width * 0.5
+		var level: float = INF
+		for edge: Vector3 in [place - across, place + across] as Array[Vector3]:
+			var height: float = _pavement.height_at(edge)
+			if not is_nan(height):
+				level = minf(level, height - DEPTH)
+		free += 1
+		if level < place.y:
+			distances.append(at)
+			places.append(Vector3(place.x, level, place.z))
+			free = 0
+		at += STEP
+	if places.is_empty():
+		return
+	var result: PackedVector3Array = []
+	var next: int = 0
+	var travelled: float = 0.0
+	for index: int in line.size():
+		var point: Vector3 = line[index]
+		if index > 0:
+			travelled += line[index - 1].distance_to(point)
+		while next < places.size() and distances[next] < travelled:
+			result.append(places[next])
+			next += 1
+		if next > 0 and next < places.size():
+			point.y = minf(point.y, places[next].y)
+		result.append(point)
+	if from_end:
+		result.reverse()
+	segment.points = result
 
 
 ## Erster Punkt auf befestigtem Grund in Richtung [param heading], knapp unter dessen Oberfläche.

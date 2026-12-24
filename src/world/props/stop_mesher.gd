@@ -12,13 +12,15 @@ const _FASCIA: Color = Color(0.1, 0.3, 0.2)
 
 var _site: PropLayer.Site
 var _platform: StopPlatform
+var _world: WorldData
 ## Ursprung und Achsen des gerade gebauten Teils: vorwärts, aufwärts, von der Straße weg.
 var _frame: Transform3D
 
 
-func _init(site: PropLayer.Site, platform: StopPlatform) -> void:
+func _init(site: PropLayer.Site, platform: StopPlatform, world: WorldData) -> void:
 	_site = site
 	_platform = platform
+	_world = world
 
 
 func build() -> void:
@@ -39,6 +41,36 @@ func build() -> void:
 		_set_frame(-1.0, rear - 0.25)
 	_add_bin()
 	_add_marking()
+	if _platform.is_widened:
+		_add_railing()
+
+
+## Geländer hinter dem Bussteig, wo die Böschung abfällt.
+func _add_railing() -> void:
+	const FIELD: float = 1.5
+	const DEEPEST: float = 0.9
+	const HEIGHTS: Array[float] = [0.52, 1.02]
+	var ends: Array[float] = [
+		(_platform.from - _platform.distance) * _platform.side, (_platform.to - _platform.distance) * _platform.side
+	]
+	var along: float = ends.min()
+	var last: Vector3 = Vector3.INF
+	while along <= ends.max():
+		var foot: Vector3 = _platform.place_at(along, _platform.width - 0.07)
+		var below: Vector3 = _platform.place_at(along, _platform.width + 2.2)
+		var is_open: bool = foot.y - _world.height_at(Vector2(below.x, below.z)) < DEEPEST
+		if _platform.has_shelter and absf(along + StopPlatform.SHELTER_BEHIND) < StopPlatform.SHELTER_LENGTH * 0.5 + 1.0:
+			is_open = true
+		foot -= _site.origin
+		if is_open:
+			last = Vector3.INF
+		else:
+			_site.metal.add_tube(foot + Vector3.DOWN * 0.3, foot + Vector3.UP * HEIGHTS[1], 0.025, 0.025, 6)
+			if last.is_finite():
+				for height: float in HEIGHTS:
+					_site.metal.add_tube(last + Vector3.UP * height, foot + Vector3.UP * height, 0.021, 0.021, 6)
+			last = foot
+		along += FIELD
 
 
 func _set_frame(along: float, beyond: float) -> void:
@@ -181,18 +213,23 @@ func _add_bin() -> void:
 func _add_marking() -> void:
 	const TOOTH: float = 1.5
 	const LEAST_TEETH: int = 5
+	const INNER: float = 1.4
 	var segment: RoadSegment = _platform.geometry.segment
 	var count: int = floori((_platform.to - _platform.from) / TOOTH)
 	if segment.surface != WorldTypes.Surface.ASPHALT or count < LEAST_TEETH:
 		return
-	var half: float = segment.width * 0.5
 	# Außerorts schließt sie an die Randlinie an.
-	var outer: float = half - (0.42 if not segment.in_town else 0.24)
-	var inner: float = half - 1.4
+	var outer: float = 0.42 if not segment.in_town else 0.24
 	for tooth: int in count:
 		var is_even: bool = tooth % 2 == 0
 		var start: float = _platform.from + tooth * TOOTH
 		_site.add_stripe(
-			_platform.geometry.sample(start, _platform.side * (inner if is_even else outer)),
-			_platform.geometry.sample(start + TOOTH, _platform.side * (outer if is_even else inner)), 0.12
+			_beside_kerb(start, INNER if is_even else outer),
+			_beside_kerb(start + TOOTH, outer if is_even else INNER), 0.12
 		)
+
+
+## Stelle auf der Fahrbahn, [param gap] Meter vom Bordstein entfernt.
+func _beside_kerb(distance: float, gap: float) -> Vector3:
+	var geometry: RoadGeometry = _platform.geometry
+	return geometry.sample(distance, _platform.side * (geometry.half_at(distance) - gap))

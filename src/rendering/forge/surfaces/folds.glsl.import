@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b7dl3esgan686"
+path="res://.godot/imported/folds.glsl-e6de79e5eb4c76700e38c203c79d8e2c.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/folds.glsl"
+dest_files=["res://.godot/imported/folds.glsl-e6de79e5eb4c76700e38c203c79d8e2c.res"]
+
+[params]
+

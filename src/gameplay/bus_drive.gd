@@ -15,6 +15,8 @@ var driver: BusDriver = BusDriver.new()
 var hud: DrivingHud = DrivingHud.new()
 var pause_menu: PauseMenu = PauseMenu.new()
 var mirror_environment: Environment
+## Dienst nach Fahrplan oder [code]null[/code] bei freier Fahrt.
+var duty: LineDuty
 
 var _world: WorldData
 var _index: WorldIndex
@@ -34,10 +36,16 @@ func prepare(
 	add_child(bus)
 	bus.attach_model(BusModel.create(await _draft(GameSession.bus)))
 	bus.model.add_spray()
-	var start: GameSession.StartPoint = GameSession.current_start()
-	bus.equipment.show_route(start.line, start.destination)
-	bus.model.display.show_text(start.line, start.destination)
-	bus.place(_start_anchors(start))
+	if GameSession.mode == GameSession.Mode.LINE:
+		duty = LineDuty.create(bus, world, index)
+		duty.notice.connect(hud.show_notice)
+		duty.begin(GameSession.trip())
+		_show_destination(duty.trip.route.line, duty.trip.route.destination)
+	else:
+		_show_destination(GameSession.current_start().line, GameSession.current_start().destination)
+	bus.place(_start_anchors())
+	if duty != null:
+		add_child(duty)
 
 	var layers: Array[TileLayer] = [
 		CollisionLayer.new(world, index, plots, materials, _COLLISION_RADIUS),
@@ -80,8 +88,18 @@ func _draft(which: BusSpec.Id) -> BusModel.Blueprint:
 	return result[0]
 
 
-func _start_anchors(start: GameSession.StartPoint) -> PackedVector3Array:
-	var stop: BusStop = BusPlacement.find_stop(_world, start.stop_name, start.number)
+func _show_destination(line: String, destination: String) -> void:
+	bus.equipment.show_route(line, destination)
+	if bus.model != null:
+		bus.model.display.show_text(line, destination)
+
+
+## Aufstellung an der ersten Haltestelle der Fahrt oder am gewählten Startpunkt.
+func _start_anchors() -> PackedVector3Array:
+	var start: GameSession.StartPoint = GameSession.current_start()
+	var stop: BusStop = (
+		duty.first_stop() if duty != null else BusPlacement.find_stop(_world, start.stop_name, start.number)
+	)
 	return BusPlacement.anchors_at_stop(_index, bus.anchor_stations(), stop)
 
 
@@ -145,7 +163,7 @@ func drive_benchmark() -> void:
 
 
 func is_ready_to_drive() -> bool:
-	return _collision.is_idle() and not _is_waiting
+	return _collision.is_idle() and not _is_waiting and (duty == null or duty.is_ready())
 
 
 func progress() -> float:
@@ -236,16 +254,22 @@ func reset_bus() -> void:
 		_index, bus.anchor_stations(), axle, travel.normalized(), _RESET_REACH
 	)
 	if anchors.is_empty():
-		anchors = _start_anchors(GameSession.current_start())
+		anchors = _start_anchors()
 	_move_to(anchors)
 	hud.show_notice("Bus auf die Straße gestellt")
 
 
-## Versetzt den Bus an eine der Starthaltestellen.
-func move_to_start(start: GameSession.StartPoint) -> void:
-	bus.equipment.show_route(start.line, start.destination)
-	bus.model.display.show_text(start.line, start.destination)
-	_move_to(_start_anchors(start))
+## Versetzt den Bus an den gewählten Startpunkt der freien Fahrt.
+func move_to_start() -> void:
+	_show_destination(GameSession.current_start().line, GameSession.current_start().destination)
+	_move_to(_start_anchors())
+
+
+## Beginnt eine andere Fahrt nach Fahrplan an ihrer ersten Haltestelle.
+func begin_trip(trip: Trip) -> void:
+	duty.begin(trip)
+	_show_destination(trip.route.line, trip.route.destination)
+	_move_to(_start_anchors())
 
 
 func _move_to(anchors: PackedVector3Array) -> void:

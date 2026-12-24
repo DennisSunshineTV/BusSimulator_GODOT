@@ -61,15 +61,23 @@ func cells_in(
 	return cells
 
 
+## Rasterpunkte im Rechteck um die Strecke a–b, [param radius] Meter erweitert.
+func cells_near(a: Vector2, b: Vector2, radius: float) -> Rect2i:
+	var margin: Vector2 = Vector2(radius, radius)
+	var low: Vector2i = Vector2i(((a.min(b) - margin - origin) / step).ceil())
+	var high: Vector2i = Vector2i(((a.max(b) + margin - origin) / step).floor())
+	low = low.max(Vector2i.ZERO)
+	return Rect2i(low, (high.min(size - Vector2i.ONE) - low + Vector2i.ONE).max(Vector2i.ZERO))
+
+
 ## Ruft [param visit] mit (Zellindex, Abstand, Anteil entlang a–b) für alle
 ## Rasterpunkte auf, die höchstens [param radius] von der Strecke entfernt sind.
 func visit_near_line(a: Vector2, b: Vector2, radius: float, visit: Callable) -> void:
-	var low: Vector2 = (a.min(b) - Vector2(radius, radius) - origin) / step
-	var high: Vector2 = (a.max(b) + Vector2(radius, radius) - origin) / step
+	var cells: Rect2i = cells_near(a, b, radius)
 	var direction: Vector2 = b - a
 	var inverse: float = 1.0 / maxf(direction.length_squared(), 0.000001)
-	for row: int in range(maxi(0, ceili(low.y)), mini(size.y - 1, floori(high.y)) + 1):
-		for column: int in range(maxi(0, ceili(low.x)), mini(size.x - 1, floori(high.x)) + 1):
+	for row: int in range(cells.position.y, cells.end.y):
+		for column: int in range(cells.position.x, cells.end.x):
 			var offset: Vector2 = position_of(column, row) - a
 			var along: float = clampf(offset.dot(direction) * inverse, 0.0, 1.0)
 			var distance: float = (offset - direction * along).length()

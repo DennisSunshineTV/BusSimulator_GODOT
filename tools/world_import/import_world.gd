@@ -22,6 +22,9 @@ func _ready() -> void:
 		DirAccess.make_dir_recursive_absolute(WorldData.PATH.get_base_dir())
 		result = ResourceSaver.save(world, WorldData.PATH, ResourceSaver.FLAG_COMPRESS)
 		_step("Gespeichert: %s" % error_string(result))
+		if result == OK:
+			result = LineBuilder.save(world)
+			_step("Liniennetz: %s" % error_string(result))
 	get_tree().quit(0 if result == OK else 1)
 
 
@@ -51,8 +54,12 @@ func _import() -> WorldData:
 	var network: RoadNetworkBuilder = RoadNetworkBuilder.new(extract, elevation, _AREA)
 	network.build()
 	objects.fit_roads(network.segments, ground)
+	JunctionBuilder.new(network, extract).build()
+	TaperPlanner.plan(network.segments)
 	var crossroads: JunctionBuilder = JunctionBuilder.new(network, extract)
 	crossroads.build()
+	TaperPlanner.settle(network.segments)
+	JunctionShaper.shape(crossroads.junctions, network.segments)
 	var paths: PathTrimmer = PathTrimmer.new(network.segments, crossroads.junctions)
 	network.segments = paths.trim()
 	_step("Straßen: %d Abschnitte, %d Kreuzungen" % [
@@ -60,7 +67,6 @@ func _import() -> WorldData:
 	])
 
 	ground.grade_roads(network.segments, crossroads.junctions)
-	ground.mark_roads(network.segments, crossroads.junctions)
 	var yards: YardPlanner = YardPlanner.new()
 	yards.plan(areas, objects.buildings, network.segments, crossroads.junctions)
 	var designer: YardDesigner = YardDesigner.new(yards)
@@ -81,7 +87,7 @@ func _import() -> WorldData:
 	_step("Äcker: %d Blöcke" % fields.blocks.size())
 
 	objects.ground_buildings(ground)
-	objects.index_roads(network.segments)
+	objects.index_roads(network.segments, crossroads.junctions)
 	objects.collect_points(ground)
 	_furnish_yards(designer, objects, ground)
 	var fixtures: FixturePlanner = FixturePlanner.new(objects, yards, ground)
@@ -123,6 +129,8 @@ func _import() -> WorldData:
 			world.water_areas.append(_level_polygon(area.outer, ground))
 	for segment: RoadSegment in world.roads:
 		segment.remove_meta(&"sidewalk")
+		segment.remove_meta(&"bus")
+		segment.remove_meta(TaperPlanner.SQUEEZED)
 	return world
 
 

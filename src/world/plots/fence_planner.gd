@@ -103,8 +103,10 @@ func _fence_street(edge: Plot.Edge) -> void:
 	if _front_kind == _NO_FENCE or not _site.plot.house.trade.is_empty():
 		return
 	var kind: Plot.Fence = _front_kind as Plot.Fence
-	var inset: Vector2 = _into_plot(edge) * (
-		_HEDGE_SETBACK if kind == Plot.Fence.HEDGE else _SETBACK
+	var setback: float = _HEDGE_SETBACK if kind == Plot.Fence.HEDGE else _SETBACK
+	const ROUNDING: float = 0.03
+	var inset: Vector2 = _into_plot(edge) * maxf(
+		setback, _site.road_setback((edge.from + edge.to) * 0.5) + ROUNDING
 	)
 	_add_run(edge.from + inset, edge.to + inset, kind, _front_height, _FRONT_CLEARANCE, _look)
 

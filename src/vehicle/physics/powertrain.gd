@@ -14,6 +14,8 @@ const _REVERSE_RATIO: float = 4.2
 const _REVERSE_TOP_SPEED: float = 4.2
 ## Die Elektronik begrenzt die Anfahrbeschleunigung, damit Stehende Halt finden.
 const _COMFORT_ACCELERATION: float = 1.45
+## Und sie lässt die Zugkraft weich ansteigen, in m/s³.
+const _COMFORT_JERK: float = 2.4
 const _TO_RPM: float = 60.0 / TAU
 ## Verbrauch von Leerlauf und Nebenaggregaten in kW, bezogen auf den Vorrat.
 const _DIESEL_BASE: float = 18.0
@@ -33,6 +35,8 @@ var _spec: BusSpec
 var _throttle: float = 0.0
 var _shift_left: float = 0.0
 var _since_shift: float = 0.0
+## Derzeit freigegebene Beschleunigung in m/s².
+var _pull: float = 0.0
 
 
 func _init(spec: BusSpec) -> void:
@@ -74,12 +78,23 @@ func update(
 		_electric_torque(speed) if is_electric()
 		else _diesel_torque(wheel_speed * direction, is_held, delta)
 	)
+	torque = _soften(torque, grade * direction, delta)
 	if torque > 0.0:
-		var comfort: float = _COMFORT_ACCELERATION + 9.81 * maxf(grade * direction, 0.0)
-		torque = minf(torque, _spec.total_mass() * comfort * _spec.wheel_radius)
 		torque *= clampf(top_speed - speed, 0.0, 1.0)
 	_use_energy(delta)
 	return torque * direction
+
+
+## Begrenzt Beschleunigung und Ruck. Was der Hang bremst oder schiebt, gleicht das Moment sofort
+## aus.
+func _soften(torque: float, climb: float, delta: float) -> float:
+	var unit: float = _spec.total_mass() * _spec.wheel_radius
+	var slope: float = 9.81 * climb
+	if torque <= 0.0:
+		_pull = 0.0
+		return torque
+	_pull = clampf(torque / unit - slope, 0.0, minf(_pull + _COMFORT_JERK * delta, _COMFORT_ACCELERATION))
+	return clampf(unit * (_pull + slope), 0.0, torque)
 
 
 ## Zehrt vom Vorrat; Rekuperation lädt den Akku wieder auf.

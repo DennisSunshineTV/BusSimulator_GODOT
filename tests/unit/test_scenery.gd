@@ -21,7 +21,7 @@ func _load_world() -> void:
 func _is_on_road(place: Vector2) -> bool:
 	var spot: RoadSpot = _index.road_spot(place, 9.0)
 	return (
-		spot != null and absf(spot.offset) < spot.geometry.segment.width * 0.5
+		spot != null and absf(spot.offset) < spot.half()
 		and spot.distance > 0.0 and spot.distance < spot.geometry.length()
 	)
 
@@ -108,7 +108,7 @@ func test_paths_end_at_the_road_edge() -> void:
 		for end: Vector3 in [geometry.points[0], geometry.points[-1]] as Array[Vector3]:
 			var spot: RoadSpot = _index.road_spot(Vector2(end.x, end.z), 9.0)
 			if (
-				spot != null and absf(spot.offset) < spot.geometry.segment.width * 0.5 - 0.3
+				spot != null and absf(spot.offset) < spot.half() - 0.3
 				and absf(spot.at(0.0, 0.0).y - end.y) < 1.5
 				and spot.distance > 0.1 and spot.distance < spot.geometry.length() - 0.1
 			):

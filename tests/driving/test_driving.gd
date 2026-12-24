@@ -202,6 +202,33 @@ func test_hill_start() -> void:
 	_finish()
 
 
+## Fahrgäste merken eine Vollbremsung, aber weder sanftes Anfahren noch normales Bremsen.
+func test_passengers_feel_rough_driving() -> void:
+	_setup(BusSpec.Id.SOLO)
+	await _seconds(1.0)
+	var monitor: RideMonitor = RideMonitor.new()
+	_bus.controls.parking_brake = false
+	_bus.powertrain.selector = Powertrain.Selector.DRIVE
+	await _ride(monitor, 0.7, 0.0, 9.0)
+	await _ride(monitor, 0.0, 0.22, 12.0)
+	check_equal(monitor.counts.values().max(), 0, "Sanfte Fahrt ohne Beanstandung: %s" % monitor.counts)
+	await _ride(monitor, 1.0, 0.0, 12.0)
+	await _ride(monitor, 0.0, 1.0, 6.0)
+	check_equal(monitor.counts[RideMonitor.Kind.HARD_BRAKE], 1, "Eine Vollbremsung zählt einmal")
+	check_equal(monitor.counts[RideMonitor.Kind.HARD_START], 0, "Zurückfedern ist kein Anfahren")
+	check_equal(monitor.counts[RideMonitor.Kind.SPEEDING], 0, "Tempo eingehalten")
+	_finish()
+
+
+func _ride(monitor: RideMonitor, throttle: float, brake: float, duration: float) -> void:
+	_bus.controls.throttle = throttle
+	_bus.controls.brake = brake
+	for _step: int in roundi(duration * 60.0):
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		monitor.update(_bus, 100.0, 1.0 / 60.0)
+
+
 func test_reverse() -> void:
 	_setup(BusSpec.Id.SOLO)
 	_bus.powertrain.selector = Powertrain.Selector.REVERSE

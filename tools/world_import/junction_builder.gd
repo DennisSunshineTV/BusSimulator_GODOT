@@ -33,6 +33,8 @@ func build() -> void:
 		var segment: RoadSegment = _network.segments[number]
 		if not segment.is_drivable():
 			continue
+		segment.start_trim = 0.0
+		segment.end_trim = 0.0
 		_register(arms_at, segment.start_node, segment, true)
 		_register(arms_at, segment.end_node, segment, false)
 		for index: int in range(1, segment.points.size()):
@@ -104,7 +106,7 @@ func _register(
 	var arm: JunctionArm = JunctionArm.new()
 	arm.segment = segment
 	arm.at_start = at_start
-	arm.half_width = segment.width * 0.5
+	arm.half_width = segment.width_at_end(not at_start) * 0.5
 	arm.sidewalk_left = segment.sidewalk_left if at_start else segment.sidewalk_right
 	arm.sidewalk_right = segment.sidewalk_right if at_start else segment.sidewalk_left
 	arm.direction = _direction(segment.points, at_start)
@@ -159,10 +161,10 @@ func _build_junction(center: Vector3, arms: Array[JunctionArm], tangents: Packed
 	var junction: RoadJunction = RoadJunction.new()
 	junction.center = center
 	junction.surface = arms[0].segment.surface
-	var best: WorldTypes.RoadClass = WorldTypes.RoadClass.STEPS
+	var best: float = INF
 	for arm: JunctionArm in arms:
-		if arm.segment.road_class < best:
-			best = arm.segment.road_class
+		if arm.segment.rank() < best:
+			best = arm.segment.rank()
 			junction.surface = arm.segment.surface
 		junction.in_town = junction.in_town or arm.segment.in_town
 	for index: int in arms.size():
@@ -227,12 +229,14 @@ static func _add_hull_corner(
 	junction.corner_sidewalks.append(sidewalks)
 
 
-static func _mark_priority(arm: JunctionArm, best: WorldTypes.RoadClass) -> void:
-	var road_class: WorldTypes.RoadClass = arm.segment.road_class
+## Wer auf eine wichtigere Straße trifft, muss warten. Aus Einbahnstraßen, die hier beginnen, kommt
+## niemand.
+static func _mark_priority(arm: JunctionArm, best: float) -> void:
 	var yields: bool = (
 		best <= WorldTypes.RoadClass.MINOR
-		and road_class > best
-		and road_class <= WorldTypes.RoadClass.LIVING
+		and arm.segment.rank() > best
+		and arm.segment.road_class <= WorldTypes.RoadClass.LIVING
+		and not (arm.at_start and arm.segment.oneway)
 	)
 	if arm.at_start:
 		arm.segment.yields_at_start = yields
@@ -251,7 +255,7 @@ func _has_room(center: Vector3, arm: JunctionArm) -> bool:
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
 			middle, _edges.starts[edge], _edges.ends[edge]
 		)
-		if closest.distance_to(middle) < _circle_radius(arm) + other.width * 0.5 + 1.0:
+		if closest.distance_to(middle) < _circle_radius(arm) + other.widest() * 0.5 + 1.0:
 			return false
 	return true
 

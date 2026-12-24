@@ -58,7 +58,7 @@ func _init(ground: GroundBuilder) -> void:
 func plan(segments: Array[RoadSegment], streams: Array[LinearFeature]) -> void:
 	for segment: RoadSegment in segments:
 		if not segment.bridge:
-			_draw_barrier(segment.points, segment.width * 0.5)
+			_draw_barrier(segment.points, segment.widest() * 0.5)
 	for stream: LinearFeature in streams:
 		_draw_barrier(stream.points, stream.width * 0.5)
 	_find_blocks()

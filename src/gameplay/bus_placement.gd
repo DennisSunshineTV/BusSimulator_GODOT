@@ -66,5 +66,5 @@ static func _along(spot: RoadSpot, travel: Vector2) -> Vector2:
 static func _lane_point(spot: RoadSpot, travel: Vector2) -> Vector3:
 	var heading: Vector3 = spot.heading()
 	var side: float = 1.0 if Vector2(heading.x, heading.z).dot(travel) >= 0.0 else -1.0
-	var offset: float = maxf(0.0, spot.geometry.segment.width * 0.5 - _EDGE_GAP)
+	var offset: float = maxf(0.0, spot.half() - _EDGE_GAP)
 	return spot.at(0.0, side * offset)

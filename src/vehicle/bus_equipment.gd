@@ -5,6 +5,8 @@ extends RefCounted
 ## Der [Bus] schreibt die Zeit fort, Modell und Anzeigen lesen nur.
 
 signal notice(text: String)
+## Jemand hat den Haltewunschknopf gedrückt.
+signal stop_requested
 
 enum Indicator { OFF, LEFT, RIGHT, HAZARD }
 
@@ -31,6 +33,10 @@ var kneel_wanted: bool = false
 var kneel: float = 0.0
 var line: String = ""
 var destination: String = ""
+## Haltewunsch, bis die Türen öffnen.
+var is_stop_wanted: bool = false
+## Lichtschranke je Tür: Solange jemand in der Tür steht, schließt sie nicht.
+var door_blocked: Array[bool] = []
 
 var _spec: BusSpec
 var _blink: float = 0.0
@@ -42,6 +48,8 @@ func _init(spec: BusSpec) -> void:
 	door_opening.resize(spec.doors.size())
 	door_wanted.resize(spec.doors.size())
 	door_wanted.fill(false)
+	door_blocked.resize(spec.doors.size())
+	door_blocked.fill(false)
 
 
 func update(delta: float, speed_kmh: float, steer_angle: float) -> void:
@@ -49,6 +57,11 @@ func update(delta: float, speed_kmh: float, steer_angle: float) -> void:
 		_PLUG_SECONDS if _spec.door_style == BusSpec.DoorStyle.PLUG else _DOOR_SECONDS
 	)
 	for index: int in door_opening.size():
+		if door_blocked[index] and not door_wanted[index] and door_opening[index] > 0.0:
+			door_wanted[index] = true
+			notice.emit("Tür %d blockiert" % (index + 1))
+		if door_opening[index] > 0.5:
+			is_stop_wanted = false
 		door_opening[index] = move_toward(
 			door_opening[index], 1.0 if door_wanted[index] else 0.0, delta / seconds
 		)
@@ -122,6 +135,12 @@ func toggle_kneeling(speed_kmh: float) -> void:
 	kneel_wanted = not kneel_wanted
 
 
+func request_stop() -> void:
+	if not is_stop_wanted:
+		is_stop_wanted = true
+		stop_requested.emit()
+
+
 func show_route(p_line: String, p_destination: String) -> void:
 	line = p_line
 	destination = p_destination
@@ -152,6 +171,8 @@ func cycle_wipers() -> void:
 func reset() -> void:
 	door_opening.fill(0.0)
 	door_wanted.fill(false)
+	door_blocked.fill(false)
+	is_stop_wanted = false
 	indicator = Indicator.OFF
 	kneel_wanted = false
 	kneel = 0.0

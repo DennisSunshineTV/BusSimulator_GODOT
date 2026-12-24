@@ -35,6 +35,12 @@ static func add(target: SurfaceBuilder, origin: Vector3, junction: RoadJunction,
 		float(not is_open[0]), float(not is_open[1]),
 		from.geometry.character.age, from.geometry.character.variation
 	)
+	# Neben Abbiegestreifen und Sperrflächen endet die Mittellinie vor der Kreuzung.
+	var is_split: bool = _spread(from) + _spread(to) > 0.05
+	var style: float = RoadMarkings.code(
+		RoadMarkings.Style.THROUGH_RURAL if is_rural else RoadMarkings.Style.THROUGH_TOWN,
+		RoadLanes.Middle.OPEN if is_split else RoadLanes.Middle.CLOSED
+	)
 	var travelled: float = 0.0
 	var before: Vector3 = start
 	var first: int = target.vertices.size()
@@ -45,24 +51,27 @@ static func add(target: SurfaceBuilder, origin: Vector3, junction: RoadJunction,
 		var side: Vector3 = Vector3(-ahead.z, 0.0, ahead.x).normalized()
 		travelled += before.distance_to(middle)
 		before = middle
-		var half: float = lerpf(from.geometry.segment.width, to.geometry.segment.width, share) * 0.5
+		var half: float = lerpf(from.half(), to.half(), share)
+		var spread: float = lerpf(_spread(from), _spread(to), share)
 		var along: float = (from.geometry.length() if from.at_end else 0.0) + travelled * turn
 		for step: int in _ACROSS + 1:
 			var lateral: float = (half if is_rural else half - _GUTTER) * (step * 2.0 / _ACROSS - 1.0)
 			var place: Vector3 = middle + side * lateral
 			place.y = junction.height_at(Vector2(place.x, place.z), middle.y) + _LIFT
 			target.add_vertex(place - origin, Vector3.UP, Vector2(lateral * turn, along), look)
-			target.add_custom(Vector4(
-				half,
-				RoadMarkings.Style.THROUGH_RURAL if is_rural else RoadMarkings.Style.THROUGH_TOWN,
-				float(is_open[0]), float(is_open[1])
-			))
+			target.add_custom(Vector4(half, style, float(is_open[0]), float(is_open[1])))
+			target.add_second_uv(Vector2(-spread, spread))
 	for row: int in rows:
 		for step: int in _ACROSS:
 			var near: int = first + row * (_ACROSS + 1) + step
 			var far: int = near + _ACROSS + 1
 			target.add_triangle(far, far + 1, near + 1)
 			target.add_triangle(far, near + 1, near)
+
+
+## Abstand der inneren Linien von der Achse.
+static func _spread(arm: JunctionArms.Arm) -> float:
+	return RoadLanes.inner_lines(arm.geometry.segment, arm.half()).y
 
 
 static func _is_rural(arm: JunctionArms.Arm) -> bool:

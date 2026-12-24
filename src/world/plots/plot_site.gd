@@ -13,6 +13,9 @@ class Opening:
 	var half_width: float
 
 
+## Zäune, Hecken und Mauern lassen neben der Fahrbahn Platz für breite Fahrzeuge.
+const ROAD_CLEARANCE: float = 0.65
+
 var plot: Plot
 var random: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Wohnhaus in eigenen Koordinaten.
@@ -28,6 +31,8 @@ var _index: WorldIndex
 ## Grundrisse aller Gebäude ringsum in Weltkoordinaten.
 var _footprints: Array[PackedVector2Array] = []
 var _footprint_bounds: Array[Rect2] = []
+## Fahrbahnen ringsum mit dem freizuhaltenden Streifen daneben.
+var _roadsides: Array[PackedVector2Array] = []
 ## Belegte Stellen: Ort und Radius.
 var _taken: Array[Vector3] = []
 
@@ -39,6 +44,8 @@ func _init(world: WorldData, index: WorldIndex, p_plot: Plot) -> void:
 	random.seed = hash(plot.house.variation)
 	house = _local_box(plot.house.footprint)
 	built = house
+	for tile: Vector2i in _tiles_of(plot.bounds.grow(ROAD_CLEARANCE)):
+		_add_roadsides(tile)
 	for building: BuildingData in plot.buildings:
 		built = built.merge(_local_box(building.footprint))
 	area = _local_box(plot.outline)
@@ -46,6 +53,39 @@ func _init(world: WorldData, index: WorldIndex, p_plot: Plot) -> void:
 	for building: BuildingData in index.buildings_in(plot.bounds.grow(2.0)):
 		_footprints.append(building.footprint)
 		_footprint_bounds.append(building.bounds)
+
+
+static func _tiles_of(box: Rect2) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var first: Vector2i = WorldStreamer.tile_of(box.position)
+	var last: Vector2i = WorldStreamer.tile_of(box.end)
+	for x: int in range(first.x, last.x + 1):
+		for y: int in range(first.y, last.y + 1):
+			result.append(Vector2i(x, y))
+	return result
+
+
+func _add_roadsides(tile: Vector2i) -> void:
+	var near: Rect2 = plot.bounds.grow(ROAD_CLEARANCE)
+	var outlines: Array[PackedVector2Array] = []
+	for part: Vector3i in WorldIndex.items(_index.roads, tile):
+		var geometry: RoadGeometry = _index.geometries[part.x]
+		if geometry.segment.is_drivable() and not geometry.segment.tunnel:
+			outlines.append(RoadCorridors.of_road(geometry, part.y, part.z, 0.0, ROAD_CLEARANCE))
+	for junction: RoadJunction in WorldIndex.items(_index.junctions, tile):
+		outlines.append_array(RoadCorridors.of_junction(junction, 0.0, ROAD_CLEARANCE))
+	for outline: PackedVector2Array in outlines:
+		if RoadCorridors.bounds_of(outline).intersects(near):
+			_roadsides.append(outline)
+
+
+## Wie weit eine Einfriedung von der Grundstücksgrenze abrücken muss, damit neben der Fahrbahn
+## genug Platz bleibt.
+func road_setback(place: Vector2) -> float:
+	var spot: RoadSpot = _index.road_spot(place, 12.0)
+	if spot == null:
+		return 0.0
+	return ROAD_CLEARANCE - (absf(spot.offset) - spot.half())
 
 
 func _local_box(outline: PackedVector2Array) -> Rect2:
@@ -227,7 +267,8 @@ static func _polygon_distance(place: Vector2, outline: PackedVector2Array) -> fl
 	return best
 
 
-## Teile einer Strecke, die nicht näher als [param clearance] an einem Gebäude liegen.
+## Teile einer Strecke, die nicht näher als [param clearance] an einem Gebäude liegen und
+## neben der Fahrbahn Platz lassen.
 func open_parts(from: Vector2, to: Vector2, clearance: float) -> Array[PackedVector2Array]:
 	var parts: Array[PackedVector2Array] = [PackedVector2Array([from, to])]
 	var box: Rect2 = Rect2(from, Vector2.ZERO).expand(to).grow(clearance)
@@ -237,8 +278,16 @@ func open_parts(from: Vector2, to: Vector2, clearance: float) -> Array[PackedVec
 		var grown: Array[PackedVector2Array] = Geometry2D.offset_polygon(_footprints[index], clearance)
 		if grown.is_empty():
 			continue
-		var next: Array[PackedVector2Array] = []
-		for part: PackedVector2Array in parts:
-			next.append_array(Geometry2D.clip_polyline_with_polygon(part, grown[0]))
-		parts = next
+		parts = _clipped(parts, grown[0])
+	for outline: PackedVector2Array in _roadsides:
+		parts = _clipped(parts, outline)
 	return parts
+
+
+static func _clipped(
+	parts: Array[PackedVector2Array], outline: PackedVector2Array
+) -> Array[PackedVector2Array]:
+	var result: Array[PackedVector2Array] = []
+	for part: PackedVector2Array in parts:
+		result.append_array(Geometry2D.clip_polyline_with_polygon(part, outline))
+	return result

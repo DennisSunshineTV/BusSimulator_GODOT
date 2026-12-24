@@ -178,6 +178,11 @@ func piece_at(place: Vector2) -> YardData:
 	return pieces[0]
 
 
+## Ob eine Stelle in dem Streifen neben einer Fahrbahn liegt, den Zäune frei lassen.
+func is_beside_road(place: Vector2) -> bool:
+	return planner.roadsides.has(place)
+
+
 ## Ob außerhalb der Fläche etwas stehen darf: weder Straße noch Gebäude oder Nachbarhof.
 func is_open_ground(place: Vector2) -> bool:
 	return not (planner.roads.has(place) or planner.houses.has(place) or planner.placed.has(place))

@@ -143,7 +143,7 @@ func test_ground_detail_lifts_plants_onto_verges() -> void:
 				continue
 			for index: int in range(part.y + 1, part.z):
 				var edge: Vector3 = geometry.points[index] + geometry.sides[index] * (
-					segment.width * 0.5 + 0.7
+					geometry.halves[index] + 0.7
 				)
 				var place: Vector2 = Vector2(edge.x, edge.z)
 				if not area.has_point(place) or detail.cover_at(place) != GroundDetail.Cover.VERGE:

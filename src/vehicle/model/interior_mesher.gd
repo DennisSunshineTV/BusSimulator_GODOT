@@ -8,7 +8,8 @@ const FLOOR: Color = Color(0.2, 0.215, 0.235)
 const RISER: Color = Color(0.26, 0.275, 0.3)
 const RAIL: Color = Color(0.92, 0.6, 0.03)
 const DARK: Color = Color(0.13, 0.133, 0.14)
-const _RAIL_X: float = 0.36
+## Haltestangen unter der Decke und ihre Schlaufen.
+const RAIL_X: float = 0.36
 
 var _plan: BodyPlan
 var _spec: BusSpec
@@ -205,25 +206,43 @@ func _pole(x: float, station: float, from: float, to: float) -> void:
 	)
 
 
+## Stationen, zwischen denen die Haltestangen eines Wagenteils verlaufen.
+static func _rail_span(spec: BusSpec, index: int) -> Vector2:
+	var segment: BusSpec.Segment = spec.segments[index]
+	var is_last: bool = index == spec.segments.size() - 1
+	return Vector2(segment.front + (2.35 if index == 0 else 0.3), segment.back - (1.0 if is_last else 0.3))
+
+
+## Stationen der Halteschlaufen eines Wagenteils, auf beiden Seiten gleich.
+static func strap_stations(spec: BusSpec, index: int) -> PackedFloat32Array:
+	const SPACING: float = 0.7
+	var span: Vector2 = _rail_span(spec, index) + Vector2(0.5, -0.5)
+	var count: int = floori((span.y - span.x) / SPACING)
+	var result: PackedFloat32Array = []
+	for number: int in count:
+		result.append(span.x + (number + 0.5) * (span.y - span.x) / count)
+	return result
+
+
 func _add_rails() -> void:
 	var floor_y: float = _spec.floor_height
 	var height: float = floor_y + 1.92
-	var from: float = _plan.segment.front + (2.35 if _plan.is_first() else 0.3)
-	var to: float = _plan.segment.back - (1.0 if _plan.is_last() else 0.3)
+	var from: float = _rail_span(_spec, _plan.index).x
+	var to: float = _rail_span(_spec, _plan.index).y
 	for side: float in [-1.0, 1.0] as Array[float]:
 		var path: PackedVector3Array = [
-			Vector3(side * 0.6, _ceiling, _plan.z(from)), Vector3(side * _RAIL_X, height, _plan.z(from + 0.12)),
-			Vector3(side * _RAIL_X, height, _plan.z(to - 0.12)), Vector3(side * 0.6, _ceiling, _plan.z(to)),
+			Vector3(side * 0.6, _ceiling, _plan.z(from)), Vector3(side * RAIL_X, height, _plan.z(from + 0.12)),
+			Vector3(side * RAIL_X, height, _plan.z(to - 0.12)), Vector3(side * 0.6, _ceiling, _plan.z(to)),
 		]
 		ShapeKit.pipe(_parts.on(PartSet.RAIL), ShapeKit.rounded_path(path, 0.1), 0.016, 10, RAIL)
 		var hangers: int = floori((to - from) / 1.5)
 		for hanger: int in range(1, hangers):
 			var station: float = lerpf(from, to, hanger / float(hangers))
 			_parts.on(PartSet.RAIL).add_tube(
-				Vector3(side * _RAIL_X, height, _plan.z(station)),
-				Vector3(side * (_RAIL_X + 0.02), _ceiling, _plan.z(station)), 0.012, 0.012, 8, RAIL
+				Vector3(side * RAIL_X, height, _plan.z(station)),
+				Vector3(side * (RAIL_X + 0.02), _ceiling, _plan.z(station)), 0.012, 0.012, 8, RAIL
 			)
-		_add_straps(side, from + 0.5, to - 0.5, height)
+		_add_straps(side, height)
 	# Stangen an jeder zweiten Sitzreihe, abwechselnd links und rechts.
 	var row: int = 0
 	for seat: SeatPlan.Seat in _seats.in_section(_plan.index):
@@ -237,11 +256,10 @@ func _add_rails() -> void:
 		_add_stop_button(Vector3(x, floor_y + 1.28, _plan.z(seat.place.z + 0.16)))
 
 
-func _add_straps(side: float, from: float, to: float, height: float) -> void:
-	var count: int = floori((to - from) / 0.7)
-	for number: int in count:
-		var z: float = _plan.z(from + (number + 0.5) * (to - from) / count)
-		var x: float = side * _RAIL_X
+func _add_straps(side: float, height: float) -> void:
+	for station: float in strap_stations(_spec, _plan.index):
+		var z: float = _plan.z(station)
+		var x: float = side * RAIL_X
 		var target: SurfaceBuilder = _parts.on(PartSet.PLASTIC)
 		target.add_box(
 			Vector3(x, height - 0.07, z), Basis.from_scale(Vector3(0.003, 0.085, 0.014)), DARK

@@ -5,10 +5,25 @@ extends RefCounted
 const _LATERAL: float = 1.6
 const _DECELERATION: float = 0.9
 const _WINDOW: int = 8
+## Vorschau, mit der die Lenkung ihrer Trägheit vorgreift: Strecke und Zeit.
+const _PREVIEW: float = 0.8
+const _PREVIEW_SECONDS: float = 0.32
+## Wie kräftig ein seitlicher Versatz ausgeglichen wird.
+const _PULL: float = 1.3
+## Sanfter Fuß: größte Pedalwege und wie schnell sie sich je Aufruf ändern.
+const _MOST_THROTTLE: float = 0.8
+const _PEDAL_STEP: float = 0.12
+## Bremspedal je Steigung (Sinus), das den Hangabtrieb aufwiegt.
+const _SLOPE_BRAKE: float = 1.6
+## Näher am Haltepunkt bleibt der Bus stehen.
+const _AT_STOP: float = 0.25
+const _LOOK_AHEAD: float = 260.0
 
 var bus: Bus
 var path: PackedVector3Array
 var target_speed: float = 13.0
+## Strecke bis zu einem Haltepunkt; dort bleibt der Bus stehen.
+var stop_distance: float = INF
 ## Größter Abstand der Vorderachse von der Linie.
 var worst_offset: float = 0.0
 var worst_place: Vector3
@@ -26,32 +41,63 @@ func is_finished() -> bool:
 	return progress >= path.size() - 4
 
 
-## Einmal je Zehntelsekunde aufrufen.
+## Einmal je Zehntelsekunde aufrufen. Lenkt so, dass die Vorderachse auf der Linie läuft: Räder in
+## Richtung der Linie, dazu ein Anteil gegen den seitlichen Versatz.
 func steer() -> void:
 	var body: Transform3D = bus.sections[0].global_transform
 	var axle: Vector3 = body * Vector3(
 		0.0, 0.0, bus.spec.segments[0].axles[0].station - bus.spec.segments[0].middle()
 	)
 	progress = _nearest(axle)
-	var place: Vector2 = Vector2(axle.x, axle.z)
-	var offset: float = INF
-	for index: int in range(maxi(progress - 1, 0), mini(progress + 1, path.size() - 1)):
-		offset = minf(offset, place.distance_to(Geometry2D.get_closest_point_to_segment(
-			place, Vector2(path[index].x, path[index].z), Vector2(path[index + 1].x, path[index + 1].z)
-		)))
-	if offset > worst_offset:
-		worst_offset = offset
+	var closest: Vector3 = _closest(axle)
+	var away: Vector2 = Vector2(closest.x - axle.x, closest.z - axle.z)
+	if away.length() > worst_offset:
+		worst_offset = away.length()
 		worst_place = axle
-	var reach: float = 4.5 + bus.speed * 0.55
-	var goal: Vector3 = _ahead(reach)
-	var local: Vector3 = body.basis.inverse() * (goal - axle)
-	var angle: float = atan(
-		2.0 * bus.spec.steering_base() * local.x / maxf(local.length_squared(), 1.0)
-	)
+	var heading: Vector2 = Vector2(-body.basis.z.x, -body.basis.z.z).normalized()
+	var offset: float = away.dot(Vector2(-heading.y, heading.x))
+	var angle: float = heading.angle_to(_direction(closest, _PREVIEW + bus.speed * _PREVIEW_SECONDS))
+	angle += atan(_PULL * offset / (bus.speed + 1.5))
 	bus.controls.steering = clampf(angle / maxf(bus.steering.limit_at(bus.speed), 0.01), -1.0, 1.0)
-	var error: float = _safe_speed() - bus.speed
-	bus.controls.throttle = clampf(error * 0.6, 0.0, 1.0)
-	bus.controls.brake = clampf(-error * 0.3 - 0.05, 0.0, 1.0)
+	var error: float = minf(_safe_speed(), _speed_to_stop()) - bus.speed
+	var throttle: float = clampf(error * 0.5, 0.0, _MOST_THROTTLE)
+	# Was der Hang schiebt, bremst er mit weg.
+	var push: float = maxf(-bus.sections[0].road_grade(), 0.0) * _SLOPE_BRAKE
+	var brake: float = clampf(-error * 0.3 - 0.05 + push, 0.0, 1.0) if error < 0.0 else 0.0
+	if stop_distance <= _AT_STOP:
+		# Zuletzt nur noch so fest, dass der Bus auch am Hang hält.
+		throttle = 0.0
+		brake = maxf(brake, 0.12 + push)
+	bus.controls.throttle = (
+		move_toward(bus.controls.throttle, throttle, _PEDAL_STEP) if throttle > 0.0 else 0.0
+	)
+	bus.controls.brake = move_toward(bus.controls.brake, brake, _PEDAL_STEP)
+
+
+## Nächste Stelle auf der Linie rund um den nächsten Punkt.
+func _closest(axle: Vector3) -> Vector3:
+	var place: Vector2 = Vector2(axle.x, axle.z)
+	var best: float = INF
+	var result: Vector3 = path[progress]
+	for index: int in range(maxi(progress - 1, 0), mini(progress + 1, path.size() - 1)):
+		var a: Vector2 = Vector2(path[index].x, path[index].z)
+		var b: Vector2 = Vector2(path[index + 1].x, path[index + 1].z)
+		var near: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
+		if near.distance_to(place) < best:
+			best = near.distance_to(place)
+			result = path[index].lerp(path[index + 1], a.distance_to(near) / maxf(a.distance_to(b), 0.001))
+	return result
+
+
+## Waagerechte Richtung der Linie [param reach] Meter hinter [param from].
+func _direction(from: Vector3, reach: float) -> Vector2:
+	const SPAN: float = 1.5
+	var step: Vector3 = _ahead(from, reach + SPAN) - _ahead(from, maxf(reach - SPAN, 0.0))
+	return Vector2(step.x, step.z).normalized()
+
+
+func _speed_to_stop() -> float:
+	return sqrt(2.0 * _DECELERATION * 0.85 * stop_distance) if stop_distance > _AT_STOP else 0.0
 
 
 ## Nächster Punkt voraus. Der Blick über mehrere Meter überspringt kurze Rücksprünge der Linie
@@ -64,13 +110,15 @@ func _nearest(axle: Vector3) -> int:
 	return result
 
 
-func _ahead(reach: float) -> Vector3:
+func _ahead(from: Vector3, reach: float) -> Vector3:
 	var left: float = reach
-	for index: int in range(progress, path.size() - 1):
-		var step: float = path[index].distance_to(path[index + 1])
+	var here: Vector3 = from
+	for index: int in range(progress + 1, path.size()):
+		var step: float = here.distance_to(path[index])
 		if step >= left:
-			return path[index].lerp(path[index + 1], left / maxf(step, 0.001))
+			return here.lerp(path[index], left / maxf(step, 0.001))
 		left -= step
+		here = path[index]
 	return path[-1]
 
 
@@ -80,7 +128,7 @@ func _safe_speed() -> float:
 	var distance: float = 0.0
 	for index: int in range(maxi(progress, 4), path.size() - 4):
 		distance += path[index].distance_to(path[index + 1])
-		if distance > 110.0:
+		if distance > _LOOK_AHEAD:
 			break
 		var before: Vector3 = path[index] - path[index - 4]
 		var after: Vector3 = path[index + 4] - path[index]

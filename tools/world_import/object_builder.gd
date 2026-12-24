@@ -38,6 +38,8 @@ const _LAMP_SPACING: float = 34.0
 const _SAME_STOP_DISTANCE: float = 9.0
 const _TOWN_BUILDING_DISTANCE: float = 24.0
 const _ROADSIDE_GAP: float = 0.4
+const _CORNER_GAP: float = 0.75
+const _LAMP_CORNER_GAP: float = 1.1
 ## So weit vor der Kreuzung darf das Stoppschild in OSM eingetragen sein.
 const _STOP_NODE_REACH: float = 25.0
 ## Objekte, die weder auf der Fahrbahn noch in Gebäuden stehen dürfen.
@@ -65,7 +67,12 @@ var _road_edges: EdgeIndex = EdgeIndex.new()
 ## Alle Fahrbahnen einschließlich der Autobahn.
 var _carriageways: EdgeIndex = EdgeIndex.new()
 var _carriageway_owners: Array[RoadSegment] = []
+## Größte halbe Breite je Strecke in [member _carriageways].
+var _carriageway_halves: PackedFloat32Array = []
 var _road_owners: Array[RoadSegment] = []
+## Kreuzungsflächen und die Bordsteine an ihren Ecken; außerhalb liegt rechts der Kante.
+var _crossings: PolygonIndex = PolygonIndex.new()
+var _kerbs: EdgeIndex = EdgeIndex.new()
 
 
 func _init(extract: OsmExtract, bounds: Rect2) -> void:
@@ -138,6 +145,7 @@ func fit_roads(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
 		var narrowest: float = minf(free.x, free.y)
 		if narrowest < segment.width * 0.5 + 0.2 and not segment.bridge:
 			segment.width = maxf(2.8, minf(segment.width, (narrowest - 0.2) * 2.0))
+			segment.set_meta(TaperPlanner.SQUEEZED, true)
 		var wanted: Vector2 = _wanted_sidewalks(segment)
 		var half: float = segment.width * 0.5 + 0.05
 		segment.sidewalk_left = _usable(minf(wanted.x, free.x - half))
@@ -192,13 +200,24 @@ func collect_points(ground: GroundBuilder) -> void:
 					add_point(WorldTypes.PointKind.TREE, spot, Vector2.ZERO, ground)
 
 
-func index_roads(segments: Array[RoadSegment]) -> void:
+func index_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void:
 	for segment: RoadSegment in segments:
 		if not segment.is_drivable():
 			continue
 		_index_segment(segment, _carriageways, _carriageway_owners)
+		var halves: PackedFloat32Array = segment.halves()
+		for index: int in range(1, halves.size()):
+			_carriageway_halves.append(maxf(halves[index - 1], halves[index]))
 		if segment.road_class != WorldTypes.RoadClass.MOTORWAY:
 			_index_segment(segment, _road_edges, _road_owners)
+	for number: int in junctions.size():
+		_crossings.add(RoadCorridors.of_junction(junctions[number], 0.0)[0], number)
+		for corner: PackedVector3Array in junctions[number].corners:
+			for index: int in range(1, corner.size()):
+				_kerbs.add(
+					Vector2(corner[index - 1].x, corner[index - 1].z),
+					Vector2(corner[index].x, corner[index].z), number
+				)
 
 
 static func _index_segment(
@@ -230,15 +249,40 @@ func furnish_roads(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
 
 
 func collect_bus_stops(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
+	var tracer: RouteTracer = RouteTracer.new(_extract, _bounds, segments)
+	var routes: Dictionary[OsmExtract.Relation, BusRoute] = {}
+	# Je Mast die Fahrspuren der Linien, die ihn bedienen: 1 in Richtung der Punkte, 2 dagegen.
+	var lanes: Dictionary[int, Dictionary] = {}
+	for relation: OsmExtract.Relation in _extract.relations.values():
+		if relation.tag("route") != "bus" or not relation.tag("network:metadata").is_empty():
+			continue
+		var route: BusRoute = _create_route(relation)
+		tracer.trace(relation, route)
+		routes[relation] = route
+		for id: int in _stops_of(relation):
+			if not lanes.has(id):
+				lanes[id] = {}
+			for number: int in route.segments.size():
+				var segment: RoadSegment = segments[route.segments[number]]
+				var known: int = lanes[id].get(segment, 0)
+				lanes[id][segment] = known | (1 if route.forwards[number] == 1 else 2)
 	var indices: Dictionary[int, int] = {}
 	for id: int in _extract.node_tags:
 		var tags: Dictionary = _extract.node_tags[id]
 		if tags.get("highway", "") == "bus_stop" and _bounds.has_point(_extract.positions[id]):
-			indices[id] = _add_bus_stop(id, tags, ground)
-	var tracer: RouteTracer = RouteTracer.new(_extract, _bounds, segments)
-	for relation: OsmExtract.Relation in _extract.relations.values():
-		if relation.tag("route") == "bus" and relation.tag("network:metadata").is_empty():
-			_add_route(relation, indices, tracer)
+			var served: Dictionary = lanes.get(id, {})
+			indices[id] = _add_bus_stop(id, tags, served, ground)
+	for relation: OsmExtract.Relation in routes:
+		_link_stops(relation, routes[relation], indices)
+
+
+static func _stops_of(relation: OsmExtract.Relation) -> PackedInt64Array:
+	var result: PackedInt64Array = []
+	for member: Array in relation.members:
+		if member[0] == "node":
+			var id: int = member[1]
+			result.append(id)
+	return result
 
 
 ## Nächster Straßenpunkt: [position, Richtung, Abschnitt] oder leer.
@@ -259,11 +303,30 @@ func _nearest_road(position: Vector2, radius: float = 40.0) -> Array:
 	return result
 
 
-func _add_bus_stop(id: int, tags: Dictionary, ground: GroundBuilder) -> int:
+## Halbe Fahrbahnbreite an der Stelle, die [param place] am nächsten liegt.
+static func _half_at(segment: RoadSegment, place: Vector2) -> float:
+	var halves: PackedFloat32Array = segment.halves()
+	var best: float = INF
+	var result: float = segment.width * 0.5
+	for index: int in range(1, halves.size()):
+		var a: Vector2 = Vector2(segment.points[index - 1].x, segment.points[index - 1].z)
+		var b: Vector2 = Vector2(segment.points[index].x, segment.points[index].z)
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
+		var distance: float = closest.distance_to(place)
+		if distance < best:
+			best = distance
+			result = lerpf(halves[index - 1], halves[index], a.distance_to(closest) / maxf(a.distance_to(b), 0.001))
+	return result
+
+
+func _add_bus_stop(id: int, tags: Dictionary, lanes: Dictionary, ground: GroundBuilder) -> int:
 	var position: Vector2 = _extract.positions[id]
 	var stop: BusStop = BusStop.new()
 	stop.osm_id = id
 	stop.name = tags.get("name", "")
+	# Etwa „Plaidter Straße, Ochtendung“.
+	var full_name: String = tags.get("ref_name", "")
+	stop.village = full_name.get_slice(", ", 1) if ", " in full_name else ""
 	stop.shelter = tags.get("shelter", "") == "yes"
 	stop.bench = tags.get("bench", "") == "yes" or stop.shelter
 	var road: Array = _nearest_road(position)
@@ -275,8 +338,11 @@ func _add_bus_stop(id: int, tags: Dictionary, ground: GroundBuilder) -> int:
 		var side: float = 1.0 if (position - center).dot(right) >= 0.0 else -1.0
 		var walk: float = segment.sidewalk_right if side > 0.0 else segment.sidewalk_left
 		stop.facing = -right * side
-		position = center - stop.facing * segment.width * 0.5
-		var spot: StopPlacer.Spot = StopPlacer.new(_road_edges, _road_owners).find(position, stop.facing)
+		position = center - stop.facing * _half_at(segment, center)
+		var placer: StopPlacer = StopPlacer.new(_road_edges, _road_owners)
+		var spot: StopPlacer.Spot = placer.find_on_lanes(_extract.positions[id], lanes)
+		if spot == null:
+			spot = placer.find(position, stop.facing)
 		if spot != null:
 			position = spot.position
 			stop.facing = spot.facing
@@ -288,33 +354,50 @@ func _add_bus_stop(id: int, tags: Dictionary, ground: GroundBuilder) -> int:
 		if there.distance_to(position) < _SAME_STOP_DISTANCE and other.facing.dot(stop.facing) > 0.5:
 			if other.name.is_empty():
 				other.name = stop.name
+			if other.village.is_empty():
+				other.village = stop.village
 			return index
 	stop.position = Vector3(position.x, ground.height_at(position), position.y)
 	bus_stops.append(stop)
 	return bus_stops.size() - 1
 
 
-func _add_route(
-	relation: OsmExtract.Relation, indices: Dictionary[int, int], tracer: RouteTracer
-) -> void:
+static func _create_route(relation: OsmExtract.Relation) -> BusRoute:
 	var route: BusRoute = BusRoute.new()
 	route.line = relation.tag("ref")
 	route.name = relation.tag("name")
+	route.origin = relation.tag("from")
 	route.destination = relation.tag("to")
-	for member: Array in relation.members:
-		var id: int = member[1]
-		if member[0] != "node" or not indices.has(id):
-			continue
-		var stop: int = indices[id]
-		if route.stops.is_empty() or route.stops[-1] != stop:
-			route.stops.append(stop)
+	route.via = relation.tag("via")
+	_read_service(relation, route)
+	return route
+
+
+func _link_stops(
+	relation: OsmExtract.Relation, route: BusRoute, indices: Dictionary[int, int]
+) -> void:
+	for id: int in _stops_of(relation):
+		if indices.has(id) and (route.stops.is_empty() or route.stops[-1] != indices[id]):
+			route.stops.append(indices[id])
 	if route.stops.is_empty():
 		return
-	tracer.trace(relation, route)
 	bus_routes.append(route)
 	for stop: int in route.stops:
 		if route.line not in bus_stops[stop].lines:
 			bus_stops[stop].lines.append(route.line)
+
+
+## Takt „01:00“ und Betriebszeit „Mo-Fr 06:00-17:00; …“ aus den Merkmalen der Linie.
+static func _read_service(relation: OsmExtract.Relation, route: BusRoute) -> void:
+	var interval: PackedStringArray = relation.tag("interval").split(":")
+	if interval.size() == 2:
+		route.interval = interval[0].to_int() * 60 + interval[1].to_int()
+	var hours: RegExMatch = RegEx.create_from_string(
+		"^\\S+ (\\d+):\\d+-(\\d+):\\d+"
+	).search(relation.tag("opening_hours"))
+	if hours != null:
+		route.first_hour = hours.get_string(1).to_int()
+		route.last_hour = hours.get_string(2).to_int()
 
 
 func _add_lamps(segment: RoadSegment, ground: GroundBuilder) -> void:
@@ -329,16 +412,21 @@ func _add_lamps(segment: RoadSegment, ground: GroundBuilder) -> void:
 		var direction: Vector2 = road[1]
 		var side: Vector2 = Vector2(-direction.y, direction.x) * (1.0 if on_right else -1.0)
 		var walk: float = segment.sidewalk_right if on_right else segment.sidewalk_left
-		var position: Vector2 = spot + side * (segment.width * 0.5 + maxf(walk - 0.25, 0.5))
-		if is_free(position, 0.4):
-			add_point(WorldTypes.PointKind.LAMP, position, -side, ground)
+		# Am liebsten hinter dem Gehweg, damit ausschwenkende Busse vorbeikommen.
+		for gap: float in [maxf(walk + 0.15, 0.9), maxf(walk - 0.25, 0.5)] as Array[float]:
+			var position: Vector2 = spot + side * (_half_at(segment, spot) + gap)
+			if is_free(position, 0.4):
+				add_point(WorldTypes.PointKind.LAMP, position, -side, ground)
+				break
 
 
-## Schild rechts der Fahrbahn, [param setback] Meter vor der Kreuzungsfläche.
+## Schild rechts der Fahrbahn, [param setback] Meter vor der Kreuzungsfläche. Zwischen Schildkante
+## und Bordstein bleibt ein halber Meter für ausschwenkende Busse.
 func add_junction_sign(
 	segment: RoadSegment, at_start: bool, kind: WorldTypes.PointKind, setback: float,
 	ground: GroundBuilder
 ) -> void:
+	const POLE_GAP: float = 0.95
 	var points_in: PackedVector3Array = segment.points
 	var trim: float = segment.start_trim if at_start else segment.end_trim
 	var travelled: float = 0.0
@@ -352,7 +440,8 @@ func add_junction_sign(
 			var outward: Vector2 = Vector2(b.x - a.x, b.z - a.z).normalized()
 			# Rechts aus Sicht des auf die Kreuzung zufahrenden Fahrzeugs.
 			var right: Vector2 = Vector2(outward.y, -outward.x)
-			var position: Vector2 = Vector2(at.x, at.z) + right * (segment.width * 0.5 + 0.6)
+			var half: float = _half_at(segment, Vector2(at.x, at.z))
+			var position: Vector2 = Vector2(at.x, at.z) + right * (half + POLE_GAP)
 			if is_free(position, 0.3):
 				add_point(kind, position, outward, ground)
 			return
@@ -382,7 +471,7 @@ func _add_city_limit(position: Vector2, ground: GroundBuilder) -> void:
 		direction = -direction
 	var right: Vector2 = Vector2(-direction.y, direction.x)
 	add_point(
-		WorldTypes.PointKind.CITY_LIMIT, center + right * (segment.width * 0.5 + 1.6),
+		WorldTypes.PointKind.CITY_LIMIT, center + right * (_half_at(segment, center) + 1.6),
 		-direction, ground, village
 	)
 
@@ -392,7 +481,9 @@ func add_point(
 	text: String = ""
 ) -> void:
 	if kind in _ROADSIDE_KINDS:
-		position = beside_roads(position)
+		position = beside_roads(
+			position, _LAMP_CORNER_GAP if kind == WorldTypes.PointKind.LAMP else _CORNER_GAP
+		)
 		if position == Vector2.INF:
 			return
 	var point: WorldPoint = WorldPoint.new()
@@ -404,29 +495,57 @@ func add_point(
 
 
 ## Wie [method off_roads], aber nur außerhalb von Gebäuden.
-func beside_roads(position: Vector2) -> Vector2:
-	var moved: Vector2 = off_roads(position)
+func beside_roads(position: Vector2, corner_gap: float = _CORNER_GAP) -> Vector2:
+	var moved: Vector2 = off_roads(position, corner_gap)
 	return Vector2.INF if moved != Vector2.INF and _is_in_building(moved) else moved
 
 
-## Schiebt eine Stelle von der Fahrbahn an deren Rand. Liefert [constant Vector2.INF],
-## wenn dort kein Platz ist.
-func off_roads(position: Vector2) -> Vector2:
-	const ATTEMPTS: int = 4
+## Schiebt eine Stelle von der Fahrbahn an deren Rand, an Kreuzungen mindestens
+## [param corner_gap] Meter vom Bordstein weg. Liefert [constant Vector2.INF], wenn dort kein
+## Platz ist.
+func off_roads(position: Vector2, corner_gap: float = _CORNER_GAP) -> Vector2:
+	const ATTEMPTS: int = 6
 	for _attempt: int in ATTEMPTS:
-		var moved: Vector2 = position
-		for edge: int in _carriageways.near(position, 9.0):
-			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
-				position, _carriageways.starts[edge], _carriageways.ends[edge]
-			)
-			var half: float = _carriageway_owners[_carriageways.owners[edge]].width * 0.5
-			if closest.distance_to(position) < half + 0.05:
-				moved = closest + closest.direction_to(position) * (half + _ROADSIDE_GAP)
-				break
+		var moved: Vector2 = _off_carriageway(position)
+		if moved == position:
+			moved = _off_crossing(position, corner_gap)
 		if moved == position:
 			return position
 		position = moved
 	return Vector2.INF
+
+
+func _off_carriageway(position: Vector2) -> Vector2:
+	for edge: int in _carriageways.near(position, 9.0):
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
+			position, _carriageways.starts[edge], _carriageways.ends[edge]
+		)
+		var half: float = _carriageway_halves[edge]
+		if closest.distance_to(position) < half + 0.05:
+			return closest + closest.direction_to(position) * (half + _ROADSIDE_GAP)
+	return position
+
+
+## Ausschwenkende Busse überstreichen die Ecken; dort bleibt mehr Platz als an gerader Strecke.
+func _off_crossing(position: Vector2, corner_gap: float) -> Vector2:
+	const REACH: float = 12.0
+	const ROUNDING: float = 0.01
+	var is_inside: bool = _crossings.has(position)
+	var best: float = REACH if is_inside else corner_gap - ROUNDING
+	var result: Vector2 = position
+	for edge: int in _kerbs.near(position, best):
+		var a: Vector2 = _kerbs.starts[edge]
+		var b: Vector2 = _kerbs.ends[edge]
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(position, a, b)
+		var distance: float = closest.distance_to(position)
+		if distance >= best or a.is_equal_approx(b):
+			continue
+		var out: Vector2 = Vector2(a.y - b.y, b.x - a.x).normalized()
+		if ((position - closest).dot(out) > 0.0) == is_inside:
+			continue
+		best = distance
+		result = closest + out * corner_gap
+	return result
 
 
 func _is_in_building(position: Vector2) -> bool:

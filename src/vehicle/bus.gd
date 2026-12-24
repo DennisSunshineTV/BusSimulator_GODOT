@@ -171,7 +171,7 @@ func _physics_process(delta: float) -> void:
 	var is_held: bool = is_held_at_stop or controls.parking_brake or brake_pressure > 0.05
 	var throttle: float = 0.0 if is_held else clampf(controls.throttle, 0.0, 1.0)
 	var torque: float = powertrain.update(
-		throttle, speed / spec.wheel_radius, heading.y, is_held, delta
+		throttle, speed / spec.wheel_radius, front.road_grade(), is_held, delta
 	)
 	_apply_wheel_forces(torque / spec.wheel_radius, delta)
 	_apply_drag(heading)

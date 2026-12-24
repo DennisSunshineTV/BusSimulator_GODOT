@@ -135,17 +135,16 @@ func _draw_streams(streams: StreamSurfaces) -> void:
 
 
 func _pave_road(geometry: RoadGeometry, from: int, to: int) -> void:
-	var half: float = geometry.segment.width * 0.5
-	var left: float = -half - geometry.segment.sidewalk_left - _WALK_GAP
-	var right: float = half + geometry.segment.sidewalk_right + _WALK_GAP
+	var left: float = -geometry.segment.sidewalk_left - _WALK_GAP
+	var right: float = geometry.segment.sidewalk_right + _WALK_GAP
 	for step: int in range(from, to):
 		var outline: PackedVector2Array = []
 		for corner: Vector2 in [
 			Vector2(step, left), Vector2(step, right), Vector2(step + 1, right), Vector2(step + 1, left)
 		] as Array[Vector2]:
-			var place: Vector3 = (
-				geometry.points[int(corner.x)] + geometry.sides[int(corner.x)] * corner.y
-			)
+			var at: int = int(corner.x)
+			var side: float = corner.y + geometry.halves[at] * signf(corner.y)
+			var place: Vector3 = geometry.points[at] + geometry.sides[at] * side
 			outline.append(Vector2(place.x, place.z))
 		fill(outline, Cover.PAVED)
 

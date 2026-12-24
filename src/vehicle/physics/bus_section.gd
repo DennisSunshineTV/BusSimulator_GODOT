@@ -99,6 +99,13 @@ func velocity_at(place: Vector3) -> Vector3:
 	return linear_velocity + angular_velocity.cross(place - global_transform * center_of_mass)
 
 
+## Steigung der Fahrbahn unter den Achsen (Sinus). Das Einnicken des Aufbaus zählt nicht mit.
+func road_grade() -> float:
+	var front: Vector3 = wheels[0].contact() + wheels[1].contact()
+	var rear: Vector3 = wheels[-2].contact() + wheels[-1].contact()
+	return (front - rear).normalized().y
+
+
 func update_suspension(delta: float) -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	for wheel: BusWheel in wheels:

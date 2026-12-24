@@ -37,6 +37,7 @@ const _CLOSING: float = 3.5
 const _SLIVER: float = 0.35
 const _HAIR: float = 0.01
 const _ROAD_GAP: float = 0.02
+const _FENCE_CLEARANCE: float = 1.0
 const _HOUSE_GAP: float = 3.5
 const _BRIDGE_GAP: float = 6.0
 const _SMALLEST_AREA: float = 20.0
@@ -53,6 +54,8 @@ enum Way { PATH, SERVICE, STREET }
 
 var yards: Array[YardData] = []
 var roads: PolygonIndex = PolygonIndex.new()
+## Fahrbahnen mit dem Streifen daneben, in dem kein Zaun stehen darf.
+var roadsides: PolygonIndex = PolygonIndex.new()
 ## Brücken samt ihren Böschungen.
 var bridges: PolygonIndex = PolygonIndex.new()
 ## Kennung ist die Nummer in der Gebäudeliste.
@@ -99,12 +102,19 @@ func _index_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) 
 			tag = Way.SERVICE if segment.road_class == WorldTypes.RoadClass.SERVICE else Way.STREET
 		var last: int = geometry.points.size() - 1
 		for from: int in range(0, last, _ROAD_CHUNK):
-			roads.add(
-				RoadCorridors.of_road(geometry, from, mini(from + _ROAD_CHUNK, last), _ROAD_GAP), tag
-			)
+			var to: int = mini(from + _ROAD_CHUNK, last)
+			roads.add(RoadCorridors.of_road(geometry, from, to, _ROAD_GAP), tag)
+			if segment.is_drivable():
+				roadsides.add(
+					RoadCorridors.of_road(geometry, from, to, _ROAD_GAP, _FENCE_CLEARANCE)
+				)
 	for junction: RoadJunction in junctions:
 		for outline: PackedVector2Array in RoadCorridors.of_junction(junction, _ROAD_GAP):
 			roads.add(outline, Way.STREET)
+		for outline: PackedVector2Array in RoadCorridors.of_junction(
+			junction, _ROAD_GAP, _FENCE_CLEARANCE
+		):
+			roadsides.add(outline)
 
 
 func _add_site(

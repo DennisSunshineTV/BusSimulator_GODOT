@@ -4,29 +4,16 @@ extends TestCase
 const _DRIVE_SECONDS: float = 75.0
 const _GOAL: Vector2 = Vector2(-2404.0, 511.0)
 
-static var _world: WorldData
-static var _index: WorldIndex
-static var _plots: PlotIndex
-static var _materials: WorldMaterials
-
+var _fixture: WorldFixture
 var _drive: BusDrive
 
 
 func _setup(which: BusSpec.Id, start: int) -> void:
-	if _world == null:
-		_world = load(WorldData.PATH)
-		_index = WorldIndex.create(_world)
-		_plots = _index.plots
-		await MaterialLibrary.shared().build(LoadProgress.new(), get_tree())
-		_materials = WorldMaterials.new()
-		_materials.create(_world)
+	_fixture = await WorldFixture.shared(get_tree())
 	GameSession.bus = which
+	GameSession.mode = GameSession.Mode.FREE
 	GameSession.start = start
-	_drive = BusDrive.new()
-	_drive.mirror_environment = Environment.new()
-	add_child(_drive)
-	await _drive.prepare(_world, _index, _plots, _materials)
-	_drive.driver.is_enabled = false
+	_drive = await _fixture.create_drive(self)
 	await _wait_for_ground()
 
 
@@ -57,12 +44,13 @@ func test_every_bus_stands_clear_at_every_start() -> void:
 	for which: int in BusSpec.KEYS.size():
 		await _setup(which as BusSpec.Id, 0)
 		var bus: Bus = _drive.bus
-		for start: GameSession.StartPoint in GameSession.start_points():
-			_drive.move_to_start(start)
+		for number: int in GameSession.start_points().size():
+			GameSession.start = number
+			_drive.move_to_start()
 			await _wait_for_ground()
 			var before: Vector3 = bus.focus()
 			await _seconds(3.0)
-			var label: String = "%s, %s" % [bus.spec.display_name, start.title()]
+			var label: String = "%s, %s" % [bus.spec.display_name, GameSession.current_start().title()]
 			check(bus.focus().distance_to(before) < 0.25, "%s: bleibt stehen" % label)
 			check(bus.speed < 0.02, "%s: in Ruhe" % label)
 			var touched: String = _collision_place()
@@ -74,35 +62,16 @@ func test_every_bus_stands_clear_at_every_start() -> void:
 		_drive.free()
 
 
-## Im Spiel haben die Bildebenen Grundstücke und Bodenhöhen längst berechnet, wenn der Bus
-## eintrifft. Hier läuft die Zeit schneller als in Wirklichkeit.
-func _survey(path: PackedVector3Array) -> void:
-	var tiles: Array[Vector2i] = []
-	var length: float = 0.0
-	for index: int in range(1, path.size()):
-		length += path[index].distance_to(path[index - 1])
-		var tile: Vector2i = WorldStreamer.tile_of(Vector2(path[index].x, path[index].z))
-		if length < _DRIVE_SECONDS * 14.0 and tile not in tiles:
-			tiles.append(tile)
-	var task: int = WorkerThreadPool.add_group_task(
-		func(number: int) -> void:
-			_plots.around(tiles[number])
-			_index.ground_level(tiles[number]),
-		tiles.size(), 4
-	)
-	WorkerThreadPool.wait_for_group_task_completion(task)
-
-
 func test_every_bus_follows_the_road() -> void:
 	for which: int in BusSpec.KEYS.size():
 		await _setup(which as BusSpec.Id, 3)
 		var bus: Bus = _drive.bus
 		var heading: Vector3 = -bus.sections[0].global_basis.z
-		var path: PackedVector3Array = RouteFinder.new(_index).find(
+		var path: PackedVector3Array = RouteFinder.new(_fixture.index).find(
 			Vector2(bus.focus().x, bus.focus().z), Vector2(heading.x, heading.z), _GOAL
 		)
 		check(path.size() > 1000, "Weg nach Ochtendung gefunden (%d Punkte)" % path.size())
-		_survey(path)
+		_fixture.survey(path, _DRIVE_SECONDS * 14.0)
 		var pilot: Autopilot = Autopilot.new(bus, path)
 		pilot.target_speed = 12.0
 		var off_road: PackedStringArray = []

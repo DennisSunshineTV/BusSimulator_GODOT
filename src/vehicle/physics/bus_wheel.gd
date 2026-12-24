@@ -102,6 +102,11 @@ func probe(space: PhysicsDirectSpaceState3D, body: BusSection, delta: float) -> 
 		_normal = frame.basis.y
 
 
+## Aufstandspunkt auf dem Boden.
+func contact() -> Vector3:
+	return _contact
+
+
 ## Federkraft; [param roll] ist die Mehrkraft des Stabilisators.
 func update_load(roll: float, delta: float) -> void:
 	if not is_grounded:

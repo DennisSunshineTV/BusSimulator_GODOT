@@ -26,8 +26,8 @@ func test_roads_and_houses_stay_clear() -> void:
 			continue
 		# Sackgassen enden genau auf dem Hofrand, deshalb ohne die Endpunkte.
 		for step: int in range(1, geometry.points.size() - 1, 2):
-			for side: float in [-0.45, 0.0, 0.45] as Array[float]:
-				var place: Vector3 = geometry.points[step] + geometry.sides[step] * geometry.segment.width * side
+			for side: float in [-0.9, 0.0, 0.9] as Array[float]:
+				var place: Vector3 = geometry.points[step] + geometry.sides[step] * geometry.halves[step] * side
 				on_road += 1 if _index.yard_at(Vector2(place.x, place.z)) != null else 0
 	# An engen Biegungen darf eine Ecke den Fahrbahnrand streifen.
 	check(on_road <= 2, "%d Fahrbahnpunkte unter Höfen" % on_road)
@@ -140,7 +140,7 @@ func test_goods_and_fences_keep_off_the_road() -> void:
 				var spot: RoadSpot = _index.road_spot((line[index - 1] + line[index]) * 0.5, 5.0)
 				if spot == null or spot.distance < 1.0 or spot.distance > spot.geometry.length() - 1.0:
 					continue
-				fenced += 1 if absf(spot.offset) < spot.geometry.segment.width * 0.5 else 0
+				fenced += 1 if absf(spot.offset) < spot.half() else 0
 	check(length > 10000.0, "%.0f m Zaun" % length)
 	check_equal(fenced, 0, "Zäune auf der Fahrbahn")
 

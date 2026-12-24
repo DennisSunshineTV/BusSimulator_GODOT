@@ -184,14 +184,14 @@ func _room_before(middle: Vector3, out: Vector3, wanted: float) -> float:
 	var nearest: RoadSpot = _index.road_spot(Vector2(middle.x, middle.z), 8.0)
 	if (
 		nearest == null
-		or absf(nearest.offset) - nearest.geometry.segment.width * 0.5 - 0.2 > wanted
+		or absf(nearest.offset) - nearest.half() - 0.2 > wanted
 	):
 		return wanted
 	var room: float = 0.0
 	while room < wanted:
 		var place: Vector3 = middle + out * (room + PROBE)
 		var spot: RoadSpot = _index.road_spot(Vector2(place.x, place.z), 8.0)
-		if spot != null and absf(spot.offset) < spot.geometry.segment.width * 0.5 + 0.2:
+		if spot != null and absf(spot.offset) < spot.half() + 0.2:
 			return room
 		room += PROBE
 	return wanted

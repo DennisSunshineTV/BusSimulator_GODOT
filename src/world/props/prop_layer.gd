@@ -45,7 +45,7 @@ class Site:
 		var lift: Vector3 = Vector3.UP * 0.012 - origin
 		markings.add_quad(
 			to - side + lift, to + side + lift, from + side + lift, from - side + lift,
-			Rect2(0.0, 0.0, 1.0, 1.0), _MARKING
+			Rect2(0.0, 0.0, 1.0, 1.0), MARKING
 		)
 
 	## Trägt für neue Mauerteile den Baustoff nach.
@@ -64,7 +64,7 @@ const _WHITE: Color = Color(0.86, 0.86, 0.84)
 const _BLACK: Color = Color(0.05, 0.05, 0.05)
 const _LAMP_GRAY: Color = Color(0.42, 0.46, 0.45)
 const _TIMBER: Color = Color(0.42, 0.29, 0.17)
-const _MARKING: Color = Color(0.8, 0.8, 0.77)
+const MARKING: Color = Color(0.8, 0.8, 0.77)
 const _DELINEATOR_SPACING: float = 50.0
 const _RAIL_POST_SPACING: float = 4.0
 
@@ -95,9 +95,10 @@ func build_site(tile: Vector2i) -> Site:
 	var site: Site = Site.new(Vector3(corner.x, 0.0, corner.y))
 	_add_points(site, tile)
 	for platform: StopPlatform in WorldIndex.items(_index.platforms, tile):
-		StopMesher.new(site, platform).build()
+		StopMesher.new(site, platform, _world).build()
 	for part: Vector3i in WorldIndex.items(_index.roads, tile):
 		_add_roadside(site, _index.geometries[part.x], part.y, part.z)
+		LaneArrows.new(site, _index.geometries[part.x]).add(part.y, part.z)
 	for entry: Array in WorldIndex.items(_index.lines, tile):
 		var line: LinearFeature = entry[0]
 		var step: int = entry[1]
@@ -145,7 +146,7 @@ func _add_points(site: Site, tile: Vector2i) -> void:
 	for point: WorldPoint in WorldIndex.items(_index.points, tile):
 		match point.kind:
 			WorldTypes.PointKind.LAMP:
-				_add_lamp(site, _foot(_clear_of_road(point)), point.facing)
+				_add_lamp(site, _foot(point.position), point.facing)
 			WorldTypes.PointKind.BENCH:
 				_add_bench(site, _foot(point.position), point.facing)
 			WorldTypes.PointKind.CROSSING:
@@ -159,13 +160,6 @@ func _add_points(site: Site, tile: Vector2i) -> void:
 				site.signs.add(point, _foot(point.position), stacked)
 				if point.kind == WorldTypes.PointKind.STREET_NAME:
 					last_name_place = point.position
-
-
-## Rückt Laternen von der Bordsteinkante ab, damit ausschwenkende Busse vorbeikommen.
-func _clear_of_road(point: WorldPoint) -> Vector3:
-	const SETBACK: float = 0.4
-	var place: Vector3 = point.position - Vector3(point.facing.x, 0.0, point.facing.y) * SETBACK
-	return point.position if _index.is_inside_building(Vector2(place.x, place.z)) else place
 
 
 func _add_lamp(site: Site, foot: Vector3, facing: Vector2) -> void:
@@ -215,13 +209,13 @@ func _add_zebra(site: Site, point: WorldPoint) -> void:
 	var spot: RoadSpot = _index.road_spot(Vector2(point.position.x, point.position.z), 9.0)
 	if spot == null:
 		return
-	var width: float = spot.geometry.segment.width
+	var width: float = spot.half() * 2.0
 	var count: int = floori(width)
 	for stripe: int in count:
 		var side: float = (stripe - (count - 1) * 0.5) * 1.0
 		site.add_stripe(spot.at(-2.0, side), spot.at(2.0, side), 0.5)
 	for side: float in [-1.0, 1.0] as Array[float]:
-		var place: Vector3 = spot.at(-side * 2.6, side * (width * 0.5 + 0.45))
+		var place: Vector3 = spot.at(-side * 2.6, side * (width * 0.5 + 0.8))
 		site.signs.add_crossing_sign(_foot(place), -spot.heading() * side)
 
 
@@ -243,13 +237,18 @@ func _add_roadside(site: Site, geometry: RoadGeometry, from: int, to: int) -> vo
 			continue
 		for step: int in range(from + 1, to + 1):
 			var middle: float = (geometry.distances[step - 1] + geometry.distances[step]) * 0.5
-			if _needs_rail(geometry, middle, side, is_motorway):
+			# Vor Bussteigen und Gehwegen stünde sie den Leuten im Weg.
+			if _needs_rail(geometry, middle, side, is_motorway) and not (
+				[geometry.distances[step - 1], middle, geometry.distances[step]].any(
+					func(at: float) -> bool: return _is_paved_beside(geometry, at, side)
+				)
+			):
 				_add_rail(site, geometry, step, side)
 
 
 ## Leitpfosten (Zeichen 620): links zwei runde, rechts ein eckiger Rückstrahler.
 func _add_delineator(site: Site, geometry: RoadGeometry, distance: float, side: float) -> void:
-	var place: Vector3 = geometry.sample(distance, side * (geometry.segment.width * 0.5 + 0.75))
+	var place: Vector3 = geometry.sample(distance, side * (geometry.half_at(distance) + 0.75))
 	var ahead: Vector3 = (geometry.sample(distance + 1.0, 0.0) - geometry.sample(distance - 1.0, 0.0)).normalized()
 	ahead.y = 0.0
 	var right: Vector3 = ahead.cross(Vector3.UP).normalized()
@@ -271,10 +270,10 @@ func _add_delineator(site: Site, geometry: RoadGeometry, distance: float, side: 
 
 ## Ob neben der Fahrbahn ein Warteplatz oder Gehweg liegt.
 func _is_paved_beside(geometry: RoadGeometry, distance: float, side: float) -> bool:
-	var edge: Vector3 = geometry.sample(distance, side * (geometry.segment.width * 0.5 + 0.75))
+	var edge: Vector3 = geometry.sample(distance, side * (geometry.half_at(distance) + 0.75))
 	var spot: RoadSpot = _index.road_spot(Vector2(edge.x, edge.z), 9.0)
 	return (
-		spot != null and absf(spot.offset) > spot.geometry.segment.width * 0.5
+		spot != null and absf(spot.offset) > spot.half()
 		and not is_nan(spot.standing_height(_index.kerb_plan(WorldStreamer.tile_of(Vector2(edge.x, edge.z)))))
 	)
 
@@ -283,18 +282,18 @@ func _is_paved_beside(geometry: RoadGeometry, distance: float, side: float) -> b
 func _needs_rail(geometry: RoadGeometry, distance: float, side: float, is_motorway: bool) -> bool:
 	if is_motorway and side < 0.0:
 		return true
-	var half: float = geometry.segment.width * 0.5
+	var half: float = geometry.half_at(distance)
 	var edge: Vector3 = geometry.sample(distance, side * half)
 	var beyond: Vector3 = geometry.sample(distance, side * (half + 7.0))
 	return edge.y - _world.height_at(Vector2(beyond.x, beyond.z)) > (1.6 if is_motorway else 2.6)
 
 
 func _add_rail(site: Site, geometry: RoadGeometry, step: int, side: float) -> void:
-	var offset: float = side * (geometry.segment.width * 0.5 + 0.5)
+	const GAP: float = 0.5
 	var from: float = geometry.distances[step - 1]
 	var to: float = geometry.distances[step]
-	var a: Vector3 = geometry.sample(from, offset) - site.origin
-	var b: Vector3 = geometry.sample(to, offset) - site.origin
+	var a: Vector3 = geometry.sample(from, side * (geometry.halves[step - 1] + GAP)) - site.origin
+	var b: Vector3 = geometry.sample(to, side * (geometry.halves[step] + GAP)) - site.origin
 	var toward: Vector3 = (geometry.sample(from, 0.0) - geometry.sample(from, side)).normalized()
 	# Doppelwelle: vier schräge Bahnen übereinander.
 	var profile: PackedVector2Array = [
@@ -308,7 +307,7 @@ func _add_rail(site: Site, geometry: RoadGeometry, step: int, side: float) -> vo
 		site.metal.add_quad(b + high, a + high, a + low, b + low, Rect2(0.0, 0.0, 1.0, 1.0))
 	var next: float = ceilf(from / _RAIL_POST_SPACING) * _RAIL_POST_SPACING
 	while next < to:
-		var foot: Vector3 = geometry.sample(next, offset) - site.origin
+		var foot: Vector3 = geometry.sample(next, side * (geometry.half_at(next) + GAP)) - site.origin
 		site.metal.add_tube(
 			foot + Vector3.DOWN * 0.7 - toward * 0.05, foot + Vector3.UP * 0.72 - toward * 0.05, 0.05, 0.05, 4
 		)

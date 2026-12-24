@@ -14,8 +14,11 @@ var quality: String = ""
 var scene: String = ""
 ## Fährt sofort mit diesem Bus los: solo, gelenk, doppelgelenk oder reise.
 var bus: String = ""
-## Startpunkt der Fahrt, etwa plaidter oder bahnhof.
+## Startpunkt der freien Fahrt, etwa plaidter oder bahnhof.
 var start: String = ""
+## Liniennummer für eine Fahrt nach Fahrplan und Teil des Fahrtziels, etwa 350 und koblenz.
+var line: String = ""
+var direction: String = ""
 ## Uhrzeit als Stunde oder „hh:mm“; leer übernimmt die Einstellung.
 var time: String = ""
 ## Wetter: wechselhaft, sonnig, heiter, bedeckt, regen, starkregen, nebel oder schnee.
@@ -29,6 +32,8 @@ var run_tests: bool = false
 var suite: String = ""
 ## Nur Testdateien, deren Name diesen Text enthält.
 var only: String = ""
+## Teil der Testdateien, etwa 2/3; leer nimmt alle.
+var share: String = ""
 
 static var _current: LaunchOptions
 
@@ -60,6 +65,10 @@ static func parse(arguments: PackedStringArray) -> LaunchOptions:
 				options.bus = value
 			"--start":
 				options.start = value
+			"--line":
+				options.line = value
+			"--direction":
+				options.direction = value
 			"--time":
 				options.time = value
 			"--weather":
@@ -76,6 +85,8 @@ static func parse(arguments: PackedStringArray) -> LaunchOptions:
 				options.suite = value
 			"--only":
 				options.only = value
+			"--share":
+				options.share = value
 			_:
 				GameLog.warning("Start", "Unbekanntes Argument: %s" % argument)
 	return options

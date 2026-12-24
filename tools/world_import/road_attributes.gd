@@ -44,9 +44,24 @@ const _SURFACES: Dictionary[String, WorldTypes.Surface] = {
 	"pebblestone": WorldTypes.Surface.GRAVEL,
 	"unpaved": WorldTypes.Surface.GRAVEL,
 }
-## Kraftfahrzeugspur einer Autobahn und beide Seitenstreifen zusammen.
-const _MOTORWAY_LANE: float = 3.75
-const _MOTORWAY_SHOULDERS: float = 3.5
+const _ARROWS: Dictionary[String, WorldTypes.Arrow] = {
+	"left": WorldTypes.Arrow.LEFT,
+	"slight_left": WorldTypes.Arrow.LEFT,
+	"through": WorldTypes.Arrow.THROUGH,
+	"right": WorldTypes.Arrow.RIGHT,
+	"slight_right": WorldTypes.Arrow.RIGHT,
+	"left;through": WorldTypes.Arrow.THROUGH_LEFT,
+	"through;left": WorldTypes.Arrow.THROUGH_LEFT,
+	"through;right": WorldTypes.Arrow.THROUGH_RIGHT,
+	"through;slight_right": WorldTypes.Arrow.THROUGH_RIGHT,
+	"merge_to_left": WorldTypes.Arrow.MERGE_LEFT,
+	"merge_to_right": WorldTypes.Arrow.MERGE_RIGHT,
+}
+## Schlüssel, den Wege mit Linienverkehr beim Import erhalten.
+const BUS_TAG: String = "bus_line"
+## Mindestbreiten, damit zwei Busse aneinander vorbei- und einer um Kurven kommt.
+const _BUS_ROAD: float = 6.0
+const _BUS_LANE: float = 4.5
 
 
 static func is_road(way: OsmExtract.Way) -> bool:
@@ -71,6 +86,7 @@ static func create_segment(way: OsmExtract.Way) -> RoadSegment:
 		or (segment.road_class == WorldTypes.RoadClass.LINK and way.tag("oneway") != "no")
 	)
 	segment.lanes = _lanes_of(way, segment)
+	_set_arrows(way, segment)
 	segment.width = _width_of(way, segment)
 	segment.lit = way.tag("lit") == "yes"
 	segment.bridge = way.tag("bridge") not in ["", "no"]
@@ -88,8 +104,38 @@ static func merge_key(way: OsmExtract.Way, segment: RoadSegment) -> String:
 		segment.road_class, segment.surface, segment.width, segment.lanes, segment.oneway,
 		segment.name, segment.ref, segment.speed_limit, segment.lit, segment.bridge,
 		segment.tunnel, way.tag("layer"), way.tag("sidewalk"), way.tag("sidewalk:both"),
-		way.tag("junction")
+		way.tag("junction"), way.tag(BUS_TAG), segment.arrows_forward, segment.arrows_backward
 	])
+
+
+## Ob sich beide Richtungen unterscheiden. Solche Abschnitte dürfen nicht umgedreht werden.
+static func is_lopsided(segment: RoadSegment) -> bool:
+	var sidewalk: String = segment.get_meta(&"sidewalk", "")
+	return (
+		not segment.arrows_forward.is_empty() or not segment.arrows_backward.is_empty()
+		or sidewalk in ["left", "right"]
+	)
+
+
+## Straßen mit drei Fahrstreifen haben in der Mitte einen Abbiegestreifen für eine Richtung.
+static func _set_arrows(way: OsmExtract.Way, segment: RoadSegment) -> void:
+	if segment.oneway:
+		segment.arrows_forward = _arrows_of(way.tag("turn:lanes"), segment.lanes)
+	elif segment.lanes == 3 and RoadLanes.has_centre_line(segment):
+		if way.tag("lanes:backward") == "2":
+			segment.arrows_backward = _arrows_of(way.tag("turn:lanes:backward"), 2)
+		else:
+			segment.arrows_forward = _arrows_of(way.tag("turn:lanes:forward"), 2)
+
+
+## Ein Pfeil je Fahrstreifen von links nach rechts; leer, wenn es nur einen gibt.
+static func _arrows_of(tag: String, lanes: int) -> PackedByteArray:
+	var result: PackedByteArray = []
+	var parts: PackedStringArray = tag.split("|")
+	for lane: int in lanes if lanes > 1 else 0:
+		var part: String = parts[lane] if lane < parts.size() else ""
+		result.append(_ARROWS[part] if _ARROWS.has(part) else WorldTypes.Arrow.NONE)
+	return result
 
 
 static func _surface_of(
@@ -133,9 +179,19 @@ static func _width_of(way: OsmExtract.Way, segment: RoadSegment) -> float:
 	var tag: String = way.tag("width").trim_suffix("m").strip_edges()
 	if tag.is_valid_float() and tag.to_float() >= 1.0:
 		return clampf(tag.to_float(), 1.0, 25.0)
+	var usual: float = _usual_width(way, segment)
+	if way.tags.has(BUS_TAG):
+		return maxf(usual, _BUS_LANE if segment.oneway else _BUS_ROAD)
+	return usual
+
+
+static func _usual_width(way: OsmExtract.Way, segment: RoadSegment) -> float:
 	match segment.road_class:
 		WorldTypes.RoadClass.MOTORWAY:
-			return segment.lanes * _MOTORWAY_LANE + _MOTORWAY_SHOULDERS
+			return (
+				segment.lanes * RoadLanes.MOTORWAY_LANE
+				+ RoadLanes.MOTORWAY_STRIP + RoadLanes.MOTORWAY_SHOULDER
+			)
 		WorldTypes.RoadClass.LINK:
 			return 5.5 if segment.lanes == 1 else segment.lanes * 3.5 + 1.0
 		WorldTypes.RoadClass.MAIN:

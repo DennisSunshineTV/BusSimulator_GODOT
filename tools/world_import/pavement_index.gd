@@ -22,7 +22,9 @@ const _REACH: float = 9.0
 var _segments: Array[RoadSegment]
 var _junctions: Array[RoadJunction]
 var _roads: EdgeIndex = EdgeIndex.new()
+## Höhen und halbe Breiten an beiden Enden jeder Strecke.
 var _road_heights: PackedVector2Array = []
+var _road_halves: PackedVector2Array = []
 var _road_places: PackedByteArray = []
 var _outlines: Array[PackedVector2Array] = []
 var _corners: Array[Array] = []
@@ -37,10 +39,12 @@ func _init(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void
 		if not segment.is_drivable():
 			continue
 		# Den Rest bis zur Mitte bildet die Kreuzung.
-		var line: PackedVector3Array = RoadGeometry.create(segment).points
+		var geometry: RoadGeometry = RoadGeometry.create(segment)
+		var line: PackedVector3Array = geometry.points
 		for index: int in range(1, line.size()):
 			_roads.add(_flat(line[index - 1]), _flat(line[index]), number)
 			_road_heights.append(Vector2(line[index - 1].y, line[index].y))
+			_road_halves.append(Vector2(geometry.halves[index - 1], geometry.halves[index]))
 			_road_places.append(
 				(_FIRST if index == 1 else 0) + (_LAST if index == line.size() - 1 else 0)
 			)
@@ -81,6 +85,8 @@ func height_at(place: Vector3) -> float:
 
 func _road_height_at(place: Vector3) -> float:
 	var flat: Vector2 = _flat(place)
+	var nearest: float = INF
+	var result: float = NAN
 	for edge: int in _roads.near(flat, _REACH):
 		var a: Vector2 = _roads.starts[edge]
 		var b: Vector2 = _roads.ends[edge]
@@ -89,17 +95,23 @@ func _road_height_at(place: Vector3) -> float:
 			continue
 		if along > 1.001 and _road_places[edge] & _LAST != 0:
 			continue
-		var closest: Vector2 = a.lerp(b, clampf(along, 0.0, 1.0))
+		along = clampf(along, 0.0, 1.0)
+		var closest: Vector2 = a.lerp(b, along)
+		if closest.distance_to(flat) >= nearest:
+			continue
 		var road: RoadSegment = _segments[_roads.owners[edge]]
 		var is_right: bool = (b - a).cross(flat - a) > 0.0
 		var walk: float = road.sidewalk_right if is_right else road.sidewalk_left
-		var beyond: float = closest.distance_to(flat) - road.width * 0.5
+		var beyond: float = closest.distance_to(flat) - lerpf(
+			_road_halves[edge].x, _road_halves[edge].y, along
+		)
 		if beyond > walk:
 			continue
-		var height: float = lerpf(_road_heights[edge].x, _road_heights[edge].y, clampf(along, 0.0, 1.0))
+		var height: float = lerpf(_road_heights[edge].x, _road_heights[edge].y, along)
 		if absf(height - place.y) < _SAME_LEVEL:
-			return height + (RoadsideMesher.walk_height(walk, 1.0, beyond) if beyond > 0.0 else 0.0)
-	return NAN
+			nearest = closest.distance_to(flat)
+			result = height + (RoadsideMesher.walk_height(walk, 1.0, beyond) if beyond > 0.0 else 0.0)
+	return result
 
 
 static func _corners_of(junction: RoadJunction) -> Array[CornerWalk]:

@@ -16,6 +16,8 @@ var sides: PackedVector3Array = []
 ## Senkrecht zur Fahrbahn, folgt der Steigung.
 var ups: PackedVector3Array = []
 var distances: PackedFloat32Array = []
+## Halbe Fahrbahnbreite je Punkt.
+var halves: PackedFloat32Array = []
 
 
 static func create(source: RoadSegment) -> RoadGeometry:
@@ -25,7 +27,10 @@ static func create(source: RoadSegment) -> RoadGeometry:
 	geometry._trim(source.points, source.start_trim, source.end_trim)
 	if source.is_drivable():
 		geometry._round_curves()
+		geometry._refine_tapers()
 	geometry._orient()
+	for distance: float in geometry.distances:
+		geometry.halves.append(source.width_at(distance, geometry.length() - distance) * 0.5)
 	return geometry
 
 
@@ -104,6 +109,29 @@ func _round_curves() -> void:
 		_append(b)
 
 
+## Teilt lange Stücke, wo sich die Breite ändert, damit der Rand dort weich verläuft.
+func _refine_tapers() -> void:
+	const PARTS: float = 6.0
+	if segment.start_taper <= 0.0 and segment.end_taper <= 0.0:
+		return
+	var source: PackedVector3Array = points
+	var places: PackedFloat32Array = distances
+	points = []
+	distances = []
+	_append(source[0])
+	for index: int in range(1, source.size()):
+		var length_here: float = places[index] - places[index - 1]
+		var longest: float = length_here
+		if places[index - 1] < segment.start_taper:
+			longest = minf(longest, segment.start_taper / PARTS)
+		if places[index] > places[-1] - segment.end_taper:
+			longest = minf(longest, segment.end_taper / PARTS)
+		var parts: int = ceili(length_here / longest)
+		for part: int in range(1, parts):
+			_append(source[index - 1].lerp(source[index], part / float(parts)))
+		_append(source[index])
+
+
 func _direction_at(index: int) -> Vector3:
 	var last: int = points.size() - 1
 	var direction: Vector3 = (
@@ -137,6 +165,14 @@ func sample(distance: float, side: float) -> Vector3:
 	var share: float = (distance - distances[index - 1]) / length_here
 	var center: Vector3 = points[index - 1].lerp(points[index], share)
 	return center + sides[index - 1].lerp(sides[index], clampf(share, 0.0, 1.0)) * side
+
+
+## Halbe Fahrbahnbreite in [param distance] Metern Strecke.
+func half_at(distance: float) -> float:
+	var index: int = clampi(distances.bsearch(distance), 1, points.size() - 1)
+	var length_here: float = maxf(distances[index] - distances[index - 1], 0.001)
+	var share: float = clampf((distance - distances[index - 1]) / length_here, 0.0, 1.0)
+	return lerpf(halves[index - 1], halves[index], share)
 
 
 ## Querrichtung nach rechts. Zwischen zwei Punkten etwas kürzer als 1, damit der Rand gerade bleibt.

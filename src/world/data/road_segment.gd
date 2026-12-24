@@ -35,10 +35,60 @@ extends Resource
 ## Wartepflicht gegenüber der kreuzenden Straße am jeweiligen Ende.
 @export var yields_at_start: bool = false
 @export var yields_at_end: bool = false
+## Breite an Anfang und Ende, wo die Fahrbahn in einen breiteren Abschnitt übergeht, und die
+## Strecke, auf der sie sich dorthin aufweitet; 0 ohne Übergang.
+@export var start_width: float = 0.0
+@export var end_width: float = 0.0
+@export var start_taper: float = 0.0
+@export var end_taper: float = 0.0
+## Pfeile ([enum WorldTypes.Arrow]) der Fahrstreifen in Richtung der Punkte und dagegen, von
+## links nach rechts. Leer, wo es nur einen Fahrstreifen gibt.
+@export var arrows_forward: PackedByteArray
+@export var arrows_backward: PackedByteArray
 
 
 func is_drivable() -> bool:
 	return WorldTypes.is_drivable(road_class)
+
+
+## Rang an Kreuzungen, je kleiner, desto wichtiger. Auf- und Abfahrten ordnen sich den Straßen
+## unter, die sie verbinden.
+func rank() -> float:
+	return WorldTypes.RoadClass.MINOR + 0.5 if road_class == WorldTypes.RoadClass.LINK else float(road_class)
+
+
+## Breite an einer Stelle, die von den sichtbaren Enden [param behind] und [param ahead] Meter
+## entfernt ist.
+func width_at(behind: float, ahead: float) -> float:
+	var result: float = width
+	if start_width > 0.0:
+		result += (start_width - width) * smoothstep(start_taper, 0.0, behind)
+	if end_width > 0.0:
+		result += (end_width - width) * smoothstep(end_taper, 0.0, ahead)
+	return result
+
+
+## Breite am sichtbaren Anfang oder Ende.
+func width_at_end(at_end: bool) -> float:
+	var wanted: float = end_width if at_end else start_width
+	return wanted if wanted > 0.0 else width
+
+
+## Größte Breite im ganzen Verlauf.
+func widest() -> float:
+	return maxf(width, maxf(start_width, end_width))
+
+
+## Halbe Breite an jedem Punkt der Mittellinie.
+func halves() -> PackedFloat32Array:
+	var result: PackedFloat32Array = []
+	var visible: float = length() - start_trim - end_trim
+	var along: float = -start_trim
+	for index: int in points.size():
+		if index > 0:
+			along += points[index - 1].distance_to(points[index])
+		result.append(width_at(along, visible - along) * 0.5)
+	return result
 
 
 func length() -> float:

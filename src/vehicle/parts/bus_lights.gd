@@ -6,11 +6,14 @@ const _WARM: Color = Color(1.0, 0.93, 0.82)
 const _BEAM_ENERGY: float = 85.0
 ## Nachts ist das Bild stark aufgehellt; am Tag geht der Lichtkegel im Umgebungslicht unter.
 const _BEAM_ENERGY_AT_DAY: float = 7.0
+const _ENTRY_ENERGY: float = 1.5
 
 var _materials: BusMaterials
 var _beam: SpotLight3D
 var _cabin: Array[OmniLight3D] = []
 var _reverse: SpotLight3D
+## Einstiegsleuchten außen über den Türen.
+var _entries: Array[SpotLight3D] = []
 
 
 static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
@@ -49,7 +52,22 @@ static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
 			lamp.position = Vector3(0.0, plans[index].shape.roof - 0.4, plans[index].z(station))
 			model.bodies[index].add_child(lamp)
 			lights._cabin.append(lamp)
+	lights._add_entries(plans, model)
 	return lights
+
+
+## Sie beleuchten den Bordstein vor der offenen Tür.
+func _add_entries(plans: Array[BodyPlan], model: BusModel) -> void:
+	const OUTSIDE: float = 0.06
+	for door: BusSpec.Door in model.spec.doors:
+		var section: int = model.spec.segment_of(door.station)
+		var light: SpotLight3D = _spot(68.0, 5.0, _ENTRY_ENERGY)
+		light.position = Vector3(BusSpec.WIDTH * 0.5 + OUTSIDE, door.top + 0.12, plans[section].z(door.station))
+		light.rotation_degrees = Vector3(-72.0, -90.0, 0.0)
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 60.0
+		model.bodies[section].add_child(light)
+		_entries.append(light)
 
 
 func _spot(angle: float, reach: float, energy: float) -> SpotLight3D:
@@ -126,4 +144,7 @@ func show_state(bus: Bus) -> void:
 	_adapt_beam()
 	for lamp: OmniLight3D in _cabin:
 		lamp.visible = equipment.cabin_light
+	for door: int in _entries.size():
+		_entries[door].visible = equipment.cabin_light and equipment.door_opening[door] > 0.0
+		_entries[door].light_energy = _ENTRY_ENERGY * minf(equipment.door_opening[door] * 3.0, 1.0)
 	_reverse.visible = is_reversing and equipment.low_beam

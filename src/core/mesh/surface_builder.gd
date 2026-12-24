@@ -14,6 +14,8 @@ var uvs: PackedVector2Array = []
 var colors: PackedColorArray = []
 ## Vier frei belegbare Werte je Eckpunkt (CUSTOM0 im Shader).
 var custom: PackedFloat32Array = []
+## Zweite Texturkoordinate; fehlt sie, gilt (0, 0).
+var second_uvs: PackedVector2Array = []
 var indices: PackedInt32Array = []
 
 
@@ -34,6 +36,12 @@ func add_custom(value: Vector4) -> void:
 	custom.append(value.y)
 	custom.append(value.z)
 	custom.append(value.w)
+
+
+## Zweite Texturkoordinate des zuletzt ergänzten Punkts.
+func add_second_uv(value: Vector2) -> void:
+	second_uvs.resize(vertices.size())
+	second_uvs[-1] = value
 
 
 func add_triangle(a: int, b: int, c: int) -> void:
@@ -83,6 +91,9 @@ func append_to(mesh: ArrayMesh, material: Material, with_tangents: bool = false)
 	if not custom.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM0] = custom
 		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not second_uvs.is_empty():
+		second_uvs.resize(vertices.size())
+		arrays[Mesh.ARRAY_TEX_UV2] = second_uvs
 	if with_tangents:
 		arrays[Mesh.ARRAY_TANGENT] = tangents()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)

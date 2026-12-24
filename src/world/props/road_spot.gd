@@ -10,6 +10,11 @@ var distance: float
 var offset: float
 
 
+## Halbe Fahrbahnbreite an dieser Stelle.
+func half() -> float:
+	return geometry.half_at(distance)
+
+
 ## Punkt auf der Fahrbahnebene, [param along] Meter weiter und [param side] Meter
 ## rechts der Achse.
 func at(along: float, side: float) -> Vector3:
@@ -25,7 +30,7 @@ func heading() -> Vector3:
 func walk_edge() -> Vector2:
 	var segment: RoadSegment = geometry.segment
 	var walk: float = segment.sidewalk_right if offset > 0.0 else segment.sidewalk_left
-	var edge: Vector3 = at(0.0, signf(offset) * (segment.width * 0.5 + walk))
+	var edge: Vector3 = at(0.0, signf(offset) * (half() + walk))
 	return Vector2(edge.x, edge.z)
 
 
@@ -33,7 +38,7 @@ func walk_edge() -> Vector2:
 ## weder auf der Fahrbahn noch auf dem Gehweg liegt.
 func standing_height(kerbs: KerbPlan) -> float:
 	var segment: RoadSegment = geometry.segment
-	var beyond: float = absf(offset) - segment.width * 0.5
+	var beyond: float = absf(offset) - half()
 	var surface: float = at(0.0, 0.0).y
 	if beyond <= 0.0:
 		return surface
