@@ -52,6 +52,8 @@ var buildings: Array[BuildingData] = []
 var points: Array[WorldPoint] = []
 var bus_stops: Array[BusStop] = []
 var bus_routes: Array[BusRoute] = []
+## Verrohrte Bachstücke unter Straßen und Orten.
+var stream_tunnels: Array[PackedVector2Array] = []
 var lines: Array[LinearFeature] = []
 var water_areas: Array[PackedVector2Array] = []
 var building_edges: EdgeIndex = EdgeIndex.new()
@@ -144,6 +146,10 @@ func fit_roads(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
 
 func collect_lines(ground: GroundBuilder) -> void:
 	for way: OsmExtract.Way in _extract.ways.values():
+		if way.tag("waterway") in ["stream", "ditch", "drain", "river"] and way.tag("tunnel") not in ["", "no"]:
+			var tunnel: PackedVector2Array = _extract.line_of(way)
+			if tunnel.size() > 1:
+				stream_tunnels.append(tunnel)
 		var kind: int = _line_kind(way)
 		if kind < 0:
 			continue

@@ -138,7 +138,7 @@ func _create_layers() -> Array[TileLayer]:
 		FixtureLayer.new(data, index, _materials, 340.0),
 		CarLayer.new(CarPlacer.new(data, index, _plots), 300.0),
 		PowerLayer.new(data, index, _materials, 3000.0),
-		WaterLayer.new(data, index, _materials.water, 1200.0),
+		WaterLayer.new(index, _materials, 1200.0),
 	]
 
 

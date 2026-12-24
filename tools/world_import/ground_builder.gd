@@ -8,7 +8,6 @@ const _CORE_MARGIN: float = 3.0
 const _SLOPE_WIDTH: float = 12.0
 const _CORE_WEIGHT: float = 1000.0
 const _BRIDGE_CLEARANCE: float = 0.5
-const _STREAM_DEPTH: float = 0.9
 ## Später Genanntes überdeckt Früheres.
 const _LAYERS: Array[Dictionary] = [
 	{"landuse": ["residential", "farmyard", "cemetery", "religious", "allotments", "construction"],
@@ -202,13 +201,8 @@ func _lower_to(limit: Vector3, before: PackedFloat32Array) -> void:
 	const LEAST_WEIGHT: float = 0.15
 	const DEEPEST: float = 0.45
 	var local: Vector2 = (Vector2(limit.x, limit.z) - raster.origin) / raster.step
-	var column: int = clampi(floori(local.x), 0, raster.size.x - 2)
-	var row: int = clampi(floori(local.y), 0, raster.size.y - 2)
-	var part: Vector2 = local - Vector2(column, row)
-	var near: int = row * raster.size.x + column
-	var far: int = near + raster.size.x + 1
-	var side: int = near + 1 if part.x > part.y else near + raster.size.x
-	var corners: PackedInt32Array = [near, far, side]
+	var part: Vector2 = local - local.floor()
+	var corners: PackedInt32Array = triangle_at(Vector2(limit.x, limit.z))
 	var weights: PackedFloat32Array = [
 		1.0 - maxf(part.x, part.y), minf(part.x, part.y), absf(part.x - part.y)
 	]
@@ -223,23 +217,21 @@ func _lower_to(limit: Vector3, before: PackedFloat32Array) -> void:
 				heights[corner] = maxf(heights[corner] - excess / free, before[corner] - DEEPEST)
 
 
-func carve_streams(streams: Array[LinearFeature]) -> void:
-	var depths: PackedFloat32Array = []
-	depths.resize(heights.size())
-	for stream: LinearFeature in streams:
-		var half: float = stream.width * 0.5
-		for index: int in range(1, stream.points.size()):
-			var a: Vector3 = stream.points[index - 1]
-			var b: Vector3 = stream.points[index]
-			raster.visit_near_line(
-				Vector2(a.x, a.z), Vector2(b.x, b.z), half + 6.0,
-				func(cell: int, distance: float, _along: float) -> void:
-					var depth: float = _STREAM_DEPTH * (1.0 - smoothstep(half, half + 6.0, distance))
-					depths[cell] = maxf(depths[cell], depth)
-			)
-	for cell: int in heights.size():
-		if ground[cell] & WorldData.OCCUPIED_BIT == 0:
-			heights[cell] -= depths[cell]
+## Ob Straße, Hof oder Gebäude die Stelle belegt.
+func is_occupied(place: Vector2) -> bool:
+	var cell: Vector2i = Vector2i(((place - raster.origin) / raster.step).round())
+	cell = cell.clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
+	return ground[cell.y * raster.size.x + cell.x] & WorldData.OCCUPIED_BIT != 0
+
+
+## Rasterpunkte des Geländedreiecks an einer Stelle: linke obere, rechte untere und dritte Ecke.
+func triangle_at(place: Vector2) -> PackedInt32Array:
+	var local: Vector2 = (place - raster.origin) / raster.step
+	var column: int = clampi(floori(local.x), 0, raster.size.x - 2)
+	var row: int = clampi(floori(local.y), 0, raster.size.y - 2)
+	var part: Vector2 = local - Vector2(column, row)
+	var near: int = row * raster.size.x + column
+	return [near, near + raster.size.x + 1, near + 1 if part.x > part.y else near + raster.size.x]
 
 
 func mark_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -> void:

@@ -23,6 +23,7 @@ const int MAIZE = 11;
 // Werte wie GroundDetail.
 const int COVER_VERGE = 1;
 const int COVER_PAVED = 2;
+const int COVER_SHORE = 3;
 const float DETAIL_STEP = 0.5;
 const float TILE_SIZE = 256.0;
 const float LIFT_SCALE = 2.55;
@@ -122,6 +123,14 @@ void vertex() {
 		// Straßenränder werden gemäht.
 		ground = GROUND_MEADOW;
 		size = choice < 0.85 ? mix(0.35, 0.6, medium.r) : 0.0;
+	} else if (cover == COVER_SHORE) {
+		// Hohe Seggen und Stauden säumen das Wasser.
+		ground = ground == GROUND_FOREST ? GROUND_FOREST : GROUND_MEADOW;
+		kind = ground == GROUND_FOREST && choice < 0.3 ? FERN : MEADOW;
+		size = choice < 0.8 ? mix(0.8, 1.7, smoothstep(0.35, 0.7, medium.r)) : 0.0;
+		size *= ground == GROUND_FOREST && kind == MEADOW ? 0.6 : 1.0;
+		own_color = kind == FERN ? 1.0 : 0.0;
+		lean = 0.32;
 	} else if (ground == GROUND_MEADOW) {
 		size = mix(0.5, 1.1, smoothstep(0.3, 0.7, medium.r));
 		if (choice < 0.34 * smoothstep(0.5, 0.68, drifts.r) * growing) {

@@ -1,7 +1,8 @@
 shader_type spatial;
 // Gelände: mischt Bodenarten aus einer Weltkarte mit unregelmäßigen Rändern.
 // COLOR.r erzwingt Schotter, COLOR.g bewächst das Bankett auch neben Äckern mit Gras,
-// COLOR.b erlaubt, das Gelände in der Ferne auf die Höhe des Getreides zu heben.
+// COLOR.b erlaubt, das Gelände in der Ferne auf die Höhe des Getreides zu heben,
+// COLOR.a unter 1 hält Ufer feucht.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "ground_tone.gdshaderinc"
@@ -235,7 +236,7 @@ void fragment() {
 	float metallic = 0.0;
 	vec3 up = unit_normal(world_normal);
 	vec3 normal = normalize(up + vec3(bump.x, 0.0, -bump.y));
-	soak(color, roughness, 0.7, ground_weather.x * 0.85);
+	soak(color, roughness, 0.7, max(ground_weather.x * 0.85, 1.0 - COLOR.a));
 	// Halme und Krume streuen auch nass; nur offener Boden glänzt etwas.
 	roughness = max(roughness, dry_roughness * 0.78);
 	// Zuletzt ragen Schollen und Halme aus der Decke.

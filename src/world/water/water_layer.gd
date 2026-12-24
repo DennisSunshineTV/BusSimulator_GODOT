@@ -1,37 +1,32 @@
 class_name WaterLayer
 extends TileLayer
-## Wasseroberflächen von Bächen und Teichen.
+## Teiche und Bäche mit ihren Ufern, Steinen und Durchlässen.
 
-const _STREAM_DEPTH: float = 0.18
-
-var _world: WorldData
 var _index: WorldIndex
-var _material: Material
+var _materials: WorldMaterials
 
 
-func _init(world: WorldData, index: WorldIndex, material: Material, p_radius: float) -> void:
-	_world = world
+func _init(index: WorldIndex, materials: WorldMaterials, p_radius: float) -> void:
 	_index = index
-	_material = material
+	_materials = materials
 	radius = p_radius
 
 
 func build(tile: Vector2i) -> Variant:
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var origin: Vector3 = Vector3(corner.x, 0.0, corner.y)
-	var builder: SurfaceBuilder = SurfaceBuilder.new()
+	var ponds: SurfaceBuilder = SurfaceBuilder.new()
 	for area: PackedVector3Array in WorldIndex.items(_index.water, tile):
-		_add_pond(builder, area, origin)
-	for entry: Array in WorldIndex.items(_index.lines, tile):
-		var line: LinearFeature = entry[0]
-		var step: int = entry[1]
-		if line.kind == WorldTypes.LineKind.STREAM:
-			_add_stream(builder, line, step, origin)
-	if builder.is_empty():
-		return null
+		_add_pond(ponds, area, origin)
+	var streams: StreamSurfaces = _index.stream_surfaces(tile)
 	var mesh: ArrayMesh = ArrayMesh.new()
-	builder.append_to(mesh, _material)
-	return mesh
+	ponds.append_to(mesh, _materials.water)
+	streams.water.append_to(mesh, _materials.water)
+	streams.banks.append_to(mesh, _materials.terrain)
+	streams.stones.append_to(mesh, _materials.boulder)
+	streams.walls.append_to(mesh, _materials.concrete)
+	streams.pipes.append_to(mesh, _materials.paint)
+	return mesh if mesh.get_surface_count() > 0 else null
 
 
 func instantiate(data: Variant) -> Node3D:
@@ -50,40 +45,3 @@ static func _add_pond(builder: SurfaceBuilder, area: PackedVector3Array, origin:
 		flat, Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), Vector3.UP * area[0].y - origin),
 		Color.BLACK
 	)
-
-
-func _add_stream(
-	builder: SurfaceBuilder, line: LinearFeature, step: int, origin: Vector3
-) -> void:
-	var a: Vector3 = line.points[step]
-	var b: Vector3 = line.points[step + 1]
-	var length: float = Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
-	if length < 0.05:
-		return
-	var parts: int = maxi(1, ceili(length / 4.0))
-	var half: float = clampf(line.width, 1.0, 6.0) * 0.5
-	var side_a: Vector3 = _side_at(line, step) * half
-	var side_b: Vector3 = _side_at(line, step + 1) * half
-	var first: int = builder.vertices.size()
-	for part: int in parts + 1:
-		var share: float = part / float(parts)
-		var place: Vector3 = a.lerp(b, share)
-		var side: Vector3 = side_a.lerp(side_b, share)
-		var level: float = _world.height_at(Vector2(place.x, place.z)) + _STREAM_DEPTH
-		for edge: float in [-1.0, 1.0] as Array[float]:
-			var at: Vector3 = place + side * edge
-			builder.add_vertex(
-				Vector3(at.x, level, at.z) - origin, Vector3.UP,
-				Vector2(edge * half, length * share), Color(1.0, 0.0, 0.0)
-			)
-	for part: int in parts:
-		var index: int = first + part * 2
-		builder.add_triangle(index + 2, index + 3, index + 1)
-		builder.add_triangle(index + 2, index + 1, index)
-
-
-static func _side_at(line: LinearFeature, number: int) -> Vector3:
-	var last: int = line.points.size() - 1
-	var along: Vector3 = line.points[mini(number + 1, last)] - line.points[maxi(number - 1, 0)]
-	along.y = 0.0
-	return along.cross(Vector3.UP).normalized()

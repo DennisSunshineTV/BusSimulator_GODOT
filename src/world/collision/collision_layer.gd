@@ -53,6 +53,7 @@ func build(tile: Vector2i) -> Variant:
 	var surfaces: RoadSurfaces = _index.road_surfaces(tile)
 	var ground: PackedVector3Array = _terrain.build_surface(tile).faces()
 	ground.append_array(surfaces.parts[RoadSurfaces.Part.VERGE].faces())
+	ground.append_array(_index.stream_surfaces(tile).banks.faces())
 	ground.append_array(_gardens.paving_faces(tile))
 	var road: PackedVector3Array = []
 	for part: SurfaceBuilder in surfaces.paved():

@@ -71,7 +71,9 @@ func _import() -> WorldData:
 	_step("Höfe: %d Flächen" % yards.yards.size())
 	ground.mark_buildings(objects.buildings)
 	objects.collect_lines(ground)
-	ground.carve_streams(objects.lines.filter(_is_stream))
+	StreamBuilder.new(ground, network.segments, yards.yards, objects.buildings).settle(
+		objects.lines.filter(_is_stream), objects.stream_tunnels
+	)
 	paths.settle_ramps(ground)
 	_step("Gelände angepasst")
 	var fields: FieldPlanner = FieldPlanner.new(ground)

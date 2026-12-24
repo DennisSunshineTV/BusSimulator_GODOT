@@ -6,7 +6,7 @@ extends RefCounted
 ## wächst, wird jede Kachel beim Laden aus Straßen und Grundrissen nachgezeichnet.
 
 ## Bedeutung eines Felds; 0 überlässt die Bodenart der Weltkarte.
-enum Cover { OPEN, VERGE, PAVED }
+enum Cover { OPEN, VERGE, PAVED, SHORE }
 
 const STEP: float = 0.5
 const CELLS: int = 512
@@ -60,6 +60,9 @@ static func create(
 			tops, YardMesher.verge_faces(world, level, yard, WorldStreamer.tile_rect(p_tile).grow(4.0)), 0
 		)
 	detail._store_lifts(tops)
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			detail._draw_streams(index.stream_surfaces(p_tile + Vector2i(x, y)))
 	for part: Vector3i in parts:
 		detail._pave_road(index.geometries[part.x], part.y, part.z)
 	for junction: RoadJunction in junctions:
@@ -120,6 +123,13 @@ func fill(outline: PackedVector2Array, cover: Cover) -> void:
 			var last: int = mini(CELLS - 1, floori(crossings[pair + 1]))
 			for column: int in range(first, last + 1):
 				data[(row * CELLS + column) * BYTES] = cover
+
+
+func _draw_streams(streams: StreamSurfaces) -> void:
+	for outline: PackedVector2Array in streams.shores:
+		fill(outline, Cover.SHORE)
+	for outline: PackedVector2Array in streams.beds:
+		fill(outline, Cover.PAVED)
 
 
 func _pave_road(geometry: RoadGeometry, from: int, to: int) -> void:

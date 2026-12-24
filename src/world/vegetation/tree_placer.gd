@@ -241,8 +241,8 @@ func _plant_line(plan: Plan, line: LinearFeature, step: int) -> void:
 		for number: int in int(length / 0.7):
 			plan.add(TreeSpecies.Id.BUSH, a.lerp(b, number * 0.7 / length), 0.72)
 	elif line.kind == WorldTypes.LineKind.STREAM:
-		for number: int in int(length / _STREAM_SPACING):
-			var out: float = random.randf_range(2.0, 4.5) * (1.0 if random.randf() < 0.5 else -1.0)
+		for number: int in int(length / _STREAM_SPACING + random.randf()):
+			var out: float = random.randf_range(2.4, 5.0) * (1.0 if random.randf() < 0.5 else -1.0)
 			var at: Vector2 = a.lerp(b, random.randf()) + side * out
 			var choice: float = random.randf()
 			if choice > 0.7 or not _is_clear(at, 3.0):

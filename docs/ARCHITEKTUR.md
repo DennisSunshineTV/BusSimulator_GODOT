@@ -61,6 +61,7 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Straßenseiten haben Fenster, Öffnungen überschneiden sich nicht, Läden haben Platz | `test_facades.gd` |
 | Jeder Acker trägt eine Frucht, Blüte und Ernte fallen in die richtige Jahreszeit | `test_fields.gd` |
 | Höfe lassen Straßen und Wohnhäuser frei, schließen ohne Stufe an und bleiben befahrbar flach | `test_yards.gd` |
+| Bäche fließen bergab, liegen offen im Bett und unter jeder Straße hindurch | `test_streams.gd` |
 | Jede Haltestelle hat einen freien Warteplatz, Bordsteine keine Sprünge, Wege reichen bis an die Straße, das Gelände hat keine Gruben | `test_roadside.gd` |
 
 Was mehrere Ebenen brauchen, aber teuer zu berechnen ist, liegt in einem `TileCache`: Der erste
@@ -102,6 +103,14 @@ Texturen. Dafür gilt:
 
 - **Neuer Gehwegbelag:** Eintrag in `StreetCharacter.Walk` und `RoadSurfaces.WALKS`, Material in `WorldMaterials.walks`.
 - **Neues Bordsteinteil:** Eintrag am Ende von `RoadsideMesher.Stone`, Zweig in `stonework.gdshader`.
+
+## Bäche
+
+`StreamBuilder` (Import) gibt jedem Bach ein stetes Gefälle, rückt ihn von Wegen ab und gräbt sein Bett
+ins Gelände; die Punkte des `LinearFeature` liegen danach auf dem Wasserspiegel. `StreamMesher` baut
+daraus je Kachel `StreamSurfaces`: Wasser, Ufer, Steine und Rohrmündungen. Das Ufer liegt über dem
+groben Gelände und zählt in `GroundLevel`, `GroundDetail` und Kollision zum Boden. Kiesgrund, Tiefe
+und Schaum rechnet `water.gdshader` aus der Lage quer zum Ufer und dem Gefälle.
 
 ## Gebäude
 

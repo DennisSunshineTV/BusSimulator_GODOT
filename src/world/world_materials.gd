@@ -58,6 +58,8 @@ var sidewalk: ShaderMaterial
 ## Gehwegbeläge in der Reihenfolge von [enum StreetCharacter.Walk].
 var walks: Array[ShaderMaterial] = []
 var concrete: ShaderMaterial
+## Steine am Bach; Farbton aus den Eckpunkten.
+var boulder: ShaderMaterial
 ## Rinnen, Bordsteine und Einfassungen.
 var stonework: ShaderMaterial = ShaderMaterial.new()
 var ironwork: ShaderMaterial = ShaderMaterial.new()
@@ -117,6 +119,10 @@ func create(world: WorldData) -> void:
 	stonework.set_shader_parameter(&"grain_gain", 1.0 / _library.mean_luminance(SurfaceRecipes.PLASTER))
 	sidewalk = _library.create_weathered(SurfaceRecipes.SIDEWALK)
 	concrete = _library.create_weathered(SurfaceRecipes.CONCRETE)
+	boulder = _library.create_weathered(SurfaceRecipes.ROCK)
+	boulder.set_shader_parameter(&"world_mapped", true)
+	boulder.set_shader_parameter(&"painted", true)
+	boulder.set_shader_parameter(&"tile_size", 1.4)
 	# Graues Betonpflaster und eine feinere, hellere Asphaltdecke als auf der Fahrbahn.
 	var pavers: ShaderMaterial = _library.create_weathered(SurfaceRecipes.PAVING)
 	pavers.set_shader_parameter(&"tint", Color(0.86, 0.92, 0.95))

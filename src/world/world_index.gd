@@ -41,6 +41,9 @@ var _surfaces: TileCache = TileCache.new(
 var _kerbs: TileCache = TileCache.new(
 	func(tile: Vector2i) -> KerbPlan: return KerbPlan.create(self, tile), _CACHED_ROADS * 2
 )
+var _streams: TileCache = TileCache.new(
+	func(tile: Vector2i) -> StreamSurfaces: return StreamSurfaces.create(_world, self, tile), _CACHED_ROADS
+)
 var _arms: Dictionary[RoadJunction, JunctionArms] = {}
 ## Umgrenzung der Mittellinie je Eintrag in [member roads].
 var _part_bounds: Dictionary[Vector3i, Rect2] = {}
@@ -103,6 +106,11 @@ func ground_level(tile: Vector2i) -> GroundLevel:
 ## Fahrbahnen, Gehwege und Böschungen einer Kachel.
 func road_surfaces(tile: Vector2i) -> RoadSurfaces:
 	return _surfaces.fetch(tile)
+
+
+## Bäche einer Kachel mit ihren Ufern.
+func stream_surfaces(tile: Vector2i) -> StreamSurfaces:
+	return _streams.fetch(tile)
 
 
 ## Absenkungen und Haltestellenborde rund um eine Kachel.
