@@ -1,0 +1,119 @@
+// Kachelbare Zufalls- und Rauschfunktionen. Perioden zählen ganze Zellen je Kachel.
+
+const float PI = 3.14159265358979;
+const float TAU = 6.28318530717959;
+
+uint scramble(uint x) {
+	x = x * 747796405u + 2891336453u;
+	x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+	return (x >> 22u) ^ x;
+}
+
+// Der Rest negativer Zahlen ist in GLSL undefiniert, deshalb erst ins Positive schieben.
+ivec2 wrap(ivec2 cell, ivec2 period) {
+	return (cell + period * 16) % period;
+}
+
+// Zufallswert 0 bis 1 je Zelle; "salt" unterscheidet unabhängige Größen.
+float rnd(ivec2 cell, uint salt) {
+	uint h = scramble(uint(cell.x) + scramble(uint(cell.y) + scramble(salt)));
+	return float(h & 0xffffffu) / 16777215.0;
+}
+
+vec2 rnd2(ivec2 cell, uint salt) {
+	return vec2(rnd(cell, salt), rnd(cell, salt + 7919u));
+}
+
+// Gradientenrauschen, ungefähr -1 bis 1.
+float gradient_noise(vec2 p, ivec2 period, uint salt) {
+	ivec2 i = ivec2(floor(p));
+	vec2 f = p - vec2(i);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float v[4];
+	for (int k = 0; k < 4; k++) {
+		ivec2 c = ivec2(k & 1, k >> 1);
+		float a = TAU * rnd(wrap(i + c, period), salt);
+		v[k] = dot(vec2(cos(a), sin(a)), f - vec2(c));
+	}
+	return 1.55 * mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y);
+}
+
+// Mehrere Oktaven ab "period" Zellen je Kachel, ungefähr -1 bis 1.
+float fbm(vec2 uv, ivec2 period, int octaves, float gain, uint salt) {
+	float sum = 0.0;
+	float weight = 1.0;
+	float total = 0.0;
+	for (int octave = 0; octave < octaves; octave++) {
+		sum += weight * gradient_noise(uv * vec2(period), period, salt + uint(octave) * 101u);
+		total += weight;
+		weight *= gain;
+		period *= 2;
+	}
+	return sum / total * 1.35;
+}
+
+// Schmale Grate und Risse: 1 auf der Linie, fällt zu beiden Seiten ab.
+float ridge(vec2 uv, ivec2 period, int octaves, float gain, uint salt) {
+	return 1.0 - abs(fbm(uv, period, octaves, gain, salt));
+}
+
+struct Cell {
+	ivec2 id;     // Zelle, bereits auf die Kachel gefaltet
+	vec2 away;    // Punkt relativ zum Zellmittelpunkt, in Zellen
+	float near;   // Abstand zum Mittelpunkt
+	float edge;   // Abstand zur Grenze der Nachbarzelle
+};
+
+// Zellmuster mit exaktem Randabstand. "jitter" 0 ergibt ein Raster, 1 wilde Verteilung.
+Cell cells(vec2 p, ivec2 period, float jitter, uint salt) {
+	ivec2 base = ivec2(floor(p));
+	vec2 f = p - vec2(base);
+	Cell cell;
+	cell.near = 1e9;
+	ivec2 best = ivec2(0);
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			ivec2 c = ivec2(x, y);
+			ivec2 id = wrap(base + c, period);
+			vec2 to = vec2(c) + 0.5 + (rnd2(id, salt) - 0.5) * jitter - f;
+			float d = dot(to, to);
+			if (d < cell.near) {
+				cell.near = d;
+				cell.id = id;
+				cell.away = -to;
+				best = c;
+			}
+		}
+	}
+	cell.near = sqrt(cell.near);
+	cell.edge = 1e9;
+	for (int y = -2; y <= 2; y++) {
+		for (int x = -2; x <= 2; x++) {
+			ivec2 c = best + ivec2(x, y);
+			if (c == best) {
+				continue;
+			}
+			ivec2 id = wrap(base + c, period);
+			vec2 to = vec2(c) + 0.5 + (rnd2(id, salt) - 0.5) * jitter - f;
+			vec2 between = to + cell.away;
+			cell.edge = min(cell.edge, dot(0.5 * (to - cell.away), normalize(between)));
+		}
+	}
+	return cell;
+}
+
+// Farbton aus sRGB-Werten in lineares Licht.
+vec3 srgb(float r, float g, float b) {
+	return pow(vec3(r, g, b), vec3(2.2));
+}
+
+float box_edge(vec2 p, vec2 size) {
+	vec2 d = min(p, size - p);
+	return min(d.x, d.y);
+}
+
+mat2 turn(float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	return mat2(c, s, -s, c);
+}

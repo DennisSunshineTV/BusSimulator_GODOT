@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d4jkidcu2wrw0"
+path="res://.godot/imported/stubble.glsl-cde06439857bc827e9edd2a7deaeb0aa.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/stubble.glsl"
+dest_files=["res://.godot/imported/stubble.glsl-cde06439857bc827e9edd2a7deaeb0aa.res"]
+
+[params]
+

@@ -175,7 +175,7 @@ func _add_fascia(piece: RoofPlan.Piece, top: int) -> void:
 
 
 func _add_ridge(wing: RoofPlan.Wing) -> void:
-	if _style.shape == WorldTypes.RoofShape.SHED or _style.roof_layer != BuildingStyle.Layer.ROOF_TILES:
+	if _style.shape == WorldTypes.RoofShape.SHED or not _style.is_tiled():
 		return
 	var reach: float = _style.verge_reach
 	var low: float = -wing.half_length - (0.0 if wing.start_inside else reach)
@@ -190,7 +190,7 @@ func _add_ridge(wing: RoofPlan.Wing) -> void:
 	_box(
 		_place(middle, _style.eaves + wing.rise + BuildingModel.ROOF_LIFT - 0.01),
 		Basis(side * 0.13, Vector3.UP * 0.06, side.cross(Vector3.UP) * (high - low) * 0.5),
-		BuildingStyle.Layer.ROOF_TILES, _style.roof_color * 0.9
+		_style.roof_layer, _style.roof_color * 0.9
 	)
 
 

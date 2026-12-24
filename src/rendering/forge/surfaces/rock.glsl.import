@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://wsnao1etubh6"
+path="res://.godot/imported/rock.glsl-2e9e8ad43840cc92d6d71df34a380bfc.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/rock.glsl"
+dest_files=["res://.godot/imported/rock.glsl-2e9e8ad43840cc92d6d71df34a380bfc.res"]
+
+[params]
+

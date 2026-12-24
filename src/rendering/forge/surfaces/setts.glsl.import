@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dlt7ex03nwmy3"
+path="res://.godot/imported/setts.glsl-112cff6a35525d3fd4615bf5781e91b3.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/setts.glsl"
+dest_files=["res://.godot/imported/setts.glsl-112cff6a35525d3fd4615bf5781e91b3.res"]
+
+[params]
+

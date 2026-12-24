@@ -4,7 +4,9 @@ extends RefCounted
 ## unveränderlichen Zufallsbasis ab. Dasselbe Gebäude sieht immer gleich aus.
 
 ## Ebenen des Texturfelds im Fassaden-Shader.
-enum Layer { PLASTER, BRICK, WOOD, CONCRETE, ROOF_TILES, STONE, FLAT_ROOF, SHEET_METAL }
+enum Layer {
+	PLASTER, BRICK, WOOD, CONCRETE, ROOF_TILES, STONE, FLAT_ROOF, SHEET_METAL, SLATE, PLAIN_TILES
+}
 enum Frame { WHITE, BROWN, DARK }
 
 const _PLASTERS: Array[Color] = [
@@ -18,6 +20,12 @@ const _TILES: Array[Color] = [
 	Color(0.36, 0.25, 0.21), Color(0.42, 0.27, 0.22), Color(0.48, 0.31, 0.25),
 	Color(0.32, 0.24, 0.2), Color(0.23, 0.24, 0.27),
 ]
+## Naturrote und altbraune Biberschwänze.
+const _CLAY_TILES: Array[Color] = [
+	Color(0.46, 0.28, 0.21), Color(0.41, 0.26, 0.2), Color(0.37, 0.25, 0.2), Color(0.5, 0.31, 0.23),
+]
+## Moselschiefer aus Mayen; die Farbe steckt in der Textur.
+const _SLATE: Color = Color(1.0, 1.0, 1.0)
 const _CLADDINGS: Array[Color] = [
 	Color(0.72, 0.74, 0.75), Color(0.55, 0.58, 0.6), Color(0.8, 0.8, 0.77),
 	Color(0.42, 0.48, 0.54), Color(0.6, 0.62, 0.56),
@@ -86,6 +94,11 @@ static func create(building: BuildingData) -> BuildingStyle:
 	return style
 
 
+## Geneigtes Dach aus Ziegeln oder Schiefer, mit First, Rinnen und Ortgang.
+func is_tiled() -> bool:
+	return roof_layer in [Layer.ROOF_TILES, Layer.PLAIN_TILES, Layer.SLATE]
+
+
 func chance(probability: float) -> bool:
 	return _random.randf() < probability
 
@@ -129,12 +142,28 @@ func _apply_dwelling() -> void:
 		has_plinth = false
 	gable_layer = wall_layer
 	gable_color = wall_color
+	_choose_roof(0.3, 0.1)
 	if chance(0.12):
 		gable_layer = Layer.WOOD
 		gable_color = _pick(_WOODS)
+	elif roof_layer == Layer.SLATE and chance(0.3):
+		# Verschieferter Giebel auf der Wetterseite.
+		gable_layer = Layer.SLATE
+		gable_color = _SLATE
 	if kind == WorldTypes.BuildingKind.APARTMENTS:
 		slope = tan(deg_to_rad(between(25.0, 38.0)))
 		has_dormers = false
+
+
+## Entlang der Mosel und in der Pellenz liegt auf jedem dritten Haus Schiefer.
+func _choose_roof(slate_share: float, plain_share: float) -> void:
+	var choice: float = _random.randf()
+	if choice < slate_share:
+		roof_layer = Layer.SLATE
+		roof_color = _SLATE
+	elif choice < slate_share + plain_share:
+		roof_layer = Layer.PLAIN_TILES
+		roof_color = _pick(_CLAY_TILES)
 
 
 func _apply_outbuilding() -> void:
@@ -163,6 +192,7 @@ func _apply_farm() -> void:
 	slope = tan(deg_to_rad(between(24.0, 42.0)))
 	max_rise = 5.5
 	has_plinth = false
+	_choose_roof(0.14, 0.12)
 	var choice: float = _random.randf()
 	if choice < 0.4:
 		wall_layer = Layer.STONE
@@ -211,7 +241,8 @@ func _apply_church() -> void:
 		wall_color = Color(0.89, 0.87, 0.82)
 	gable_layer = wall_layer
 	gable_color = wall_color
-	roof_color = Color(0.24, 0.25, 0.28)
+	roof_layer = Layer.SLATE
+	roof_color = _SLATE
 	has_plinth = false
 
 

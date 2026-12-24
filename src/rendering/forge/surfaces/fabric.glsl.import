@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dr0im6msdkgpt"
+path="res://.godot/imported/fabric.glsl-fdb26f0bd02fc08731ba660058db659a.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/fabric.glsl"
+dest_files=["res://.godot/imported/fabric.glsl-fdb26f0bd02fc08731ba660058db659a.res"]
+
+[params]
+

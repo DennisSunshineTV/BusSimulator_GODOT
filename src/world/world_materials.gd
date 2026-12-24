@@ -20,10 +20,12 @@ const _OPENING_SHADER: Shader = preload("res://src/world/buildings/opening.gdsha
 const _FACADE_SURFACES: Array[StringName] = [
 	SurfaceRecipes.PLASTER, SurfaceRecipes.BRICK, SurfaceRecipes.WOOD, SurfaceRecipes.CONCRETE,
 	SurfaceRecipes.ROOF_TILES, SurfaceRecipes.STONE_WALL, SurfaceRecipes.GRAVEL,
-	SurfaceRecipes.CONCRETE,
+	SurfaceRecipes.CONCRETE, SurfaceRecipes.SLATE, SurfaceRecipes.PLAIN_TILES,
 ]
 ## Baustoffe mit eigener Farbe, die nur leicht getönt werden.
-const _COLORED_SURFACES: Array[StringName] = [SurfaceRecipes.BRICK, SurfaceRecipes.STONE_WALL]
+const _COLORED_SURFACES: Array[StringName] = [
+	SurfaceRecipes.BRICK, SurfaceRecipes.STONE_WALL, SurfaceRecipes.SLATE
+]
 const _ROAD_SURFACES: Dictionary[WorldTypes.Surface, StringName] = {
 	WorldTypes.Surface.ASPHALT: SurfaceRecipes.ASPHALT,
 	WorldTypes.Surface.PAVING: SurfaceRecipes.PAVING,

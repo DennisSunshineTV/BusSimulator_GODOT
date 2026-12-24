@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://pfml8ry4re26"
+path="res://.godot/imported/turf.glsl-15a5900abc7df9684bddd9b073e442d9.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/turf.glsl"
+dest_files=["res://.godot/imported/turf.glsl-15a5900abc7df9684bddd9b073e442d9.res"]
+
+[params]
+

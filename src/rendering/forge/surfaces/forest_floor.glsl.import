@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bdwhjpyuydgyo"
+path="res://.godot/imported/forest_floor.glsl-b1426f631bf5e60d8102a6915fa59ea1.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/forest_floor.glsl"
+dest_files=["res://.godot/imported/forest_floor.glsl-b1426f631bf5e60d8102a6915fa59ea1.res"]
+
+[params]
+

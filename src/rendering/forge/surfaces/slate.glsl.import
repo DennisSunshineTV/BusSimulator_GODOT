@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://clyw0rir8alom"
+path="res://.godot/imported/slate.glsl-707b0d742490750d5c2a919175b0fcfd.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/slate.glsl"
+dest_files=["res://.godot/imported/slate.glsl-707b0d742490750d5c2a919175b0fcfd.res"]
+
+[params]
+

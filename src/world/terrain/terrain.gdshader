@@ -30,27 +30,48 @@ int ground_at(ivec2 cell) {
 	return min(int(value * 255.0 + 0.5) & 127, GROUND_COUNT - 1);
 }
 
+// Die Ableitungen kommen von außen: Benachbarte Bildpunkte können verschiedene Böden zeigen,
+// aus der Kachelgröße abgeleitete Mipstufen würden an der Grenze springen.
 void add_ground(
-	int kind, float weight, vec2 position, float mix_noise, float far, float calm,
-	inout vec3 albedo, inout vec2 bump, inout vec3 orm
+	int kind, float weight, vec2 position, vec2 step_x, vec2 step_y, float mix_noise, float far,
+	float calm, inout vec3 albedo, inout vec2 bump, inout vec3 orm
 ) {
+	if (weight < 0.004) {
+		return;
+	}
 	// Zwei verschieden große, gedrehte Kacheln verbergen die Wiederholung.
 	float tile = tile_sizes[kind];
 	vec3 uv_a = vec3(position / tile, float(kind));
-	vec3 uv_b = vec3(mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * position / (tile * 3.3), float(kind));
+	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) / (tile * 3.3);
+	vec3 uv_b = vec3(turn * position, float(kind));
+	vec2 a_x = step_x / tile;
+	vec2 a_y = step_y / tile;
 	float share = max(smoothstep(0.35, 0.65, mix_noise), far);
-	vec3 color = mix(texture(albedo_maps, uv_a).rgb, texture(albedo_maps, uv_b).rgb, share);
+	vec3 color = vec3(0.0);
+	vec3 surface = vec3(0.0);
+	if (share < 0.99) {
+		color = textureGrad(albedo_maps, uv_a, a_x, a_y).rgb * (1.0 - share);
+		surface = textureGrad(orm_maps, uv_a, a_x, a_y).rgb * (1.0 - share);
+		vec2 relief = textureGrad(normal_maps, uv_a, a_x, a_y).xy * 2.0 - 1.0;
+		bump += weight * relief * (1.0 - share * 0.7);
+	}
+	if (share > 0.01) {
+		vec2 b_x = turn * step_x;
+		vec2 b_y = turn * step_y;
+		color += textureGrad(albedo_maps, uv_b, b_x, b_y).rgb * share;
+		surface += textureGrad(orm_maps, uv_b, b_x, b_y).rgb * share;
+	}
 	if (calm > 0.0) {
 		color = mix(color, textureLod(albedo_maps, uv_b, 7.0).rgb, calm);
 	}
 	albedo += weight * color;
-	orm += weight * mix(texture(orm_maps, uv_a).rgb, texture(orm_maps, uv_b).rgb, share);
-	vec2 normal_a = texture(normal_maps, uv_a).xy * 2.0 - 1.0;
-	bump += weight * normal_a * (1.0 - share * 0.7);
+	orm += weight * surface;
 }
 
 void fragment() {
 	vec2 position = world_position.xz;
+	vec2 step_x = dFdx(position);
+	vec2 step_y = dFdy(position);
 	vec2 broad = texture(macro_noise, position / 190.0).rg;
 	vec2 medium = texture(macro_noise, position / 23.0).rg;
 	vec2 fine = texture(macro_noise, position / 3.1).rg;
@@ -71,17 +92,36 @@ void fragment() {
 	vec3 orm = vec3(0.0);
 	vec2 bump = vec2(0.0);
 	float soil = 1.0 - COLOR.r;
-	if (COLOR.r > 0.004) {
-		add_ground(GRAVEL, COLOR.r, position, medium.g, far, calm, albedo, bump, orm);
+	add_ground(GRAVEL, COLOR.r, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
+	// Gleiche Böden zusammenfassen: Fast überall genügt dann ein einziger.
+	vec4 weights = soil * vec4(
+		(1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y, part.x * part.y
+	);
+	if (g10 == g00) {
+		weights.x += weights.y;
+		weights.y = 0.0;
 	}
-	if (g00 == g10 && g00 == g01 && g00 == g11) {
-		add_ground(g00, soil, position, medium.g, far, calm, albedo, bump, orm);
-	} else {
-		add_ground(g00, soil * (1.0 - part.x) * (1.0 - part.y), position, medium.g, far, calm, albedo, bump, orm);
-		add_ground(g10, soil * part.x * (1.0 - part.y), position, medium.g, far, calm, albedo, bump, orm);
-		add_ground(g01, soil * (1.0 - part.x) * part.y, position, medium.g, far, calm, albedo, bump, orm);
-		add_ground(g11, soil * part.x * part.y, position, medium.g, far, calm, albedo, bump, orm);
+	if (g01 == g00) {
+		weights.x += weights.z;
+		weights.z = 0.0;
+	} else if (g01 == g10) {
+		weights.y += weights.z;
+		weights.z = 0.0;
 	}
+	if (g11 == g00) {
+		weights.x += weights.w;
+		weights.w = 0.0;
+	} else if (g11 == g10) {
+		weights.y += weights.w;
+		weights.w = 0.0;
+	} else if (g11 == g01) {
+		weights.z += weights.w;
+		weights.w = 0.0;
+	}
+	add_ground(g00, weights.x, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
+	add_ground(g10, weights.y, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
+	add_ground(g01, weights.z, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
+	add_ground(g11, weights.w, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
 
 	float shade = mix(0.78, 1.18, broad.r) * mix(0.88, 1.12, medium.r);
 	vec3 color = albedo * shade * mix(vec3(1.0), vec3(1.07, 1.0, 0.86), broad.g * 0.7);

@@ -1,0 +1,59 @@
+// Rahmen für kachelbare Oberflächen. Die einbindende Datei schreibt "surface".
+// uv läuft von 0 bis 1 über die Kachel, y zeigt im Bild nach unten.
+
+// Setzt noise.glslinc voraus; Godot löst Einbindungen nur eine Ebene tief auf.
+
+struct Surface {
+	vec3 albedo;      // lineares Licht
+	float height;     // Meter
+	float roughness;
+	float metallic;
+	float light;      // zusätzliche Verdeckung, 1 = frei
+	float alpha;
+};
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, std430) restrict writeonly buffer Heights { float heights[]; };
+layout(set = 0, binding = 1, std430) restrict writeonly buffer Colors { uint colors[]; };
+layout(set = 0, binding = 2, std430) restrict writeonly buffer Details { uint details[]; };
+
+layout(push_constant, std430) uniform Settings {
+	uint size;
+	float tile;        // Kantenlänge der Kachel in Metern
+	uint seed;
+	uint first_row;
+	vec4 values[6];    // frei verwendbare Werte des Rezepts
+} settings;
+
+void surface(vec2 uv, inout Surface s);
+
+vec3 to_srgb(vec3 light) {
+	return pow(clamp(light, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+void main() {
+	uvec2 pixel = gl_GlobalInvocationID.xy + uvec2(0u, settings.first_row);
+	if (pixel.x >= settings.size || pixel.y >= settings.size) {
+		return;
+	}
+	// Vier Teilpunkte je Pixel glätten Kanten in Farbe und Höhe.
+	vec3 albedo = vec3(0.0);
+	vec4 rest = vec4(0.0);
+	float height = 0.0;
+	float alpha = 0.0;
+	for (int k = 0; k < 4; k++) {
+		vec2 offset = vec2(0.25) + 0.5 * vec2(k & 1, k >> 1);
+		Surface s = Surface(vec3(0.2), 0.0, 0.9, 0.0, 1.0, 1.0);
+		surface((vec2(pixel) + offset) / float(settings.size), s);
+		albedo += 0.25 * max(s.albedo, vec3(0.0)) * s.alpha;
+		rest += 0.25 * vec4(s.roughness, s.metallic, s.light, 0.0);
+		height += 0.25 * s.height;
+		alpha += 0.25 * s.alpha;
+	}
+	albedo /= max(alpha, 0.001);
+	uint index = pixel.y * settings.size + pixel.x;
+	heights[index] = height;
+	colors[index] = packUnorm4x8(vec4(to_srgb(albedo), alpha));
+	details[index] = packUnorm4x8(rest);
+}

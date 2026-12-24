@@ -1,48 +1,72 @@
 class_name SurfaceRecipe
 extends RefCounted
-## Bauanleitung für eine nahtlos kachelbare PBR-Oberfläche.
+## Bauanleitung für eine nahtlos kachelbare PBR-Oberfläche: ein Programm unter
+## [code]src/rendering/forge/surfaces[/code] mit seinen Werten.
+
+const DIRECTORY: String = "res://src/rendering/forge/surfaces/"
+const _MAX_VALUES: int = 24
 
 var id: StringName
-## Kantenlänge der Textur in Pixeln.
-var resolution: int = 512
+var program: String
+## Kantenlänge der Textur in Pixeln, eine Zweierpotenz.
+var resolution: int = 1024
 ## Kantenlänge einer Kachel in Metern.
 var tile_size: float = 1.0
-## Höhenunterschied zwischen tiefstem und höchstem Punkt in Metern.
-var relief: float = 0.002
-## Farbverlauf, abgetastet mit der Summe der Farbbeiträge aller Ebenen.
-var palette: Gradient = Gradient.new()
-var roughness_low: float = 0.9
-var roughness_high: float = 0.8
-## Abdunklung der Vertiefungen (0 = keine).
-var cavity: float = 0.5
-var layers: Array[NoiseLayer] = []
-var pattern: SurfacePattern
+## Reichweite der Verdeckung in Metern, etwa die Tiefe der gröbsten Struktur.
+var reach: float = 0.02
+## Anteil, mit dem Vertiefungen auch die Farbe abdunkeln.
+var cavity: float = 0.35
+var seed_value: int = 1
+## Bis zu 24 frei belegte Werte, im Programm als [code]settings.values[/code].
+var values: PackedFloat32Array = []
+## Freigestellte Textur: Deckung bleibt in den Mipmaps erhalten.
+var is_cutout: bool = false
 
 
-func _init(p_id: StringName) -> void:
+func _init(p_id: StringName, program_name: String, p_tile_size: float, p_reach: float) -> void:
 	id = p_id
+	program = DIRECTORY + program_name + ".glsl"
+	tile_size = p_tile_size
+	reach = p_reach
+	seed_value = hash(String(p_id)) & 0xFFFF
 
 
-func set_palette(colors: PackedColorArray) -> void:
-	var offsets: PackedFloat32Array = []
-	for index: int in colors.size():
-		offsets.append(index / maxf(1.0, colors.size() - 1.0))
-	palette.offsets = offsets
-	palette.colors = colors
+## Hängt Farben (sRGB) als lineare Werte an; die vierte Zahl ist frei.
+func with_colors(colors: Array[Color]) -> SurfaceRecipe:
+	for color: Color in colors:
+		var light: Color = color.srgb_to_linear()
+		values.append_array([light.r, light.g, light.b, color.a])
+	assert(values.size() <= _MAX_VALUES)
+	return self
 
 
-## Eindeutige Beschreibung aller Parameter, die das Ergebnis beeinflussen.
+func with_values(numbers: PackedFloat32Array) -> SurfaceRecipe:
+	values.append_array(numbers)
+	assert(values.size() <= _MAX_VALUES)
+	return self
+
+
+## Halme je Kachelkante, Breite in Metern, Länge in Zellen und Anteil trockener Halme.
+func with_turf(count: float, width: float, reach_cells: float, dry: float) -> SurfaceRecipe:
+	for index: int in 4:
+		values[16 + index] = [count, width, reach_cells, dry][index]
+	return self
+
+
+func with_resolution(pixels: int) -> SurfaceRecipe:
+	resolution = pixels
+	return self
+
+
+func padded_values() -> PackedFloat32Array:
+	var result: PackedFloat32Array = values.duplicate()
+	result.resize(_MAX_VALUES)
+	return result
+
+
+## Eindeutige Beschreibung aller Größen, die das Ergebnis beeinflussen.
 func fingerprint() -> String:
-	var parts: Array = [
-		id, resolution, tile_size, relief, palette.offsets, palette.colors,
-		roughness_low, roughness_high, cavity
-	]
-	for layer: NoiseLayer in layers:
-		parts.append_array([
-			layer.height_weight, layer.tint_weight, layer.noise.seed, layer.noise.frequency,
-			layer.noise.noise_type, layer.noise.fractal_type, layer.noise.fractal_octaves,
-			layer.noise.cellular_distance_function, layer.noise.cellular_return_type
-		])
-	if pattern != null:
-		parts.append_array(pattern.fingerprint())
-	return var_to_str(parts)
+	return var_to_str([
+		id, TextureForge.fingerprint(program), resolution, tile_size, reach, cavity, seed_value,
+		values, is_cutout
+	])

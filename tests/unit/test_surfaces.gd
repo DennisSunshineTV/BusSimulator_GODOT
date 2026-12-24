@@ -1,7 +1,8 @@
 extends TestCase
+## Rezepte und Ablage der Oberflächen, ohne Grafikkarte. Die Texturen selbst prüft die
+## Testgruppe [code]rendering[/code].
 
 const _CACHE: String = "user://test_surface_cache"
-const _TEST_SIZE: int = 64
 
 
 func _exit_tree() -> void:
@@ -12,79 +13,77 @@ func _exit_tree() -> void:
 
 
 func _create_recipe() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(&"probe")
-	recipe.resolution = _TEST_SIZE
-	recipe.set_palette([Color.BLACK, Color.WHITE])
-	recipe.layers = [NoiseLayer.fractal(6.0, 2, 1.0, 1.0).with_seed(7)]
-	return recipe
+	return SurfaceRecipe.new(&"probe", "plaster", 1.5, 0.01).with_colors([Color(0.5, 0.4, 0.3)])
 
 
-func test_all_recipes_generate_valid_images() -> void:
+## Rauschbild mit Mipmaps, damit jede Vertauschung auffällt.
+func _create_images() -> SurfaceImages:
+	var images: SurfaceImages = SurfaceImages.new()
+	var maps: Array[Image] = []
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.seed = 5
+	for map: int in 3:
+		var data: PackedByteArray = []
+		for byte: int in 32 * 32 * 4:
+			data.append(random.randi_range(0, 255))
+		var image: Image = Image.create_from_data(32, 32, false, Image.FORMAT_RGBA8, data)
+		image.generate_mipmaps()
+		maps.append(image)
+	images.albedo = maps[0]
+	images.normal = maps[1]
+	images.orm = maps[2]
+	images.average = Color(0.25, 0.5, 0.125)
+	return images
+
+
+func test_recipes_are_complete() -> void:
+	var seen: Array[StringName] = []
 	for recipe: SurfaceRecipe in SurfaceRecipes.all():
-		recipe.resolution = _TEST_SIZE
-		var images: SurfaceImages = SurfaceGenerator.generate(recipe)
-		for image: Image in [images.albedo, images.normal, images.orm] as Array[Image]:
-			check_equal(image.get_size(), Vector2i(_TEST_SIZE, _TEST_SIZE), "Größe %s" % recipe.id)
-			check(image.has_mipmaps(), "Mipmaps %s" % recipe.id)
+		check(recipe.id not in seen, "Eindeutig: %s" % recipe.id)
+		seen.append(recipe.id)
+		check(ResourceLoader.exists(recipe.program), "Programm: %s" % recipe.program)
+		check(recipe.tile_size > 0.0 and recipe.reach > 0.0, "Maße: %s" % recipe.id)
+		check(recipe.resolution == nearest_po2(recipe.resolution), "Auflösung: %s" % recipe.id)
+		check_equal(recipe.padded_values().size(), 24, "Werte: %s" % recipe.id)
 
 
-func test_generation_is_deterministic() -> void:
-	var first: SurfaceImages = SurfaceGenerator.generate(_create_recipe())
-	var second: SurfaceImages = SurfaceGenerator.generate(_create_recipe())
-	check(first.albedo.get_data() == second.albedo.get_data(), "Gleiche Farbe")
-	check(first.normal.get_data() == second.normal.get_data(), "Gleiche Normalen")
-
-
-func test_normals_are_unit_length_and_average_up() -> void:
-	var normal: Image = SurfaceGenerator.generate(_create_recipe()).normal
-	var sum: Vector3 = Vector3.ZERO
-	var worst: float = 0.0
-	for y: int in _TEST_SIZE:
-		for x: int in _TEST_SIZE:
-			var color: Color = normal.get_pixel(x, y)
-			var direction: Vector3 = Vector3(color.r, color.g, color.b) * 2.0 - Vector3.ONE
-			worst = maxf(worst, absf(direction.length() - 1.0))
-			sum += direction
-	check(worst < 0.02, "Länge 1, größte Abweichung %f" % worst)
-	check(sum.normalized().z > 0.999, "Im Mittel senkrecht")
-
-
-func test_tiles_without_visible_seam() -> void:
-	var recipe: SurfaceRecipe = _create_recipe()
-	recipe.resolution = 128
-	var albedo: Image = SurfaceGenerator.generate(recipe).albedo
-	var inner: float = 0.0
-	var seam: float = 0.0
-	for y: int in 128:
-		seam += absf(albedo.get_pixel(127, y).r - albedo.get_pixel(0, y).r)
-		inner += absf(albedo.get_pixel(63, y).r - albedo.get_pixel(64, y).r)
-	check(seam < inner * 3.0 + 1.0, "Sprung an der Naht %f, innen %f" % [seam, inner])
+func test_missing_graphics_card_yields_plain_surface() -> void:
+	check(TextureForge.open() == null, "Ohne Bildausgabe gibt es kein Rendergerät")
+	var images: SurfaceImages = SurfaceImages.forge(_create_recipe(), null)
+	for image: Image in images.maps():
+		check(not image.is_empty() and image.has_mipmaps(), "Ersatzbild vollständig")
+		check_equal(image.get_size(), images.albedo.get_size(), "Gleiche Größe")
 
 
 func test_cache_round_trip_and_invalidation() -> void:
 	var recipe: SurfaceRecipe = _create_recipe()
-	var fresh: SurfaceImages = SurfaceCache.load_or_generate(recipe, _CACHE)
+	check(SurfaceCache.read(recipe, _CACHE) == null, "Anfangs leer")
+	var fresh: SurfaceImages = _create_images()
+	SurfaceCache.write(recipe, fresh, _CACHE)
 	var path: String = SurfaceCache.path_for(recipe, _CACHE)
-	check(FileAccess.file_exists(path), "Cache-Datei angelegt")
-	var cached: SurfaceImages = SurfaceCache.load_or_generate(recipe, _CACHE)
-	check(fresh.albedo.get_data() == cached.albedo.get_data(), "Farbe aus Cache")
-	check(fresh.normal.get_data() == cached.normal.get_data(), "Normalen aus Cache")
-	check(fresh.orm.get_data() == cached.orm.get_data(), "ORM aus Cache")
+	check(FileAccess.file_exists(path), "Datei angelegt")
+	var cached: SurfaceImages = SurfaceCache.read(recipe, _CACHE)
+	check(cached != null, "Datei gelesen")
+	for index: int in 3:
+		check(
+			fresh.maps()[index].get_data() == cached.maps()[index].get_data(), "Bild %d" % index
+		)
+	check_equal(cached.average, fresh.average, "Mittlere Farbe")
 
-	recipe.relief *= 2.0
+	recipe.reach *= 2.0
 	check(SurfaceCache.path_for(recipe, _CACHE) != path, "Geändertes Rezept, neuer Name")
-	SurfaceCache.load_or_generate(recipe, _CACHE)
+	check(SurfaceCache.read(recipe, _CACHE) == null, "Alte Datei passt nicht mehr")
+	SurfaceCache.write(recipe, fresh, _CACHE)
 	check(not FileAccess.file_exists(path), "Veraltete Datei entfernt")
 
 
-func test_damaged_cache_is_rebuilt() -> void:
+func test_damaged_cache_is_ignored() -> void:
 	var recipe: SurfaceRecipe = _create_recipe()
-	var expected: SurfaceImages = SurfaceCache.load_or_generate(recipe, _CACHE)
-	var path: String = SurfaceCache.path_for(recipe, _CACHE)
-	var file: FileAccess = FileAccess.open_compressed(
-		path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD
-	)
-	file.store_string("zu kurz")
-	file.close()
-	var rebuilt: SurfaceImages = SurfaceCache.load_or_generate(recipe, _CACHE)
-	check(rebuilt.albedo.get_data() == expected.albedo.get_data(), "Neu berechnet")
+	for content: String in ["", "zu kurz", "SURF und danach nur Unsinn"] as Array[String]:
+		DirAccess.make_dir_recursive_absolute(_CACHE)
+		var file: FileAccess = FileAccess.open_compressed(
+			SurfaceCache.path_for(recipe, _CACHE), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD
+		)
+		file.store_string(content)
+		file.close()
+		check(SurfaceCache.read(recipe, _CACHE) == null, "Verworfen: '%s'" % content)

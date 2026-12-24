@@ -36,7 +36,7 @@ func add(model: BuildingModel) -> void:
 				_add_steps(panel)
 				if panel.seed_value < 0.55 and model.building.kind == WorldTypes.BuildingKind.HOUSE:
 					_add_canopy(panel)
-	if model.style.roof_layer == BuildingStyle.Layer.ROOF_TILES and model.tower == null:
+	if model.style.is_tiled() and model.tower == null:
 		for piece: RoofPlan.Piece in model.plan.pieces:
 			_add_gutter(piece)
 

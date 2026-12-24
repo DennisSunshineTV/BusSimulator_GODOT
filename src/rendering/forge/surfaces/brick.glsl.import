@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b3l6kuhlf1667"
+path="res://.godot/imported/brick.glsl-37de6a7dadb3ceb768af2b0d224d512d.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/brick.glsl"
+dest_files=["res://.godot/imported/brick.glsl-37de6a7dadb3ceb768af2b0d224d512d.res"]
+
+[params]
+

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://5citdgn3dtgx"
+path="res://.godot/imported/slabs.glsl-9b5e079bfb138d07c303ade386b523e0.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/slabs.glsl"
+dest_files=["res://.godot/imported/slabs.glsl-9b5e079bfb138d07c303ade386b523e0.res"]
+
+[params]
+

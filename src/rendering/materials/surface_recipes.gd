@@ -3,7 +3,7 @@ extends RefCounted
 ## Alle prozeduralen Oberflächen des Spiels.
 ##
 ## Farben sind sRGB und an gemessene Reflexionsgrade angelehnt: Asphalt rund 8–12 %,
-## Beton 30–40 %, heller Putz 55–65 %, Gras 10–15 %.
+## Beton 25–35 %, heller Putz 55–65 %, Gras 10–15 %.
 
 const ASPHALT: StringName = &"asphalt"
 const CONCRETE: StringName = &"concrete"
@@ -21,268 +21,128 @@ const PAVING: StringName = &"paving"
 const COBBLE: StringName = &"cobble"
 const SIDEWALK: StringName = &"sidewalk"
 const ROOF_TILES: StringName = &"roof_tiles"
+const PLAIN_TILES: StringName = &"plain_tiles"
+const SLATE: StringName = &"slate"
 const BRICK: StringName = &"brick"
 const WOOD: StringName = &"wood"
 const STONE_WALL: StringName = &"stone_wall"
+const HEDGE: StringName = &"hedge"
+const BARK_OAK: StringName = &"bark_oak"
+const BARK_SPRUCE: StringName = &"bark_spruce"
+const BARK_BEECH: StringName = &"bark_beech"
+const BARK_BIRCH: StringName = &"bark_birch"
 
 
 static func all() -> Array[SurfaceRecipe]:
-	return [
-		_asphalt(), _concrete(), _plaster(), _grass(), _fabric(), _lawn(), _crop(), _soil(),
-		_stubble(), _forest_floor(), _gravel(), _rock(), _paving(), _cobble(), _sidewalk(),
-		_roof_tiles(), _brick(), _wood(), _stone_wall(),
-	]
+	var list: Array[SurfaceRecipe] = []
+	list.append_array(_paved())
+	list.append_array(_walls())
+	list.append_array(_roofs())
+	list.append_array(_ground())
+	list.append_array(_plants())
+	list.append(_recipe(FABRIC, "fabric", 0.4, 0.002).with_colors([
+		Color(0.07, 0.11, 0.24), Color(0.17, 0.25, 0.46)
+	]).with_resolution(512))
+	return list
 
 
-## Splittmastixasphalt: Körner bis etwa 8 mm in dunklem Bitumen.
-static func _asphalt() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(ASPHALT)
-	recipe.resolution = 1024
-	recipe.tile_size = 2.0
-	recipe.relief = 0.0035
-	recipe.roughness_low = 0.95
-	recipe.roughness_high = 0.78
-	recipe.cavity = 0.6
-	recipe.set_palette(
-		[Color(0.23, 0.23, 0.235), Color(0.32, 0.32, 0.325), Color(0.36, 0.355, 0.35),
-		Color(0.48, 0.47, 0.455)]
-	)
-	recipe.layers = [
-		NoiseLayer.grains(230.0, 0.7, 0.35).with_seed(11),
-		NoiseLayer.cells(230.0, 0.3, 0.7).with_seed(11),
-		NoiseLayer.fractal(420.0, 2, 0.15, 0.1).with_seed(12),
-		NoiseLayer.fractal(3.0, 4, 0.0, 0.35).with_seed(13),
-	]
-	return recipe
-
-
-static func _concrete() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(CONCRETE)
-	recipe.tile_size = 2.0
-	recipe.relief = 0.003
-	recipe.roughness_low = 0.95
-	recipe.roughness_high = 0.82
-	recipe.cavity = 0.35
-	recipe.set_palette(
-		[Color(0.57, 0.565, 0.55), Color(0.63, 0.625, 0.61), Color(0.68, 0.675, 0.66)]
-	)
-	recipe.layers = [
-		NoiseLayer.fractal(4.0, 5, 0.25, 0.7).with_seed(21),
-		NoiseLayer.fractal(90.0, 3, 0.35, 0.25).with_seed(22),
-	]
-	return recipe
-
-
-## Fassaden-Reibeputz mit etwa 3 mm Körnung.
-static func _plaster() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(PLASTER)
-	recipe.tile_size = 1.0
-	recipe.relief = 0.0025
-	recipe.roughness_low = 0.97
-	recipe.roughness_high = 0.9
-	recipe.cavity = 0.3
-	recipe.set_palette([Color(0.76, 0.74, 0.69), Color(0.83, 0.81, 0.76), Color(0.87, 0.85, 0.8)])
-	recipe.layers = [
-		NoiseLayer.grains(130.0, 0.6, 0.15).with_seed(31),
-		NoiseLayer.fractal(60.0, 3, 0.5, 0.2).with_seed(32),
-		NoiseLayer.fractal(3.0, 4, 0.0, 0.6).with_seed(33),
-	]
-	return recipe
-
-
-static func _grass() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(GRASS)
-	recipe.tile_size = 3.0
-	recipe.relief = 0.03
-	recipe.roughness_low = 1.0
-	recipe.roughness_high = 0.85
-	recipe.cavity = 0.75
-	recipe.set_palette(
-		[Color(0.2, 0.23, 0.11), Color(0.27, 0.32, 0.15), Color(0.34, 0.38, 0.19),
-		Color(0.46, 0.45, 0.27)]
-	)
-	recipe.layers = [
-		NoiseLayer.fractal(110.0, 3, 0.6, 0.45).with_seed(41),
-		NoiseLayer.fractal(28.0, 3, 0.35, 0.25).with_seed(42),
-		NoiseLayer.fractal(3.0, 4, 0.0, 0.5).with_seed(43),
-	]
-	return recipe
-
-
-## Fahrgastsitz: kurzfloriger Velours.
-static func _fabric() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(FABRIC)
-	recipe.tile_size = 0.4
-	recipe.relief = 0.0008
-	recipe.roughness_low = 1.0
-	recipe.roughness_high = 0.95
-	recipe.cavity = 0.5
-	recipe.set_palette([Color(0.07, 0.11, 0.24), Color(0.11, 0.17, 0.35), Color(0.17, 0.25, 0.46)])
-	recipe.layers = [
-		NoiseLayer.fractal(150.0, 2, 0.7, 0.6).with_seed(51),
-		NoiseLayer.fractal(8.0, 3, 0.1, 0.35).with_seed(52),
-	]
-	return recipe
-
-
-## Kurzform für Böden: Rauheit und Farben, dazu grobe, feine und großflächige Struktur.
-static func _soil_like(
-	id: StringName, tile: float, relief: float, colors: PackedColorArray, seed_value: int
+static func _recipe(
+	id: StringName, program: String, tile_size: float, reach: float
 ) -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = SurfaceRecipe.new(id)
-	recipe.tile_size = tile
-	recipe.relief = relief
-	recipe.roughness_low = 1.0
-	recipe.roughness_high = 0.9
-	recipe.cavity = 0.7
-	recipe.set_palette(colors)
-	recipe.layers = [
-		NoiseLayer.fractal(90.0, 3, 0.55, 0.45).with_seed(seed_value),
-		NoiseLayer.fractal(18.0, 4, 0.45, 0.35).with_seed(seed_value + 1),
-		NoiseLayer.fractal(3.0, 3, 0.0, 0.35).with_seed(seed_value + 2),
+	return SurfaceRecipe.new(id, program, tile_size, reach)
+
+
+static func _paved() -> Array[SurfaceRecipe]:
+	return [
+		_recipe(ASPHALT, "asphalt", 2.0, 0.008).with_colors([Color(0.265, 0.265, 0.27, 0.72)]),
+		_recipe(CONCRETE, "concrete", 2.0, 0.01).with_colors([Color(0.58, 0.57, 0.55)]),
+		_recipe(SIDEWALK, "slabs", 2.4, 0.012).with_colors([
+			Color(0.55, 0.545, 0.53)
+		]).with_values([8.0, 8.0, 0.006]),
+		_recipe(PAVING, "pavers", 1.6, 0.014).with_colors([
+			Color(0.47, 0.44, 0.42), Color(0.55, 0.51, 0.48)
+		]).with_values([16.0]),
+		_recipe(COBBLE, "setts", 2.0, 0.025).with_colors([
+			Color(0.27, 0.27, 0.28), Color(0.46, 0.45, 0.44)
+		]).with_values([2.0, 20.0, 10.0]),
 	]
-	return recipe
 
 
-static func _lawn() -> SurfaceRecipe:
-	return _soil_like(LAWN, 3.0, 0.012, [
-		Color(0.21, 0.26, 0.11), Color(0.28, 0.35, 0.16), Color(0.34, 0.41, 0.2),
-		Color(0.41, 0.46, 0.25)
-	], 61)
+static func _walls() -> Array[SurfaceRecipe]:
+	return [
+		_recipe(PLASTER, "plaster", 1.2, 0.006).with_colors([Color(0.84, 0.82, 0.77)]),
+		_recipe(BRICK, "brick", 2.0, 0.012).with_colors([
+			Color(0.5, 0.27, 0.21), Color(0.58, 0.34, 0.26), Color(0.44, 0.24, 0.2),
+			Color(0.6, 0.58, 0.54)
+		]).with_values([8.0, 24.0]),
+		_recipe(WOOD, "boards", 2.0, 0.02).with_values([14.0]),
+		# Basaltlava, Grauwacke, Tuff und Sandstein, wie sie in der Pellenz gebrochen werden.
+		_recipe(STONE_WALL, "rubble", 2.8, 0.04).with_colors([
+			Color(0.36, 0.35, 0.35), Color(0.46, 0.44, 0.41), Color(0.56, 0.5, 0.42),
+			Color(0.63, 0.57, 0.46), Color(0.64, 0.61, 0.55)
+		]).with_values([10.0, 17.0]),
+	]
 
 
-static func _crop() -> SurfaceRecipe:
-	return _soil_like(CROP, 3.0, 0.05, [
-		Color(0.26, 0.27, 0.13), Color(0.4, 0.43, 0.19), Color(0.52, 0.53, 0.25),
-		Color(0.64, 0.61, 0.34)
-	], 65)
+static func _roofs() -> Array[SurfaceRecipe]:
+	return [
+		_recipe(ROOF_TILES, "roof_tiles", 2.4, 0.09).with_values([8.0, 7.0]),
+		_recipe(PLAIN_TILES, "plain_tiles", 2.2, 0.03).with_values([12.0, 14.0]),
+		_recipe(SLATE, "slate", 2.4, 0.02).with_colors([
+			Color(0.24, 0.25, 0.28), Color(0.39, 0.41, 0.44)
+		]).with_values([10.0, 16.0]),
+	]
 
 
-static func _soil() -> SurfaceRecipe:
-	return _soil_like(SOIL, 3.0, 0.06, [
-		Color(0.27, 0.2, 0.14), Color(0.37, 0.28, 0.2), Color(0.44, 0.34, 0.25),
-		Color(0.52, 0.42, 0.32)
-	], 69)
+static func _ground() -> Array[SurfaceRecipe]:
+	return [
+		_recipe(GRASS, "turf", 2.4, 0.02).with_colors([
+			Color(0.2, 0.2, 0.11), Color(0.25, 0.32, 0.14), Color(0.35, 0.43, 0.19),
+			Color(0.49, 0.54, 0.27), Color(0, 0, 0), Color(0.64, 0.58, 0.38)
+		]).with_turf(19.0, 0.0095, 1.0, 0.1),
+		_recipe(LAWN, "turf", 1.6, 0.015).with_colors([
+			Color(0.2, 0.22, 0.11), Color(0.25, 0.35, 0.14), Color(0.34, 0.45, 0.18),
+			Color(0.45, 0.55, 0.25), Color(0, 0, 0), Color(0.61, 0.57, 0.36)
+		]).with_turf(26.0, 0.0055, 0.95, 0.04),
+		_recipe(CROP, "turf", 2.4, 0.03).with_colors([
+			Color(0.38, 0.33, 0.18), Color(0.52, 0.47, 0.25), Color(0.66, 0.59, 0.33),
+			Color(0.79, 0.72, 0.45), Color(0, 0, 0), Color(0.5, 0.54, 0.27)
+		]).with_turf(22.0, 0.0105, 0.7, 0.14),
+		_recipe(SOIL, "soil", 3.0, 0.08).with_colors([
+			Color(0.3, 0.235, 0.175), Color(0.5, 0.42, 0.33)
+		]).with_values([13.0, 0.05]),
+		_recipe(STUBBLE, "stubble", 2.4, 0.05).with_colors([
+			Color(0.4, 0.33, 0.25), Color(0.6, 0.5, 0.32), Color(0.84, 0.76, 0.55)
+		]).with_values([18.0]),
+		_recipe(FOREST_FLOOR, "forest_floor", 2.0, 0.04).with_colors([
+			Color(0.2, 0.15, 0.1), Color(0.3, 0.2, 0.12), Color(0.45, 0.32, 0.19),
+			Color(0.58, 0.45, 0.29), Color(0.25, 0.31, 0.12)
+		]).with_values([22.0]),
+		_recipe(GRAVEL, "gravel", 1.6, 0.04).with_colors([
+			Color(0.45, 0.44, 0.43), Color(0.56, 0.53, 0.48), Color(0.66, 0.63, 0.58)
+		]).with_values([28.0]),
+		_recipe(ROCK, "rock", 6.0, 0.5).with_colors([
+			Color(0.22, 0.2, 0.19), Color(0.38, 0.34, 0.31), Color(0.55, 0.49, 0.44)
+		]),
+	]
 
 
-static func _stubble() -> SurfaceRecipe:
-	return _soil_like(STUBBLE, 3.0, 0.04, [
-		Color(0.38, 0.31, 0.2), Color(0.56, 0.48, 0.31), Color(0.66, 0.58, 0.39),
-		Color(0.76, 0.69, 0.49)
-	], 73)
+static func _plants() -> Array[SurfaceRecipe]:
+	return [
+		_recipe(HEDGE, "leaf_wall", 1.2, 0.05).with_colors([
+			Color(0.07, 0.08, 0.04), Color(0.16, 0.22, 0.08), Color(0.25, 0.34, 0.13),
+			Color(0.38, 0.46, 0.2)
+		]).with_values([30.0, 0.5, 0.03]),
+		_bark(BARK_OAK, Color(0.42, 0.37, 0.31), Color(0.17, 0.14, 0.11), 0.0, 0.022),
+		_bark(BARK_SPRUCE, Color(0.41, 0.33, 0.27), Color(0.2, 0.14, 0.11), 1.0, 0.009),
+		_bark(BARK_BEECH, Color(0.47, 0.46, 0.43), Color(0.55, 0.57, 0.5), 2.0, 0.004),
+		_bark(BARK_BIRCH, Color(0.83, 0.81, 0.77), Color(0.13, 0.12, 0.11), 3.0, 0.004),
+	]
 
 
-static func _forest_floor() -> SurfaceRecipe:
-	return _soil_like(FOREST_FLOOR, 3.0, 0.05, [
-		Color(0.16, 0.12, 0.08), Color(0.26, 0.2, 0.12), Color(0.33, 0.27, 0.16),
-		Color(0.31, 0.34, 0.17)
-	], 77)
-
-
-static func _gravel() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(GRAVEL, 1.5, 0.015, [
-		Color(0.36, 0.34, 0.31), Color(0.5, 0.48, 0.44), Color(0.6, 0.58, 0.54),
-		Color(0.71, 0.69, 0.65)
-	], 81)
-	recipe.layers.append(NoiseLayer.grains(70.0, 0.9, 0.35).with_seed(84))
-	recipe.layers.append(NoiseLayer.cells(70.0, 0.1, 0.5).with_seed(84))
-	return recipe
-
-
-## Basaltische Schlacke, wie sie in den Brüchen der Region abgebaut wird.
-static func _rock() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(ROCK, 6.0, 0.35, [
-		Color(0.24, 0.2, 0.18), Color(0.36, 0.3, 0.27), Color(0.45, 0.38, 0.34),
-		Color(0.55, 0.48, 0.43)
-	], 87)
-	recipe.layers.append(NoiseLayer.grains(9.0, 0.8, 0.2).with_seed(90))
-	return recipe
-
-
-static func _paving() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(PAVING, 2.0, 0.006, [
-		Color(0.26, 0.25, 0.23), Color(0.45, 0.42, 0.4), Color(0.54, 0.5, 0.47),
-		Color(0.62, 0.58, 0.55)
-	], 91)
-	recipe.resolution = 1024
-	recipe.roughness_high = 0.82
-	recipe.pattern = SurfacePattern.stones(10, 20, 0.1, 0.5)
-	_soften_layers(recipe, 0.25)
-	return recipe
-
-
-static func _cobble() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(COBBLE, 2.0, 0.018, [
-		Color(0.2, 0.19, 0.18), Color(0.34, 0.34, 0.35), Color(0.43, 0.43, 0.44),
-		Color(0.53, 0.52, 0.52)
-	], 95)
-	recipe.resolution = 1024
-	recipe.roughness_high = 0.7
-	recipe.pattern = SurfacePattern.stones(18, 18, 0.35, 0.6)
-	_soften_layers(recipe, 0.35)
-	return recipe
-
-
-## Gehwegplatten 30 × 30 cm.
-static func _sidewalk() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(SIDEWALK, 1.8, 0.004, [
-		Color(0.32, 0.31, 0.3), Color(0.54, 0.53, 0.51), Color(0.61, 0.6, 0.58),
-		Color(0.67, 0.66, 0.64)
-	], 99)
-	recipe.resolution = 1024
-	recipe.roughness_high = 0.85
-	recipe.pattern = SurfacePattern.stones(6, 6, 0.035, 0.3)
-	_soften_layers(recipe, 0.25)
-	return recipe
-
-
-## Dachpfannen, neutral hell; die Farbe gibt das Gebäude vor.
-static func _roof_tiles() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(ROOF_TILES, 2.4, 0.045, [
-		Color(0.52, 0.52, 0.52), Color(0.72, 0.72, 0.72), Color(0.86, 0.86, 0.86),
-		Color(1.0, 1.0, 1.0)
-	], 103)
-	recipe.roughness_low = 0.95
-	recipe.roughness_high = 0.7
-	recipe.pattern = SurfacePattern.roof_tiles(8, 7, 0.14)
-	_soften_layers(recipe, 0.12)
-	return recipe
-
-
-static func _brick() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(BRICK, 2.0, 0.006, [
-		Color(0.62, 0.59, 0.54), Color(0.5, 0.3, 0.24), Color(0.57, 0.36, 0.28),
-		Color(0.65, 0.43, 0.34)
-	], 107)
-	recipe.resolution = 1024
-	recipe.pattern = SurfacePattern.stones(8, 26, 0.14, 0.4)
-	_soften_layers(recipe, 0.2)
-	return recipe
-
-
-## Bruchsteinmauerwerk aus Basalt und Tuff mit hellen Mörtelfugen.
-static func _stone_wall() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(STONE_WALL, 2.4, 0.02, [
-		Color(0.68, 0.65, 0.59), Color(0.44, 0.42, 0.39), Color(0.54, 0.5, 0.45),
-		Color(0.66, 0.6, 0.51)
-	], 115)
-	recipe.resolution = 1024
-	recipe.pattern = SurfacePattern.rubble(5, 10, 0.2, 0.7)
-	_soften_layers(recipe, 0.5)
-	return recipe
-
-
-## Senkrechte Holzschalung, neutral hell zum Einfärben.
-static func _wood() -> SurfaceRecipe:
-	var recipe: SurfaceRecipe = _soil_like(WOOD, 2.0, 0.008, [
-		Color(0.3, 0.3, 0.3), Color(0.66, 0.66, 0.66), Color(0.8, 0.8, 0.8), Color(0.95, 0.95, 0.95)
-	], 111)
-	recipe.pattern = SurfacePattern.stones(14, 2, 0.12, 0.35)
-	_soften_layers(recipe, 0.3)
-	return recipe
-
-
-static func _soften_layers(recipe: SurfaceRecipe, factor: float) -> void:
-	for layer: NoiseLayer in recipe.layers:
-		layer.height_weight *= factor
-		layer.tint_weight *= factor
+static func _bark(
+	id: StringName, face: Color, groove: Color, kind: float, depth: float
+) -> SurfaceRecipe:
+	return _recipe(id, "bark", 1.0, depth * 1.5).with_colors([face, groove]).with_values(
+		[kind, depth]
+	).with_resolution(512)

@@ -38,6 +38,39 @@ func test_all_scenes_load() -> void:
 			check(scene != null and scene.can_instantiate(), "Lädt nicht: " + path)
 
 
+## Compute-Shader übersetzt schon der Import; seine Fehler stehen in der Ressource.
+func test_all_compute_shaders_compile() -> void:
+	var count: int = 0
+	for path: String in _collect_files("res://src"):
+		if path.ends_with(".glsl"):
+			var file: RDShaderFile = load(path) as RDShaderFile
+			check(file != null, "Lädt nicht: " + path)
+			if file == null:
+				continue
+			var problem: String = file.base_error
+			if problem.is_empty():
+				problem = file.get_spirv().compile_error_compute
+			check(problem.is_empty(), "Shader %s: %s" % [path.get_file(), problem.strip_edges()])
+			count += 1
+	check(count > 20, "Oberflächen-Shader gefunden (%d)" % count)
+
+
+## Godot importiert Compute-Shader nicht neu, wenn sich nur eine eingebundene Datei ändert.
+func test_imported_compute_shaders_are_current() -> void:
+	const IMPORTED: String = "res://.godot/imported/"
+	var newest: int = 0
+	for path: String in _collect_files("res://src"):
+		if path.ends_with(".glslinc"):
+			newest = maxi(newest, FileAccess.get_modified_time(path))
+	check(newest > 0, "Eingebundene Dateien gefunden")
+	for file_name: String in DirAccess.get_files_at(IMPORTED):
+		if ".glsl-" in file_name and file_name.ends_with(".res"):
+			check(
+				FileAccess.get_modified_time(IMPORTED + file_name) >= newest,
+				"%s ist veraltet: .godot/imported/*.glsl-* löschen und neu importieren" % file_name
+			)
+
+
 func test_strict_typing_is_enforced() -> void:
 	const ERROR_LEVEL: int = 2
 	for warning: String in [

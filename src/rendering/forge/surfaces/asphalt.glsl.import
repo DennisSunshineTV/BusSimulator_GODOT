@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cskxnuno67su0"
+path="res://.godot/imported/asphalt.glsl-27da40f8a98852af0390a3ee7089b5c3.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/asphalt.glsl"
+dest_files=["res://.godot/imported/asphalt.glsl-27da40f8a98852af0390a3ee7089b5c3.res"]
+
+[params]
+

@@ -6,6 +6,7 @@ extends RefCounted
 ## kann. Meshes mit Texturen verwenden UV-Koordinaten in Metern.
 
 signal _batch_finished
+signal _reads_finished
 
 const PAINT_YELLOW: StringName = &"paint_yellow"
 const CHROME: StringName = &"chrome"
@@ -13,16 +14,22 @@ const RUBBER: StringName = &"rubber"
 const GLASS: StringName = &"glass"
 const LAMP: StringName = &"lamp"
 
+const _WORKING: String = "Oberflächen werden berechnet"
 const _WEATHERED_SHADER: Shader = preload("res://src/rendering/weather/weathered.gdshader")
 
 static var _shared: MaterialLibrary
 
 var _materials: Dictionary[StringName, BaseMaterial3D] = {}
 var _world_mapped: Dictionary[StringName, ShaderMaterial] = {}
+var _tile_sizes: Dictionary[StringName, float] = {}
 ## Bilddaten bleiben erhalten, bis die Texturfelder des Geländes gebaut sind.
 var _images: Dictionary[StringName, SurfaceImages] = {}
+var _averages: Dictionary[StringName, Color] = {}
+var _progress: LoadProgress
 var _open_jobs: int = 0
+var _open_reads: int = 0
 var _total_jobs: int = 0
+var _uncached: Array[SurfaceRecipe] = []
 
 
 static func shared() -> MaterialLibrary:
@@ -38,16 +45,43 @@ func build(progress: LoadProgress, tree: SceneTree) -> void:
 	if missing.is_empty():
 		await tree.process_frame
 		return
+	_progress = progress
 	_open_jobs = missing.size()
+	_open_reads = missing.size()
 	_total_jobs = missing.size()
-	progress.report(0.0, "Oberflächen werden berechnet")
+	_uncached.clear()
+	progress.report(0.0, _WORKING)
 	for recipe: SurfaceRecipe in missing:
-		Jobs.submit(
-			SurfaceCache.load_or_generate.bind(recipe), _on_images_ready.bind(recipe, progress)
-		)
+		Jobs.submit(SurfaceCache.read.bind(recipe), _on_read.bind(recipe))
 	Jobs.use_all_cores(true)
-	await _batch_finished
+	await _reads_finished
 	Jobs.use_all_cores(false)
+	if not _uncached.is_empty():
+		Jobs.submit(_forge.bind(_uncached.duplicate()), Callable())
+		await _batch_finished
+	_progress = null
+
+
+func _on_read(images: SurfaceImages, recipe: SurfaceRecipe) -> void:
+	if images == null:
+		_uncached.append(recipe)
+	else:
+		_add_surface(images, recipe)
+	_open_reads -= 1
+	if _open_reads == 0:
+		_reads_finished.emit()
+
+
+## Berechnet Oberflächen nacheinander; ein Rendergerät gehört genau einem Thread.
+func _forge(recipes: Array[SurfaceRecipe]) -> void:
+	var workshop: TextureForge = TextureForge.open()
+	for recipe: SurfaceRecipe in recipes:
+		var images: SurfaceImages = SurfaceImages.forge(recipe, workshop)
+		if workshop != null:
+			SurfaceCache.write(recipe, images)
+		_add_surface.call_deferred(images, recipe)
+	if workshop != null:
+		workshop.close()
 
 
 func get_material(id: StringName) -> BaseMaterial3D:
@@ -100,9 +134,7 @@ func _is_missing(recipe: SurfaceRecipe) -> bool:
 	return not _materials.has(recipe.id)
 
 
-func _on_images_ready(
-	images: SurfaceImages, recipe: SurfaceRecipe, progress: LoadProgress
-) -> void:
+func _add_surface(images: SurfaceImages, recipe: SurfaceRecipe) -> void:
 	var material: ORMMaterial3D = ORMMaterial3D.new()
 	material.resource_name = recipe.id
 	material.albedo_texture = ImageTexture.create_from_image(images.albedo)
@@ -113,9 +145,12 @@ func _on_images_ready(
 	material.uv1_scale = Vector3.ONE / recipe.tile_size
 	_materials[recipe.id] = material
 	_images[recipe.id] = images
+	_averages[recipe.id] = images.average
+	_tile_sizes[recipe.id] = recipe.tile_size
 
 	_open_jobs -= 1
-	progress.report(1.0 - _open_jobs / float(_total_jobs), "Oberflächen werden berechnet")
+	if _progress != null:
+		_progress.report(1.0 - _open_jobs / float(_total_jobs), _WORKING)
 	if _open_jobs == 0:
 		_batch_finished.emit()
 
@@ -152,17 +187,16 @@ func _plain(id: StringName, color: Color, roughness: float) -> StandardMaterial3
 	return material
 
 
-## Fasst Oberflächen zu Texturfeldern zusammen:
-## Farbe, Normalen, ORM.
+## Fasst Oberflächen gleicher Auflösung zu Texturfeldern zusammen: Farbe, Normalen, ORM.
 func create_texture_arrays(ids: Array[StringName]) -> Array[Texture2DArray]:
 	var albedo: Array[Image] = []
 	var normal: Array[Image] = []
 	var orm: Array[Image] = []
 	for id: StringName in ids:
 		var images: SurfaceImages = _images[id]
-		albedo.append(_resized(images.albedo))
-		normal.append(_resized(images.normal))
-		orm.append(_resized(images.orm))
+		albedo.append(images.albedo)
+		normal.append(images.normal)
+		orm.append(images.orm)
 	var result: Array[Texture2DArray] = []
 	for list: Array[Image] in [albedo, normal, orm] as Array[Array]:
 		var texture: Texture2DArray = Texture2DArray.new()
@@ -171,37 +205,22 @@ func create_texture_arrays(ids: Array[StringName]) -> Array[Texture2DArray]:
 	return result
 
 
-## Mittlere lineare Helligkeit der Farbtextur; nur vor [method release_images] gültig.
+## Mittlere Farbe in linearem Licht.
+func average_of(id: StringName) -> Color:
+	return _averages[id]
+
+
+## Mittlere lineare Helligkeit der Farbtextur.
 func mean_luminance(id: StringName) -> float:
-	const SAMPLES: int = 32
-	var image: Image = _images[id].albedo
-	var total: float = 0.0
-	for x: int in SAMPLES:
-		for y: int in SAMPLES:
-			total += image.get_pixel(
-				floori((x + 0.5) * image.get_width() / SAMPLES),
-				floori((y + 0.5) * image.get_height() / SAMPLES)
-			).srgb_to_linear().get_luminance()
-	return maxf(total / (SAMPLES * SAMPLES), 0.01)
+	return maxf(average_of(id).get_luminance(), 0.01)
 
 
 ## Kachelgröße einer Oberfläche in Metern.
 func tile_size_of(id: StringName) -> float:
-	return 1.0 / get_material(id).uv1_scale.x
+	return _tile_sizes[id]
 
 
 ## Gibt die nur für Texturfelder benötigten Bilddaten frei.
 func release_images() -> void:
 	_images.clear()
 
-
-## Alle Ebenen eines Texturfelds brauchen dieselbe Auflösung.
-static func _resized(image: Image) -> Image:
-	const SIZE: int = 512
-	if image.get_width() == SIZE:
-		return image
-	var copy: Image = image.duplicate()
-	copy.clear_mipmaps()
-	copy.resize(SIZE, SIZE, Image.INTERPOLATE_LANCZOS)
-	copy.generate_mipmaps()
-	return copy

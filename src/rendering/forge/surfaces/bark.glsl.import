@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ct01tvbfcg5bi"
+path="res://.godot/imported/bark.glsl-0a9e768f5fcf8f9cb14f8e2867bae706.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/bark.glsl"
+dest_files=["res://.godot/imported/bark.glsl-0a9e768f5fcf8f9cb14f8e2867bae706.res"]
+
+[params]
+

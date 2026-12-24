@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://2hwmk3sq31ae"
+path="res://.godot/imported/rubble.glsl-167b7f8fc1dd04bd448e0a1ad96d4b92.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/rubble.glsl"
+dest_files=["res://.godot/imported/rubble.glsl-167b7f8fc1dd04bd448e0a1ad96d4b92.res"]
+
+[params]
+

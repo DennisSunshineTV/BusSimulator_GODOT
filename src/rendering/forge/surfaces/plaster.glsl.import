@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dqlqqjidttjea"
+path="res://.godot/imported/plaster.glsl-794fe362c6ec45073dcf2112d57dd3ae.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/plaster.glsl"
+dest_files=["res://.godot/imported/plaster.glsl-794fe362c6ec45073dcf2112d57dd3ae.res"]
+
+[params]
+

@@ -1,8 +1,53 @@
 class_name SurfaceImages
 extends RefCounted
-## Ergebnis der Texturerzeugung, noch ohne GPU-Ressourcen.
+## Fertige Texturen einer Oberfläche samt Mipmaps.
 
 var albedo: Image
 var normal: Image
-## Rot: Umgebungsverdeckung, Grün: Rauheit, Blau: Metall.
 var orm: Image
+## Mittlere Farbe in linearem Licht.
+var average: Color = Color(0.2, 0.2, 0.2)
+
+
+## Berechnet und komprimiert die Oberfläche. Ohne Grafikkarte entsteht eine einfarbige
+## Ersatzfläche, damit Tests ohne Bildausgabe dieselben Wege gehen.
+static func forge(recipe: SurfaceRecipe, workshop: TextureForge) -> SurfaceImages:
+	if workshop == null:
+		return _plain()
+	var raw: Array[Image] = workshop.forge(recipe)
+	var images: SurfaceImages = SurfaceImages.new()
+	images.average = _smallest_mipmap(raw[0]).srgb_to_linear()
+	images.albedo = _compressed(raw[0], Image.COMPRESS_SOURCE_SRGB)
+	images.normal = _compressed(raw[1], Image.COMPRESS_SOURCE_NORMAL)
+	images.orm = _compressed(raw[2], Image.COMPRESS_SOURCE_GENERIC)
+	return images
+
+
+func maps() -> Array[Image]:
+	return [albedo, normal, orm]
+
+
+static func _plain() -> SurfaceImages:
+	const SIZE: int = 4
+	var images: SurfaceImages = SurfaceImages.new()
+	images.albedo = Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	images.albedo.fill(images.average.linear_to_srgb())
+	images.normal = Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	images.normal.fill(Color(0.5, 0.5, 1.0))
+	images.orm = Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	images.orm.fill(Color(1.0, 0.9, 0.0))
+	for image: Image in images.maps():
+		image.generate_mipmaps()
+	return images
+
+
+static func _smallest_mipmap(image: Image) -> Color:
+	var data: PackedByteArray = image.get_data()
+	var at: int = data.size() - 4
+	return Color8(data[at], data[at + 1], data[at + 2])
+
+
+## Exportierte Spiele können je nach Bauart nicht komprimieren; dann bleibt das Original.
+static func _compressed(image: Image, source: Image.CompressSource) -> Image:
+	var copy: Image = image.duplicate()
+	return copy if copy.compress(Image.COMPRESS_S3TC, source) == OK else image

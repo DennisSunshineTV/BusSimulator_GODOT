@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bc8ujyqwqjt5a"
+path="res://.godot/imported/boards.glsl-6725c83e261b08316f90728bc8a5ee5f.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/boards.glsl"
+dest_files=["res://.godot/imported/boards.glsl-6725c83e261b08316f90728bc8a5ee5f.res"]
+
+[params]
+

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://onyg5puc4i7u"
+path="res://.godot/imported/roof_tiles.glsl-834f4c3c3a9aab26af704a6b14a7422e.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/roof_tiles.glsl"
+dest_files=["res://.godot/imported/roof_tiles.glsl-834f4c3c3a9aab26af704a6b14a7422e.res"]
+
+[params]
+

@@ -17,7 +17,7 @@
 | `src/ui` | Oberfläche |
 | `src/debug` | Leistungsanzeige, Benchmark, Autopilot, Render-Prüfstand |
 | `tools/world_import` | Erzeugt `data/world` aus OpenStreetMap und Höhenmodell |
-| `tests` | Testgerüst, `unit`, `integration` und `driving` |
+| `tests` | Testgerüst, `unit`, `integration`, `driving` und `rendering` |
 
 `core` und `rendering` dürfen von `vehicle`, `gameplay` und `menu` nichts wissen.
 
@@ -119,8 +119,11 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 - **Einheiten:** 1 Einheit = 1 Meter. Norden ist -Z, Osten ist +X.
 - **UVs in Metern:** Die Materialien rechnen selbst auf die Kachelgröße um.
 - **Neue Einstellung:** Schlüssel und Definition in `setting_keys.gd` ergänzen.
-- **Neue Oberfläche:** Rezept in `surface_recipes.gd` ergänzen. Ändert sich der Algorithmus
-  des Generators, `_GENERATOR_VERSION` in `surface_cache.gd` erhöhen.
+- **Neue Oberfläche:** Programm in `src/rendering/forge/surfaces` schreiben (Farbe, Höhe in Metern,
+  Rauheit) und Rezept in `surface_recipes.gd` ergänzen. Normalen, Verdeckung und Mipmaps
+  berechnet die Forge. Der Zwischenspeicher erkennt geänderte Shader und Rezepte selbst.
+- **Eingebundene Shaderdatei (`.glslinc`) geändert:** `.godot/imported/*.glsl-*` löschen und neu
+  importieren. Godot bemerkt die Änderung nicht; `test_project.gd` weist darauf hin.
 
 ## Entscheidungen
 
@@ -136,7 +139,7 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 | Spiegel | zweite Kamera vom gespiegelten Auge, ein Spiegel je Bild | Echtes Spiegelbild, Kosten auf mehrere Bilder verteilt |
 | Lenkeinschlag | bei Gelenkzügen begrenzt | Sonst erreicht das Gelenk seinen Anschlag |
 | Ursprung | fest, kein Verschieben | Die Welt misst wenige Kilometer; dort reicht einfache Genauigkeit |
-| Texturen | auf der CPU berechnet, auf Platte zwischengespeichert | Funktioniert auch ohne GPU in Tests; Laden rund 0,2 s statt 5 s |
+| Texturen | Compute-Shader auf eigenem Rendergerät, komprimiert auf Platte zwischengespeichert | Feine Muster in 1024² je Oberfläche in Millisekunden statt Sekunden; ohne GPU einfarbiger Ersatz |
 | Streaming | höchstens 4 Threads | 12 Threads waren langsamer: Speicherzuteilung bremst |
 | Bewuchs | `MultiMesh`, drei Detailstufen, in der Ferne Kronendach | Zehntausende Bäume bei wenigen Zeichenaufrufen |
 | Himmel | eigener Shader statt `PhysicalSkyMaterial` | Wolken, Mond, Sterne und eine kräftige Sonnenscheibe |

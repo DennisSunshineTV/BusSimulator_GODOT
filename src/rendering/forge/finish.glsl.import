@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://wxvu6slve8ym"
+path="res://.godot/imported/finish.glsl-679ddb3db38868386ca703b975b32d36.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/finish.glsl"
+dest_files=["res://.godot/imported/finish.glsl-679ddb3db38868386ca703b975b32d36.res"]
+
+[params]
+

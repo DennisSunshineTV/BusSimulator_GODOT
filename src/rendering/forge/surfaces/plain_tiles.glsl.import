@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://7xd0iy5dnoql"
+path="res://.godot/imported/plain_tiles.glsl-8735e52ea625a07e5145eedc69aceb8f.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/plain_tiles.glsl"
+dest_files=["res://.godot/imported/plain_tiles.glsl-8735e52ea625a07e5145eedc69aceb8f.res"]
+
+[params]
+

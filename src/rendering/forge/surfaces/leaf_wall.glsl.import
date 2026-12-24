@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://boodgglnvh8yc"
+path="res://.godot/imported/leaf_wall.glsl-6032895acf3756639a644c88fddaef24.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/leaf_wall.glsl"
+dest_files=["res://.godot/imported/leaf_wall.glsl-6032895acf3756639a644c88fddaef24.res"]
+
+[params]
+

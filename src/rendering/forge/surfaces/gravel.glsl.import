@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bf88bt7hvjuy"
+path="res://.godot/imported/gravel.glsl-7f09c76fec83d9b5d66234573ec832dd.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/gravel.glsl"
+dest_files=["res://.godot/imported/gravel.glsl-7f09c76fec83d9b5d66234573ec832dd.res"]
+
+[params]
+

@@ -4,8 +4,10 @@ extends Node
 ## Aufruf: [code]godot --headless --path . res://tests/test_runner.tscn -- --tests[/code]
 ## Mit [code]--suite=unit[/code] oder [code]--suite=integration[/code] läuft nur ein Teil.
 ## Die Fahrtests ([code]driving[/code]) laufen mit [code]--fixed-fps 20[/code] so schnell wie möglich.
+## Die Gruppe [code]rendering[/code] braucht eine Grafikkarte und läuft ohne [code]--headless[/code].
 
 const _SUITES: PackedStringArray = ["unit", "integration", "driving"]
+const _GRAPHICS_SUITE: String = "rendering"
 
 var _total: int = 0
 var _failed: int = 0
@@ -19,6 +21,8 @@ func _ready() -> void:
 	for suite: String in _SUITES:
 		if selected.is_empty() or selected == suite:
 			await _run_suite("res://tests/%s" % suite)
+	if selected == _GRAPHICS_SUITE or (selected.is_empty() and DisplayServer.get_name() != "headless"):
+		await _run_suite("res://tests/%s" % _GRAPHICS_SUITE)
 	if _total == 0:
 		printerr("Keine Tests gefunden (Suite: '%s')." % selected)
 	print("\n%d Tests, %d fehlgeschlagen, %d ms" % [

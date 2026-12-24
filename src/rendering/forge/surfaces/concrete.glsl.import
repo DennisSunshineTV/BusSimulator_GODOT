@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dpofsdll5tvix"
+path="res://.godot/imported/concrete.glsl-f2307967c5bc63134c89d2ff833a1f3c.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/concrete.glsl"
+dest_files=["res://.godot/imported/concrete.glsl-f2307967c5bc63134c89d2ff833a1f3c.res"]
+
+[params]
+

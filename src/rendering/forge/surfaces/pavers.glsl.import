@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://4wooi7at1yp"
+path="res://.godot/imported/pavers.glsl-f6cb8b3c6fc1133e95e6fdb53151bb53.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/pavers.glsl"
+dest_files=["res://.godot/imported/pavers.glsl-f6cb8b3c6fc1133e95e6fdb53151bb53.res"]
+
+[params]
+

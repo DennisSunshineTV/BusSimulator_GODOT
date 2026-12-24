@@ -5,9 +5,11 @@ shader_type spatial;
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 
-const int LAYER_COUNT = 8;
+const int LAYER_COUNT = 10;
 const int ROOF_TILES = 4;
 const int SHEET_METAL = 7;
+const int SLATE = 8;
+const int PLAIN_TILES = 9;
 
 uniform sampler2DArray albedo_maps : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normal_maps : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -51,12 +53,11 @@ void fragment() {
 		albedo = vec3(mix(0.93, 1.05, noise.r));
 		roughness = 0.42;
 		metallic = 0.25;
-	} else if (layer == ROOF_TILES) {
+	} else if (layer == ROOF_TILES || layer == PLAIN_TILES || layer == SLATE) {
 		// Moos und Ruß in unregelmäßigen Flecken.
-		float moss = smoothstep(0.52, 0.8, noise.r) * 0.35;
-		albedo *= mix(0.82, 1.12, noise.g);
+		float moss = smoothstep(0.52, 0.8, noise.r) * (layer == SLATE ? 0.18 : 0.35);
+		albedo *= mix(0.84, 1.12, noise.g);
 		tint = mix(tint, vec3(0.09, 0.1, 0.055), moss);
-		bump *= 1.3;
 	} else {
 		albedo *= mix(0.94, 1.05, noise.r);
 	}
