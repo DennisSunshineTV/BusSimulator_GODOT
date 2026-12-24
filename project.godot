@@ -24,6 +24,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 Settings="*res://src/core/settings/settings_service.gd"
+Bindings="*res://src/core/input/bindings_service.gd"
 Display="*res://src/rendering/display_service.gd"
 Graphics="*res://src/rendering/graphics_service.gd"
 Jobs="*res://src/core/jobs/job_service.gd"

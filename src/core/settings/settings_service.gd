@@ -51,12 +51,25 @@ func get_float(key: StringName) -> float:
 	return _store.value_of(key)
 
 
+func get_text(key: StringName) -> String:
+	return _store.value_of(key)
+
+
+func definition_of(key: StringName) -> SettingDefinition:
+	return _store.definition_of(key)
+
+
 func change(key: StringName, value: Variant) -> void:
 	_store.change(key, value)
 
 
 func reset_all() -> void:
 	_store.reset_all()
+
+
+func reset(keys: Array[StringName]) -> void:
+	for key: StringName in keys:
+		_store.change(key, _store.definition_of(key).default_value)
 
 
 func definitions() -> Array[SettingDefinition]:

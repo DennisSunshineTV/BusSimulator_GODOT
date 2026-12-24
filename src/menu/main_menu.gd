@@ -6,6 +6,8 @@ const _WORLD: String = "res://src/world/game_world.tscn"
 const _PANEL_WIDTH: float = 470.0
 const _TURN_DEGREES_PER_SECOND: float = 3.0
 const _DRAG_DEGREES_PER_PIXEL: float = 0.25
+const _STICK_DEGREES_PER_SECOND: float = 110.0
+const _STICK_DEADZONE: float = 0.15
 
 @onready var camera: Camera3D = $Camera
 @onready var environment_rig: EnvironmentRig = $EnvironmentRig
@@ -20,6 +22,7 @@ var _pitch: float = 9.0
 var _zoom: float = 1.0
 var _distance: float = 14.0
 var _is_dragging: bool = false
+var _controls: ControlsMenu = ControlsMenu.new()
 
 
 func prepare(progress: LoadProgress) -> void:
@@ -35,6 +38,7 @@ func prepare(progress: LoadProgress) -> void:
 	environment_rig.sun_elevation = 42.0
 	_build_interface()
 	_select(GameSession.bus)
+	_buttons[GameSession.bus].grab_focus(true)
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
 	_distance = _wanted_distance()
@@ -105,6 +109,16 @@ func _build_interface() -> void:
 	UiStyle.make_primary(drive)
 	drive.pressed.connect(start_drive)
 	column.add_child(drive)
+	var controls: Button = Button.new()
+	controls.text = "Steuerung"
+	controls.pressed.connect(func() -> void:
+		root.visible = false
+		_controls.open())
+	column.add_child(controls)
+	add_child(_controls)
+	_controls.closed.connect(func() -> void:
+		root.visible = true
+		controls.grab_focus())
 	var leave: Button = Button.new()
 	leave.text = "Beenden"
 	leave.pressed.connect(func() -> void: get_tree().quit())
@@ -138,6 +152,8 @@ func _add_bus_buttons(column: VBoxContainer) -> void:
 		length.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		button.add_child(length)
 		button.pressed.connect(_select.bind(model.spec.id))
+		# Mit Gamepad und Pfeiltasten wechselt der Bus schon beim Durchgehen.
+		button.focus_entered.connect(_select.bind(model.spec.id))
 		column.add_child(button)
 		_buttons.append(button)
 
@@ -209,7 +225,10 @@ func _wanted_distance() -> float:
 func _process(delta: float) -> void:
 	if _models.is_empty() or null in _models or _buttons.is_empty():
 		return
-	if not _is_dragging:
+	var look: Vector2 = ControlTuning.read(InputActions.LOOK_LEFT, InputActions.LOOK_RIGHT)
+	if absf(look.x + look.y) > _STICK_DEADZONE and not _controls.visible:
+		_yaw += (look.x + look.y) * _STICK_DEGREES_PER_SECOND * delta
+	elif not _is_dragging:
 		_yaw += _TURN_DEGREES_PER_SECOND * delta
 	_distance = lerpf(_distance, _wanted_distance(), 1.0 - exp(-5.0 * delta))
 	var turn: Basis = Basis(Vector3.UP, deg_to_rad(180.0 - _yaw)) * Basis(Vector3.RIGHT, deg_to_rad(-_pitch))

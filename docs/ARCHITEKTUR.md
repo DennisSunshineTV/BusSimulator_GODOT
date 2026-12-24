@@ -25,6 +25,7 @@
 | Name | Aufgabe |
 |---|---|
 | `Settings` | Einstellungen mit Typ- und Bereichsprüfung, gespeichert in `user://settings.cfg` |
+| `Bindings` | Tasten- und Gamepadbelegung, zuletzt benutztes Gerät |
 | `Display` | Fenstermodus, VSync, Bildratenlimit |
 | `Graphics` | Auswahl und Anwendung des Grafikprofils |
 | `Jobs` | Rechenarbeit auf Threads, Ergebnisse mit Zeitbudget im Hauptthread |
@@ -69,6 +70,17 @@ Eintrag in `Id`, `KEYS` und `all()`.
 
 Längsmaße heißen `station` und zählen in Metern ab der vorderen Stoßstange nach hinten.
 `SeatPlan` liefert die Sitzplätze auch für spätere Fahrgäste.
+
+## Eingabe
+
+`InputActions` nennt alle Aktionen mit Standardbelegung, `Bindings` überträgt die gespeicherte
+Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt, nur Tasten
+(`.digital`) und nur Achsen (`.axis`). `AxisFilter` rechnet daraus Totzone, Kennlinie und Glättung,
+`ControlTuning` stellt ihn nach den Einstellungen ein. Die Vorschau im Menü benutzt denselben Filter.
+
+- **Neue Aktion:** Konstante und Zeile in `input_actions.gd`; Menü, Speichern und Hilfe folgen von selbst.
+- **Aktion auslösen:** immer über `InputActions.is_triggered()`. Achsen melden laufend Werte und
+  würden mit `event.is_action_pressed()` mehrfach zählen.
 
 ## Regeln
 

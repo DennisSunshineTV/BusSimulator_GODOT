@@ -5,7 +5,7 @@ extends RefCounted
 ## Aus denselben Definitionen erzeugt später das Einstellungsmenü seine
 ## Bedienelemente. Deshalb gehören Anzeigename und Auswahltexte hierher.
 
-enum Kind { BOOL, INT, FLOAT, CHOICE }
+enum Kind { BOOL, INT, FLOAT, CHOICE, TEXT }
 
 var key: StringName
 var label: String
@@ -15,6 +15,10 @@ var minimum: float = 0.0
 var maximum: float = 0.0
 var step: float = 0.0
 var choices: PackedStringArray = []
+## Einheit hinter dem Wert; "%" zeigt Anteile in Prozent.
+var unit: String = ""
+## Kurze Erklärung für das Einstellungsmenü.
+var hint: String = ""
 
 
 static func boolean(p_key: StringName, p_label: String, p_default: bool) -> SettingDefinition:
@@ -46,6 +50,11 @@ static func decimal(
 	return definition
 
 
+## Freier Text; der Nutzer der Einstellung prüft den Inhalt.
+static func text(p_key: StringName, p_label: String, p_default: String) -> SettingDefinition:
+	return _create(p_key, p_label, Kind.TEXT, p_default)
+
+
 ## Auswahl aus einer festen Liste; gespeichert wird der Index.
 static func choice(
 	p_key: StringName, p_label: String, p_default: int, p_choices: PackedStringArray
@@ -55,6 +64,12 @@ static func choice(
 	definition.maximum = p_choices.size() - 1.0
 	definition.step = 1.0
 	return definition
+
+
+func described(p_unit: String, p_hint: String) -> SettingDefinition:
+	unit = p_unit
+	hint = p_hint
+	return self
 
 
 ## Ob [param value] grundsätzlich als Wert dieser Einstellung taugt.
@@ -67,6 +82,8 @@ func accepts(value: Variant) -> bool:
 				var number: float = value
 				return is_finite(number)
 			return value is int
+		Kind.TEXT:
+			return value is String
 		_:
 			return value is int
 

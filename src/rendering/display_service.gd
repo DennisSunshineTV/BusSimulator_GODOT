@@ -16,15 +16,14 @@ const _VSYNC_MODES: Array[DisplayServer.VSyncMode] = [
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	InputActions.register_defaults()
 	Settings.changed.connect(_on_setting_changed)
 	_apply_window_mode()
 	_apply_vsync()
 	_apply_fps_limit()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed(InputActions.TOGGLE_FULLSCREEN):
+func _unhandled_input(event: InputEvent) -> void:
+	if InputActions.is_triggered(event, InputActions.TOGGLE_FULLSCREEN):
 		var windowed: bool = Settings.get_int(SettingKeys.WINDOW_MODE) == _WINDOWED_INDEX
 		Settings.change(
 			SettingKeys.WINDOW_MODE, _FULLSCREEN_INDEX if windowed else _WINDOWED_INDEX

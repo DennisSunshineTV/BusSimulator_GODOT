@@ -62,6 +62,7 @@ func prepare(world: WorldData, index: WorldIndex, materials: WorldMaterials) -> 
 	pause_menu.resumed.connect(_capture_mouse.bind(true))
 	pause_menu.reset_requested.connect(reset_bus)
 	pause_menu.menu_requested.connect(menu_requested.emit)
+	Bindings.gamepad_lost.connect(_on_gamepad_lost)
 
 
 func _apply_profile(profile: GraphicsProfile) -> void:
@@ -184,17 +185,28 @@ func _are_shapes_complete() -> bool:
 	return true
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
 		return
-	if event.is_action_pressed(InputActions.PAUSE):
-		_capture_mouse(false)
-		pause_menu.open()
+	if InputActions.is_triggered(event, InputActions.PAUSE):
+		_pause()
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(InputActions.SWITCH_VIEW) and camera.current:
+	elif InputActions.is_triggered(event, InputActions.SWITCH_VIEW) and camera.current:
 		camera.toggle_view()
-	elif event.is_action_pressed(InputActions.RESET_BUS):
+	elif InputActions.is_triggered(event, InputActions.RESET_BUS):
 		reset_bus()
+
+
+func _pause() -> void:
+	_capture_mouse(false)
+	pause_menu.open()
+
+
+## Ohne Gamepad soll der Bus nicht führerlos weiterfahren.
+func _on_gamepad_lost() -> void:
+	if driver.is_enabled and not pause_menu.visible:
+		hud.show_notice("Gamepad getrennt")
+		_pause()
 
 
 ## Wechselt zwischen Fahrkamera und freier Entwicklerkamera.

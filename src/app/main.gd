@@ -32,10 +32,10 @@ func _ready() -> void:
 		get_tree().quit(0 if succeeded else 1)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed(InputActions.SCREENSHOT):
+func _unhandled_input(event: InputEvent) -> void:
+	if InputActions.is_triggered(event, InputActions.SCREENSHOT):
 		Screenshot.capture(get_viewport())
-	elif event.is_action_pressed(InputActions.NEXT_PROFILE):
+	elif InputActions.is_triggered(event, InputActions.NEXT_PROFILE):
 		Graphics.select_next_quality()
 
 

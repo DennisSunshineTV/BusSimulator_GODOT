@@ -4,7 +4,6 @@ extends Node
 
 const _THROTTLE_RATE: float = 1.6
 const _BRAKE_RATE: float = 1.4
-const _RELEASE_RATE: float = 4.0
 
 var bus: Bus
 var is_enabled: bool = true:
@@ -13,58 +12,69 @@ var is_enabled: bool = true:
 		if not value and bus != null:
 			bus.controls.throttle = 0.0
 			bus.controls.steering = 0.0
+			for filter: AxisFilter in [_steering, _throttle, _brake] as Array[AxisFilter]:
+				filter.reset()
+
+var _steering: AxisFilter = AxisFilter.new()
+var _throttle: AxisFilter = AxisFilter.new()
+var _brake: AxisFilter = AxisFilter.new()
+
+
+func _ready() -> void:
+	Settings.changed.connect(func(_key: StringName, _value: Variant) -> void: _apply_settings())
+	_apply_settings()
+
+
+func _apply_settings() -> void:
+	ControlTuning.apply_steering(_steering)
+	ControlTuning.apply_pedal(_throttle, _THROTTLE_RATE)
+	ControlTuning.apply_pedal(_brake, _BRAKE_RATE)
 
 
 func _physics_process(delta: float) -> void:
 	if not is_enabled or bus == null:
 		return
 	var controls: BusControls = bus.controls
-	controls.throttle = _approach(
-		controls.throttle, Input.get_action_strength(InputActions.THROTTLE), _THROTTLE_RATE, delta
-	)
-	controls.brake = _approach(
-		controls.brake, Input.get_action_strength(InputActions.BRAKE), _BRAKE_RATE, delta
-	)
-	controls.steering = Input.get_axis(InputActions.STEER_LEFT, InputActions.STEER_RIGHT)
+	var throttle: Vector2 = ControlTuning.read_one(InputActions.THROTTLE)
+	var brake: Vector2 = ControlTuning.read_one(InputActions.BRAKE)
+	var steer: Vector2 = ControlTuning.read(InputActions.STEER_LEFT, InputActions.STEER_RIGHT)
+	controls.throttle = _throttle.update(throttle.x, throttle.y, delta)
+	controls.brake = _brake.update(brake.x, brake.y, delta)
+	controls.steering = _steering.update(steer.x, steer.y, delta)
 
 
-## Pedale kommen weich und lösen schnell.
-static func _approach(value: float, target: float, rate: float, delta: float) -> float:
-	return move_toward(value, target, (rate if target > value else _RELEASE_RATE) * delta)
-
-
-func _unhandled_key_input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if not is_enabled or bus == null or not event.is_pressed() or event.is_echo():
 		return
 	var equipment: BusEquipment = bus.equipment
 	var speed: float = bus.speed_kmh()
-	if event.is_action_pressed(InputActions.PARKING_BRAKE):
+	if InputActions.is_triggered(event, InputActions.PARKING_BRAKE):
 		bus.controls.parking_brake = not bus.controls.parking_brake
-	elif event.is_action_pressed(InputActions.STOP_BRAKE):
+	elif InputActions.is_triggered(event, InputActions.STOP_BRAKE):
 		bus.controls.stop_brake = not bus.controls.stop_brake
-	elif event.is_action_pressed(InputActions.GEAR_DRIVE):
+	elif InputActions.is_triggered(event, InputActions.GEAR_DRIVE):
 		_select(Powertrain.Selector.DRIVE)
-	elif event.is_action_pressed(InputActions.GEAR_NEUTRAL):
+	elif InputActions.is_triggered(event, InputActions.GEAR_NEUTRAL):
 		_select(Powertrain.Selector.NEUTRAL)
-	elif event.is_action_pressed(InputActions.GEAR_REVERSE):
+	elif InputActions.is_triggered(event, InputActions.GEAR_REVERSE):
 		_select(Powertrain.Selector.REVERSE)
-	elif event.is_action_pressed(InputActions.INDICATOR_LEFT):
+	elif InputActions.is_triggered(event, InputActions.INDICATOR_LEFT):
 		equipment.toggle_indicator(BusEquipment.Indicator.LEFT)
-	elif event.is_action_pressed(InputActions.INDICATOR_RIGHT):
+	elif InputActions.is_triggered(event, InputActions.INDICATOR_RIGHT):
 		equipment.toggle_indicator(BusEquipment.Indicator.RIGHT)
-	elif event.is_action_pressed(InputActions.HAZARD):
+	elif InputActions.is_triggered(event, InputActions.HAZARD):
 		equipment.toggle_indicator(BusEquipment.Indicator.HAZARD)
-	elif event.is_action_pressed(InputActions.LOW_BEAM):
+	elif InputActions.is_triggered(event, InputActions.LOW_BEAM):
 		equipment.low_beam = not equipment.low_beam
-	elif event.is_action_pressed(InputActions.CABIN_LIGHT):
+	elif InputActions.is_triggered(event, InputActions.CABIN_LIGHT):
 		equipment.cabin_light = not equipment.cabin_light
-	elif event.is_action_pressed(InputActions.KNEEL):
+	elif InputActions.is_triggered(event, InputActions.KNEEL):
 		equipment.toggle_kneeling(speed)
-	elif event.is_action_pressed(InputActions.ALL_DOORS):
+	elif InputActions.is_triggered(event, InputActions.ALL_DOORS):
 		equipment.toggle_all_doors(speed)
 	else:
 		for index: int in InputActions.DOORS.size():
-			if event.is_action_pressed(InputActions.DOORS[index]):
+			if InputActions.is_triggered(event, InputActions.DOORS[index]):
 				equipment.toggle_door(index, speed)
 
 

@@ -38,8 +38,8 @@ func _ready() -> void:
 	set_active(LaunchOptions.current().overlay)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed(InputActions.TOGGLE_OVERLAY):
+func _unhandled_input(event: InputEvent) -> void:
+	if InputActions.is_triggered(event, InputActions.TOGGLE_OVERLAY):
 		set_active(not visible)
 		get_viewport().set_input_as_handled()
 

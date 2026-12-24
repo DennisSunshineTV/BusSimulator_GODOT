@@ -1,0 +1,195 @@
+extends TestCase
+## Prüft Belegungen, Kennlinien und die Übersetzung von Gamepad und Tastatur in Fahrwünsche.
+
+const _STEP: float = 1.0 / 120.0
+
+
+func _exit_tree() -> void:
+	for axis: JoyAxis in [JOY_AXIS_LEFT_X, JOY_AXIS_TRIGGER_RIGHT, JOY_AXIS_TRIGGER_LEFT] as Array[JoyAxis]:
+		_move_axis(axis, 0.0)
+	Bindings.reset()
+	Settings.reset(SettingKeys.STEERING + SettingKeys.PEDALS + SettingKeys.LOOK)
+
+
+func _move_axis(axis: JoyAxis, value: float) -> void:
+	var event: InputEventJoypadMotion = InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _send_key(key: Key, pressed: bool) -> void:
+	var event: InputEventKey = InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func test_binding_text_round_trip() -> void:
+	for text: String in ["key:87", "mouse:8", "pad:0", "axis:5+", "axis:0-"] as Array[String]:
+		var binding: InputBinding = InputBinding.parse(text)
+		check(binding != null, "%s lesbar" % text)
+		if binding == null:
+			continue
+		check_equal(binding.to_text(), text, "Textform")
+		check(binding.equals(InputBinding.from_event(binding.to_event())), "%s als Ereignis" % text)
+	for text: String in ["", "key:", "key:abc", "axis:5", "pad:999", "mouse:1", "maus:2"] as Array[String]:
+		check(InputBinding.parse(text) == null, "„%s“ abgelehnt" % text)
+
+
+func test_defaults_are_unique_and_complete() -> void:
+	var used: Dictionary[String, String] = {}
+	for action: InputAction in InputActions.all():
+		if not action.is_configurable():
+			continue
+		check(not action.label.is_empty(), "%s hat einen Namen" % action.id)
+		check(action.defaults[InputAction.Slot.KEY] != null, "%s per Tastatur erreichbar" % action.label)
+		for slot: int in action.defaults.size():
+			var binding: InputBinding = action.defaults[slot]
+			if binding == null:
+				continue
+			check(InputAction.accepts(slot as InputAction.Slot, binding), "%s: Platz passt" % action.label)
+			var text: String = binding.to_text()
+			check(not used.has(text), "%s doppelt: %s und %s" % [text, action.label, used.get(text, "")])
+			used[text] = action.label
+
+
+func test_damaged_bindings_fall_back() -> void:
+	var action: InputAction = InputActions.find(InputActions.BRAKE)
+	check_equal(InputAction.encode(action.decode("Unsinn")), InputAction.encode(action.defaults), "Standard")
+	check_equal(InputAction.encode(action.decode("key:90||pad:x")), "key:90||axis:4+", "Nur Defektes ersetzt")
+	check_equal(InputAction.encode(action.decode("pad:1||key:65")), "key:83||axis:4+", "Falsches Gerät ersetzt")
+	var pause: InputAction = InputActions.find(InputActions.PAUSE)
+	check(pause.decode("||")[InputAction.Slot.KEY] != null, "Esc bleibt immer Pause")
+
+
+func test_assigning_moves_a_binding() -> void:
+	var robbed: StringName = Bindings.assign(
+		InputActions.HAZARD, InputAction.Slot.KEY, InputBinding.key(KEY_Q)
+	)
+	check_equal(robbed, InputActions.INDICATOR_LEFT, "Bisherige Aktion gemeldet")
+	check(Bindings.of(InputActions.INDICATOR_LEFT)[InputAction.Slot.KEY] == null, "Dort entfernt")
+	_send_key(KEY_Q, true)
+	check(Input.is_action_pressed(InputActions.HAZARD), "Neue Taste wirkt")
+	check(not Input.is_action_pressed(InputActions.INDICATOR_LEFT), "Alte Aktion bleibt aus")
+	_send_key(KEY_Q, false)
+	_send_key(KEY_H, true)
+	check(not Input.is_action_pressed(InputActions.HAZARD), "Alte Taste wirkt nicht mehr")
+	_send_key(KEY_H, false)
+	robbed = Bindings.assign(InputActions.HELP, InputAction.Slot.KEY, InputBinding.key(KEY_ESCAPE))
+	check_equal(robbed, InputActions.PAUSE, "Esc ist vergeben")
+	check(not Bindings.of(InputActions.HELP)[InputAction.Slot.KEY].equals(InputBinding.key(KEY_ESCAPE)), "Esc bleibt frei")
+	Bindings.reset()
+	check_equal(KeyLabel.of(InputActions.HAZARD), "H", "Zurückgesetzt")
+
+
+func test_response_curve() -> void:
+	var filter: AxisFilter = AxisFilter.new()
+	filter.deadzone = 0.1
+	filter.exponent = 1.6
+	check_equal(filter.shape(0.09), 0.0, "Totzone")
+	check(filter.shape(0.12) > 0.0 and filter.shape(0.12) < 0.02, "Weicher Beginn ohne Sprung")
+	check_near(filter.shape(1.0), 1.0, 0.0001, "Voller Ausschlag")
+	check_near(filter.shape(-0.98), -1.0, 0.0001, "Voll auch bei nicht ganz erreichtem Rand")
+	var last: float = 0.0
+	for step: int in 101:
+		var result: float = filter.shape(step / 100.0)
+		check(result >= last, "Kennlinie steigt")
+		last = result
+	var fine: float = filter.shape(0.4)
+	Settings.change(SettingKeys.STEER_SENSITIVITY, 1.5)
+	ControlTuning.apply_steering(filter)
+	check(filter.shape(0.4) > fine, "Empfindlichkeit hebt die Mitte an")
+
+
+func test_smoothing_does_not_depend_on_frame_rate() -> void:
+	var fast: AxisFilter = AxisFilter.new()
+	var slow: AxisFilter = AxisFilter.new()
+	fast.smoothing = 0.1
+	slow.smoothing = 0.1
+	for _step: int in 24:
+		fast.update(0.0, 1.0, 1.0 / 240.0)
+	for _step: int in 3:
+		slow.update(0.0, 1.0, 1.0 / 30.0)
+	check_near(fast.value(), slow.value(), 0.001, "Gleicher Verlauf")
+	check(fast.value() > 0.5 and fast.value() < 0.75, "Weicher Übergang (%.2f)" % fast.value())
+
+
+func test_driver_follows_gamepad_and_keys() -> void:
+	var driver: BusDriver = BusDriver.new()
+	driver.bus = Bus.create(BusSpec.Id.SOLO)
+	add_child(driver)
+	driver.set_physics_process(false)
+	var controls: BusControls = driver.bus.controls
+	_move_axis(JOY_AXIS_LEFT_X, 0.05)
+	_run(driver, 0.5)
+	check_equal(controls.steering, 0.0, "Kleiner Stickfehler lenkt nicht")
+	_move_axis(JOY_AXIS_LEFT_X, -0.5)
+	_run(driver, 1.0)
+	check(controls.steering < -0.15 and controls.steering > -0.5, "Halber Ausschlag lenkt fein (%.2f)" % controls.steering)
+	_move_axis(JOY_AXIS_LEFT_X, 0.0)
+	_move_axis(JOY_AXIS_TRIGGER_RIGHT, 0.5)
+	_run(driver, 1.0)
+	check(controls.throttle > 0.2 and controls.throttle < 0.6, "Halbes Gas (%.2f)" % controls.throttle)
+	check_near(controls.steering, 0.0, 0.001, "Lenkung mittig")
+	_move_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_run(driver, 1.0)
+	check_near(controls.throttle, 0.0, 0.001, "Gas weg")
+	_send_key(KEY_A, true)
+	_run(driver, 0.1)
+	check(controls.steering < -0.1 and controls.steering > -0.6, "Taste lenkt allmählich (%.2f)" % controls.steering)
+	_run(driver, 1.0)
+	check_equal(controls.steering, -1.0, "Gehalten: voller Einschlag")
+	_send_key(KEY_A, false)
+	_run(driver, 1.0)
+	check_equal(controls.steering, 0.0, "Losgelassen: geradeaus")
+	driver.bus.free()
+
+
+func _run(driver: BusDriver, seconds: float) -> void:
+	for _step: int in roundi(seconds / _STEP):
+		driver._physics_process(_STEP)
+
+
+func test_axis_as_button_triggers_once() -> void:
+	Bindings.assign(
+		InputActions.HAZARD, InputAction.Slot.PAD, InputBinding.axis(JOY_AXIS_TRIGGER_LEFT, 1)
+	)
+	var counts: Array[int] = [0]
+	var listener: _Listener = _Listener.new()
+	listener.counts = counts
+	add_child(listener)
+	for value: float in [0.3, 0.6, 0.8, 1.0, 0.7, 0.2, 0.9] as Array[float]:
+		_move_axis(JOY_AXIS_TRIGGER_LEFT, value)
+		await get_tree().process_frame
+	check_equal(counts[0], 2, "Zweimal durchgedrückt")
+
+
+class _Listener:
+	extends Node
+	var counts: Array[int]
+
+	func _input(event: InputEvent) -> void:
+		if InputActions.is_triggered(event, InputActions.HAZARD):
+			counts[0] += 1
+
+
+func test_labels_match_the_device() -> void:
+	check_equal(KeyLabel.pad_type("PS5 Controller"), KeyLabel.Pad.PLAYSTATION, "PlayStation")
+	check_equal(KeyLabel.pad_type("Nintendo Switch Pro Controller"), KeyLabel.Pad.NINTENDO, "Nintendo")
+	check_equal(KeyLabel.pad_type("Xbox Series Controller"), KeyLabel.Pad.XBOX, "Xbox")
+	_send_key(KEY_CTRL, true)
+	_send_key(KEY_CTRL, false)
+	await get_tree().process_frame
+	check_equal(KeyLabel.of(InputActions.PARKING_BRAKE), "Leertaste", "Tastatur")
+	_move_axis(JOY_AXIS_TRIGGER_RIGHT, 0.9)
+	await get_tree().process_frame
+	check(Bindings.is_gamepad_active, "Gamepad erkannt")
+	check_equal(KeyLabel.of(InputActions.PARKING_BRAKE), "B", "Gamepad")
+	check_equal(KeyLabel.of(InputActions.CABIN_LIGHT), "I", "Ohne Knopf bleibt die Taste")
+	_send_key(KEY_CTRL, true)
+	_send_key(KEY_CTRL, false)
+	await get_tree().process_frame
+	check(not Bindings.is_gamepad_active, "Zurück zur Tastatur")

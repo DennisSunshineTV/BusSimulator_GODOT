@@ -1,6 +1,7 @@
 class_name InputActions
 extends RefCounted
 ## Zentrale Definition der Eingabeaktionen und ihrer Standardbelegung.
+## Belegen und Speichern übernimmt der Autoload [code]Bindings[/code].
 ##
 ## Tasten sind als physische Position hinterlegt: WASD liegt auf jeder
 ## Tastatur an derselben Stelle, unabhängig vom Layout.
@@ -23,6 +24,11 @@ const PAUSE: StringName = &"game_pause"
 const HELP: StringName = &"game_help"
 const RESET_BUS: StringName = &"game_reset_bus"
 const SWITCH_VIEW: StringName = &"game_switch_view"
+const LOOK_LEFT: StringName = &"game_look_left"
+const LOOK_RIGHT: StringName = &"game_look_right"
+const LOOK_UP: StringName = &"game_look_up"
+const LOOK_DOWN: StringName = &"game_look_down"
+const LOOK_CENTER: StringName = &"game_look_center"
 const THROTTLE: StringName = &"bus_throttle"
 const BRAKE: StringName = &"bus_brake"
 const STEER_LEFT: StringName = &"bus_steer_left"
@@ -43,54 +49,157 @@ const DOORS: Array[StringName] = [
 	&"bus_door_1", &"bus_door_2", &"bus_door_3", &"bus_door_4", &"bus_door_5",
 ]
 
-const _DEFAULT_KEYS: Dictionary[StringName, Key] = {
-	TOGGLE_FULLSCREEN: KEY_F11,
-	SCREENSHOT: KEY_F12,
-	TOGGLE_OVERLAY: KEY_F3,
-	NEXT_PROFILE: KEY_F4,
-	CAMERA_FORWARD: KEY_W,
-	CAMERA_BACK: KEY_S,
-	CAMERA_LEFT: KEY_A,
-	CAMERA_RIGHT: KEY_D,
-	CAMERA_UP: KEY_E,
-	CAMERA_DOWN: KEY_Q,
-	CAMERA_FAST: KEY_SHIFT,
-	SUN_EARLIER: KEY_LEFT,
-	SUN_LATER: KEY_RIGHT,
-	TOGGLE_FREE_CAMERA: KEY_F5,
-	PAUSE: KEY_ESCAPE,
-	HELP: KEY_F1,
-	RESET_BUS: KEY_BACKSPACE,
-	SWITCH_VIEW: KEY_C,
-	THROTTLE: KEY_W,
-	BRAKE: KEY_S,
-	STEER_LEFT: KEY_A,
-	STEER_RIGHT: KEY_D,
-	PARKING_BRAKE: KEY_SPACE,
-	STOP_BRAKE: KEY_B,
-	GEAR_DRIVE: KEY_F,
-	GEAR_NEUTRAL: KEY_N,
-	GEAR_REVERSE: KEY_R,
-	INDICATOR_LEFT: KEY_Q,
-	INDICATOR_RIGHT: KEY_E,
-	HAZARD: KEY_H,
-	LOW_BEAM: KEY_L,
-	CABIN_LIGHT: KEY_I,
-	KNEEL: KEY_K,
-	ALL_DOORS: KEY_T,
-	&"bus_door_1": KEY_1,
-	&"bus_door_2": KEY_2,
-	&"bus_door_3": KEY_3,
-	&"bus_door_4": KEY_4,
-	&"bus_door_5": KEY_5,
-}
+static var _all: Array[InputAction] = []
 
 
-static func register_defaults() -> void:
-	for action: StringName in _DEFAULT_KEYS:
-		if InputMap.has_action(action):
-			continue
-		InputMap.add_action(action)
-		var event: InputEventKey = InputEventKey.new()
-		event.physical_keycode = _DEFAULT_KEYS[action]
-		InputMap.action_add_event(action, event)
+## Alle Aktionen in der Reihenfolge des Menüs.
+static func all() -> Array[InputAction]:
+	if _all.is_empty():
+		_all = _create()
+	return _all
+
+
+static func find(id: StringName) -> InputAction:
+	for action: InputAction in all():
+		if action.id == id:
+			return action
+	return null
+
+
+## Ob [param event] die Aktion gerade auslöst. Eine Achse meldet laufend Werte und
+## zählt nur beim Überschreiten der Schwelle.
+static func is_triggered(event: InputEvent, action: StringName) -> bool:
+	if event is InputEventJoypadMotion:
+		return Input.is_action_just_pressed_by_event(action, event)
+	return event.is_action_pressed(action)
+
+
+## Aktion, die nur Tasten und Knöpfe enthält.
+static func digital_of(action: StringName) -> StringName:
+	return StringName("%s.digital" % action)
+
+
+## Aktion, die nur Achsen enthält.
+static func axis_of(action: StringName) -> StringName:
+	return StringName("%s.axis" % action)
+
+
+static func _create() -> Array[InputAction]:
+	var list: Array[InputAction] = []
+	_add(
+		list, THROTTLE, "Gas", InputAction.Group.DRIVING, KEY_W,
+		InputBinding.axis(JOY_AXIS_TRIGGER_RIGHT, 1), KEY_UP
+	).analog()
+	_add(
+		list, BRAKE, "Bremse", InputAction.Group.DRIVING, KEY_S,
+		InputBinding.axis(JOY_AXIS_TRIGGER_LEFT, 1), KEY_DOWN
+	).analog()
+	_add(
+		list, STEER_LEFT, "Nach links lenken", InputAction.Group.DRIVING, KEY_A,
+		InputBinding.axis(JOY_AXIS_LEFT_X, -1), KEY_LEFT
+	).analog()
+	_add(
+		list, STEER_RIGHT, "Nach rechts lenken", InputAction.Group.DRIVING, KEY_D,
+		InputBinding.axis(JOY_AXIS_LEFT_X, 1), KEY_RIGHT
+	).analog()
+	_add(
+		list, GEAR_DRIVE, "Fahrstufe vorwärts", InputAction.Group.DRIVING, KEY_F,
+		InputBinding.pad(JOY_BUTTON_DPAD_UP)
+	)
+	_add(
+		list, GEAR_NEUTRAL, "Fahrstufe neutral", InputAction.Group.DRIVING, KEY_N,
+		InputBinding.pad(JOY_BUTTON_DPAD_LEFT)
+	)
+	_add(
+		list, GEAR_REVERSE, "Fahrstufe rückwärts", InputAction.Group.DRIVING, KEY_R,
+		InputBinding.pad(JOY_BUTTON_DPAD_DOWN)
+	)
+	_add(
+		list, PARKING_BRAKE, "Feststellbremse", InputAction.Group.DRIVING, KEY_SPACE,
+		InputBinding.pad(JOY_BUTTON_B)
+	)
+	_add(
+		list, STOP_BRAKE, "Haltestellenbremse", InputAction.Group.DRIVING, KEY_B,
+		InputBinding.pad(JOY_BUTTON_X)
+	)
+	_add(list, RESET_BUS, "Bus auf die Straße stellen", InputAction.Group.DRIVING, KEY_BACKSPACE)
+	_add(
+		list, INDICATOR_LEFT, "Blinker links", InputAction.Group.EQUIPMENT, KEY_Q,
+		InputBinding.pad(JOY_BUTTON_LEFT_SHOULDER)
+	)
+	_add(
+		list, INDICATOR_RIGHT, "Blinker rechts", InputAction.Group.EQUIPMENT, KEY_E,
+		InputBinding.pad(JOY_BUTTON_RIGHT_SHOULDER)
+	)
+	_add(
+		list, HAZARD, "Warnblinker", InputAction.Group.EQUIPMENT, KEY_H,
+		InputBinding.pad(JOY_BUTTON_BACK)
+	)
+	_add(
+		list, LOW_BEAM, "Abblendlicht", InputAction.Group.EQUIPMENT, KEY_L,
+		InputBinding.pad(JOY_BUTTON_LEFT_STICK)
+	)
+	_add(list, CABIN_LIGHT, "Innenlicht", InputAction.Group.EQUIPMENT, KEY_I)
+	_add(
+		list, ALL_DOORS, "Alle Türen", InputAction.Group.EQUIPMENT, KEY_T,
+		InputBinding.pad(JOY_BUTTON_A)
+	)
+	for index: int in DOORS.size():
+		_add(list, DOORS[index], "Tür %d" % (index + 1), InputAction.Group.EQUIPMENT, (KEY_1 + index) as Key)
+	_add(
+		list, KNEEL, "Einstiegsseite absenken", InputAction.Group.EQUIPMENT, KEY_K,
+		InputBinding.pad(JOY_BUTTON_DPAD_RIGHT)
+	)
+	_add(
+		list, SWITCH_VIEW, "Fahrersicht / Außensicht", InputAction.Group.VIEW, KEY_C,
+		InputBinding.pad(JOY_BUTTON_Y)
+	)
+	_add(
+		list, LOOK_LEFT, "Nach links sehen", InputAction.Group.VIEW, KEY_KP_4,
+		InputBinding.axis(JOY_AXIS_RIGHT_X, -1)
+	).analog()
+	_add(
+		list, LOOK_RIGHT, "Nach rechts sehen", InputAction.Group.VIEW, KEY_KP_6,
+		InputBinding.axis(JOY_AXIS_RIGHT_X, 1)
+	).analog()
+	_add(
+		list, LOOK_UP, "Nach oben sehen", InputAction.Group.VIEW, KEY_KP_8,
+		InputBinding.axis(JOY_AXIS_RIGHT_Y, -1)
+	).analog()
+	_add(
+		list, LOOK_DOWN, "Nach unten sehen", InputAction.Group.VIEW, KEY_KP_2,
+		InputBinding.axis(JOY_AXIS_RIGHT_Y, 1)
+	).analog()
+	_add(
+		list, LOOK_CENTER, "Geradeaus sehen", InputAction.Group.VIEW, KEY_KP_5,
+		InputBinding.pad(JOY_BUTTON_RIGHT_STICK)
+	)
+	_add(
+		list, PAUSE, "Pause", InputAction.Group.PROGRAM, KEY_ESCAPE,
+		InputBinding.pad(JOY_BUTTON_START)
+	).fixed()
+	_add(list, HELP, "Hilfe", InputAction.Group.PROGRAM, KEY_F1)
+	_add(list, TOGGLE_FULLSCREEN, "Vollbild", InputAction.Group.PROGRAM, KEY_F11)
+	_add(list, SCREENSHOT, "Bildschirmfoto", InputAction.Group.PROGRAM, KEY_F12)
+	_add(list, TOGGLE_OVERLAY, "Leistungsanzeige", InputAction.Group.PROGRAM, KEY_F3)
+	_add(list, NEXT_PROFILE, "Nächstes Grafikprofil", InputAction.Group.PROGRAM, KEY_F4)
+	_add(list, TOGGLE_FREE_CAMERA, "Freie Kamera", InputAction.Group.PROGRAM, KEY_F5)
+	_add(list, CAMERA_FORWARD, "", InputAction.Group.INTERNAL, KEY_W)
+	_add(list, CAMERA_BACK, "", InputAction.Group.INTERNAL, KEY_S)
+	_add(list, CAMERA_LEFT, "", InputAction.Group.INTERNAL, KEY_A)
+	_add(list, CAMERA_RIGHT, "", InputAction.Group.INTERNAL, KEY_D)
+	_add(list, CAMERA_UP, "", InputAction.Group.INTERNAL, KEY_E)
+	_add(list, CAMERA_DOWN, "", InputAction.Group.INTERNAL, KEY_Q)
+	_add(list, CAMERA_FAST, "", InputAction.Group.INTERNAL, KEY_SHIFT)
+	_add(list, SUN_EARLIER, "", InputAction.Group.INTERNAL, KEY_LEFT)
+	_add(list, SUN_LATER, "", InputAction.Group.INTERNAL, KEY_RIGHT)
+	return list
+
+
+static func _add(
+	list: Array[InputAction], id: StringName, label: String, group: InputAction.Group, key: Key,
+	pad: InputBinding = null, alternative: Key = KEY_NONE
+) -> InputAction:
+	var action: InputAction = InputAction.create(id, label, group, key, pad, alternative)
+	list.append(action)
+	return action

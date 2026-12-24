@@ -34,7 +34,3 @@ func test_input_actions_are_registered() -> void:
 	] as Array[StringName]:
 		check(InputMap.has_action(action), "Aktion %s" % action)
 		check_equal(InputMap.action_get_events(action).size(), 1, "Belegung %s" % action)
-	InputActions.register_defaults()
-	check_equal(
-		InputMap.action_get_events(InputActions.CAMERA_FORWARD).size(), 1, "Keine Dopplung"
-	)

@@ -63,8 +63,8 @@ func _return_to_menu() -> void:
 	SceneLoader.change_scene("res://src/menu/main_menu.tscn")
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if drive != null and event.is_action_pressed(InputActions.TOGGLE_FREE_CAMERA):
+func _unhandled_input(event: InputEvent) -> void:
+	if drive != null and InputActions.is_triggered(event, InputActions.TOGGLE_FREE_CAMERA):
 		drive.set_free_camera(camera, not camera.current)
 
 

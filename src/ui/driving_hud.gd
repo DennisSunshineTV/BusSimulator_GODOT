@@ -14,6 +14,7 @@ var _notice_box: PanelContainer
 var _notice_left: float = 0.0
 var _hint: Label
 var _help: PanelContainer
+var _help_grid: GridContainer
 
 
 func setup(bus: Bus) -> void:
@@ -27,6 +28,8 @@ func _ready() -> void:
 	_build_instruments()
 	_build_notice()
 	_build_help()
+	Bindings.changed.connect(_fill_help)
+	Bindings.device_changed.connect(_fill_help)
 
 
 func _panel(margin: float) -> PanelContainer:
@@ -90,20 +93,26 @@ func _build_help() -> void:
 	column.add_theme_constant_override("separation", 14)
 	_help.add_child(column)
 	column.add_child(UiStyle.label("Bedienung", 24))
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 26)
-	grid.add_theme_constant_override("v_separation", 5)
-	column.add_child(grid)
+	_help_grid = GridContainer.new()
+	_help_grid.columns = 2
+	_help_grid.add_theme_constant_override("h_separation", 26)
+	_help_grid.add_theme_constant_override("v_separation", 5)
+	column.add_child(_help_grid)
+	_fill_help()
+	_help.visible = false
+
+
+func _fill_help() -> void:
+	for old: Node in _help_grid.get_children():
+		old.free()
 	for entry: Array in help_entries():
 		var actions: Array = entry[0]
 		var keys: PackedStringArray = []
 		for action: StringName in actions:
 			keys.append(KeyLabel.of(action))
 		var description: String = entry[1]
-		grid.add_child(UiStyle.label(" / ".join(keys), 16, UiStyle.ACCENT))
-		grid.add_child(UiStyle.label(description, 16))
-	_help.visible = false
+		_help_grid.add_child(UiStyle.label(" / ".join(keys), 16, UiStyle.ACCENT))
+		_help_grid.add_child(UiStyle.label(description, 16))
 
 
 ## Aktionen und ihre Beschreibung in der Reihenfolge der Hilfe.
@@ -135,8 +144,8 @@ func show_notice(text: String) -> void:
 	_notice_left = _NOTICE_SECONDS
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event.is_action_pressed(InputActions.HELP):
+func _unhandled_input(event: InputEvent) -> void:
+	if InputActions.is_triggered(event, InputActions.HELP):
 		_help.visible = not _help.visible
 
 

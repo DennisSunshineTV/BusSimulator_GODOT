@@ -11,7 +11,7 @@ das Projekt selbst; es enthält keine fremden Assets oder Plugins.
 | 1 | Projektgrundlage, Rendering, Leistung | fertig |
 | 2 | Spielwelt aus OpenStreetMap | fertig |
 | 3 | Busse, Cockpit, Fahrphysik, Hauptmenü | fertig |
-| 4 | Steuerung | offen |
+| 4 | Steuerung mit Tastatur und Gamepad | fertig |
 | 5 | Tageszeit und Wetter | offen |
 | 6 | Gameplay und Oberfläche | offen |
 | 7 | Qualitätssicherung | offen |
@@ -34,11 +34,15 @@ Höhenmodell, Beschilderung und Bewuchs. Klänge, Verkehr und Fahrgäste gibt es
 Vulkan-fähige Grafikkarte.
 
 Zum Losfahren: **F** legt die Fahrstufe ein, **Leertaste** löst die Feststellbremse, **W** gibt Gas.
+Mit dem Gamepad: **Steuerkreuz hoch**, **B**, **RT**.
+
+Alle Belegungen, Totzonen, Empfindlichkeit und Glättung ändert das Menü „Steuerung“ im Haupt-
+und Pausenmenü. Die Standardbelegung:
 
 | Taste | Funktion |
 |---|---|
-| W / S | Fahrpedal / Bremse |
-| A / D | Lenken |
+| W / S oder ↑ / ↓ | Fahrpedal / Bremse |
+| A / D oder ← / → | Lenken |
 | Leertaste | Feststellbremse |
 | B | Haltestellenbremse (greift bei offenen Türen von selbst) |
 | F / N / R | Vorwärts / Neutral / Rückwärts |
@@ -51,11 +55,24 @@ Zum Losfahren: **F** legt die Fahrstufe ein, **Leertaste** löst die Feststellbr
 | Rücktaste | Bus auf die Straße stellen |
 | Esc | Pause, Hauptmenü |
 | F1 | Hilfe ein und aus |
+| Num 4 / 6 / 8 / 2, Num 5 | Umsehen, geradeaus sehen |
 | F5 | Freie Kamera (W A S D, rechte Maustaste, Umschalt) |
 | F3 | Leistungsanzeige |
 | F4 | Nächstes Grafikprofil |
 | F11 | Vollbild |
 | F12 | Bildschirmfoto |
+
+| Gamepad (Xbox-Namen) | Funktion |
+|---|---|
+| RT / LT | Fahrpedal / Bremse |
+| Linker Stick | Lenken |
+| Rechter Stick, gedrückt | Umsehen, geradeaus sehen |
+| Steuerkreuz hoch / links / runter | Vorwärts / Neutral / Rückwärts |
+| Steuerkreuz rechts | Absenken |
+| A / B / X / Y | Alle Türen / Feststellbremse / Haltestellenbremse / Ansicht |
+| LB / RB / Ansicht-Taste | Blinker links / rechts / Warnblinker |
+| Linker Stick gedrückt | Abblendlicht |
+| Menü-Taste | Pause |
 
 ## Prüfen
 

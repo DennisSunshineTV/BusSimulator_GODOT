@@ -36,10 +36,28 @@ static func theme() -> Theme:
 		result.set_color(&"font_hover_color", type, TEXT)
 		result.set_color(&"font_pressed_color", type, TEXT)
 		result.set_color(&"font_focus_color", type, TEXT)
+	_style_sliders(result)
 	result.set_stylebox(&"panel", &"PopupMenu", flat(Color(0.075, 0.088, 0.106), 6, 8.0))
 	result.set_stylebox(&"hover", &"PopupMenu", flat(Color(1.0, 1.0, 1.0, 0.12), 4))
 	result.set_constant(&"v_separation", &"PopupMenu", 10)
 	return result
+
+
+static func _style_sliders(target: Theme) -> void:
+	var track: StyleBoxFlat = flat(Color(1.0, 1.0, 1.0, 0.14), 3)
+	track.content_margin_top = 3.0
+	track.content_margin_bottom = 3.0
+	var filled: StyleBoxFlat = flat(Color(ACCENT, 0.75), 3)
+	filled.content_margin_top = 3.0
+	filled.content_margin_bottom = 3.0
+	target.set_stylebox(&"slider", &"HSlider", track)
+	target.set_stylebox(&"grabber_area", &"HSlider", filled)
+	target.set_stylebox(&"grabber_area_highlight", &"HSlider", filled)
+	target.set_stylebox(&"scroll", &"VScrollBar", flat(Color(1.0, 1.0, 1.0, 0.05), 4, 4.0))
+	for state: StringName in [&"grabber", &"grabber_highlight", &"grabber_pressed"] as Array[StringName]:
+		target.set_stylebox(state, &"VScrollBar", flat(Color(1.0, 1.0, 1.0, 0.25), 4, 4.0))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"focus"] as Array[StringName]:
+		target.set_stylebox(state, &"CheckButton", StyleBoxEmpty.new())
 
 
 ## Hervorgehobener Knopf für die wichtigste Handlung.

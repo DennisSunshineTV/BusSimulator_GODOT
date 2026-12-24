@@ -7,6 +7,8 @@ signal reset_requested
 signal menu_requested
 
 var _first: Button
+var _controls: ControlsMenu = ControlsMenu.new()
+var _controls_button: Button
 
 
 func _init() -> void:
@@ -36,8 +38,15 @@ func _ready() -> void:
 	_first = _add_button(column, "Weiterfahren", close)
 	UiStyle.make_primary(_first)
 	_add_button(column, "Bus auf die Straße stellen", _on_reset)
+	_controls_button = _add_button(column, "Steuerung", func() -> void:
+		center.visible = false
+		_controls.open())
 	_add_button(column, "Hauptmenü", _on_menu)
 	_add_button(column, "Beenden", func() -> void: get_tree().quit())
+	add_child(_controls)
+	_controls.closed.connect(func() -> void:
+		center.visible = true
+		_controls_button.grab_focus())
 
 
 func _add_button(column: VBoxContainer, text: String, action: Callable) -> Button:
@@ -71,7 +80,9 @@ func _on_menu() -> void:
 	menu_requested.emit()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if visible and event.is_action_pressed(InputActions.PAUSE):
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or _controls.visible:
+		return
+	if InputActions.is_triggered(event, InputActions.PAUSE) or event.is_action_pressed(&"ui_cancel"):
 		close()
 		get_viewport().set_input_as_handled()
