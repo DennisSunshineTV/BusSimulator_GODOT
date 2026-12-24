@@ -55,6 +55,20 @@ func _update_sun() -> void:
 	_sun.shadow_enabled = _sun.light_energy > 0.001
 
 
+## Umgebung für Nebenansichten wie Spiegel: gleicher Himmel, ohne teure Effekte und ohne
+## Tonwertanpassung, denn die übernimmt das Hauptbild.
+func create_plain_environment() -> Environment:
+	var plain: Environment = _world_environment.environment.duplicate()
+	plain.ssao_enabled = false
+	plain.ssil_enabled = false
+	plain.ssr_enabled = false
+	plain.sdfgi_enabled = false
+	plain.glow_enabled = false
+	plain.volumetric_fog_enabled = false
+	plain.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	return plain
+
+
 func _apply_profile(profile: GraphicsProfile) -> void:
 	var environment: Environment = _world_environment.environment
 	environment.ssao_enabled = profile.ssao

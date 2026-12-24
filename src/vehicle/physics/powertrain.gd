@@ -1,0 +1,143 @@
+class_name Powertrain
+extends RefCounted
+## Motor und Getriebe. Liefert aus Pedalstellung und Raddrehzahl das Radmoment.
+
+enum Selector { REVERSE = -1, NEUTRAL = 0, DRIVE = 1 }
+
+const IDLE_RPM: float = 550.0
+const _MAX_RPM: float = 2300.0
+const _STALL_RPM: float = 1350.0
+const _SHIFT_SECONDS: float = 0.45
+const _HOLD_SECONDS: float = 1.1
+const _EFFICIENCY: float = 0.92
+const _REVERSE_RATIO: float = 4.2
+const _REVERSE_TOP_SPEED: float = 4.2
+## Die Elektronik begrenzt die Anfahrbeschleunigung, damit Stehende Halt finden.
+const _COMFORT_ACCELERATION: float = 1.45
+const _TO_RPM: float = 60.0 / TAU
+
+var selector: Selector = Selector.NEUTRAL
+var gear: int = 1
+var rpm: float = IDLE_RPM
+## Abgerufene Leistung von -1 (Rückgewinnung) bis 1, für die Anzeige.
+var load_share: float = 0.0
+
+var _spec: BusSpec
+var _throttle: float = 0.0
+var _shift_left: float = 0.0
+var _since_shift: float = 0.0
+
+
+func _init(spec: BusSpec) -> void:
+	_spec = spec
+
+
+func is_electric() -> bool:
+	return _spec.drive == BusSpec.Drive.ELECTRIC
+
+
+func gear_label() -> String:
+	match selector:
+		Selector.REVERSE:
+			return "R"
+		Selector.NEUTRAL:
+			return "N"
+	return "D" if is_electric() else "D%d" % gear
+
+
+## Gesamtes Antriebsmoment aller Räder in Nm. [param wheel_speed] in rad/s, vorwärts
+## positiv; [param grade] ist die Steigung in Fahrtrichtung (Sinus).
+func update(
+	throttle: float, wheel_speed: float, grade: float, is_held: bool, delta: float
+) -> float:
+	_throttle = move_toward(_throttle, throttle, delta * (3.0 if throttle > _throttle else 6.0))
+	if selector == Selector.NEUTRAL:
+		_shift_left = 0.0
+		gear = 1
+		rpm = lerpf(rpm, IDLE_RPM + _throttle * (_MAX_RPM - IDLE_RPM), 1.0 - exp(-4.0 * delta))
+		load_share = 0.0
+		return 0.0
+	var direction: float = float(selector)
+	var speed: float = wheel_speed * direction * _spec.wheel_radius
+	var top_speed: float = (
+		_spec.top_speed_kmh / 3.6 if selector == Selector.DRIVE else _REVERSE_TOP_SPEED
+	)
+	var torque: float = (
+		_electric_torque(speed) if is_electric()
+		else _diesel_torque(wheel_speed * direction, is_held, delta)
+	)
+	if torque > 0.0:
+		var comfort: float = _COMFORT_ACCELERATION + 9.81 * maxf(grade * direction, 0.0)
+		torque = minf(torque, _spec.total_mass() * comfort * _spec.wheel_radius)
+		torque *= clampf(top_speed - speed, 0.0, 1.0)
+	return torque * direction
+
+
+func _diesel_torque(wheel_speed: float, is_held: bool, delta: float) -> float:
+	_since_shift += delta
+	_shift_left = maxf(0.0, _shift_left - delta)
+	var ratio: float = _ratio()
+	var geared: float = maxf(0.0, wheel_speed) * ratio * _TO_RPM
+	if selector == Selector.DRIVE:
+		_choose_gear(geared)
+		ratio = _ratio()
+		geared = maxf(0.0, wheel_speed) * ratio * _TO_RPM
+	# Im ersten Gang arbeitet der Wandler, darüber ist er überbrückt.
+	var slipping: bool = gear == 1 or selector == Selector.REVERSE
+	var free: float = IDLE_RPM + (_throttle * (_STALL_RPM - IDLE_RPM) if slipping else 0.0)
+	var target: float = clampf(maxf(geared, free), IDLE_RPM, _MAX_RPM)
+	rpm = lerpf(rpm, target, 1.0 - exp(-9.0 * delta))
+	var speed_ratio: float = clampf(geared / target, 0.0, 1.0)
+	var gain: float = lerpf(1.9, 1.0, clampf(speed_ratio / 0.85, 0.0, 1.0)) if slipping else 1.0
+	var engine: float = _throttle * torque_at(rpm) * _spec.peak_torque
+	var drag: float = 0.0
+	if _throttle < 0.05 and geared > IDLE_RPM * 1.1:
+		drag = _spec.peak_torque * lerpf(0.05, 0.14, clampf(geared / _MAX_RPM, 0.0, 1.0))
+	# Kriechen im Leerlauf; bei getretener Bremse trennt das Getriebe.
+	if _throttle < 0.05 and slipping and not is_held:
+		engine = maxf(engine, _spec.peak_torque * 0.07 * (1.0 - speed_ratio))
+	load_share = _throttle * torque_at(rpm)
+	var link: float = 1.0 - clampf(_shift_left / _SHIFT_SECONDS * 2.0, 0.0, 1.0)
+	return (engine * gain - drag) * ratio * _EFFICIENCY * link
+
+
+func _ratio() -> float:
+	if selector == Selector.REVERSE:
+		return _REVERSE_RATIO * _spec.final_drive
+	return _spec.gears[gear - 1] * _spec.final_drive
+
+
+func _choose_gear(geared: float) -> void:
+	if _since_shift < _HOLD_SECONDS:
+		return
+	var up: float = lerpf(1150.0, 1900.0, _throttle)
+	var down: float = lerpf(720.0, 1050.0, _throttle)
+	var before: int = gear
+	if geared > up and gear < _spec.gears.size():
+		gear += 1
+	elif geared < down and gear > 1:
+		gear -= 1
+	if gear != before:
+		_since_shift = 0.0
+		_shift_left = _SHIFT_SECONDS
+
+
+## Drehmomentverlauf eines aufgeladenen Reihensechszylinders, 1 = Höchstmoment.
+static func torque_at(engine_rpm: float) -> float:
+	if engine_rpm < 1000.0:
+		return lerpf(0.55, 1.0, clampf((engine_rpm - 500.0) / 500.0, 0.0, 1.0))
+	if engine_rpm < 1500.0:
+		return 1.0
+	return lerpf(1.0, 0.0, clampf((engine_rpm - 1500.0) / 850.0, 0.0, 1.0) ** 1.6)
+
+
+func _electric_torque(speed: float) -> float:
+	var limit: float = _spec.power_kw * 1000.0 * _EFFICIENCY / maxf(absf(speed), 2.0)
+	var force: float = minf(limit, _spec.total_mass() * 3.0)
+	if _throttle < 0.05:
+		# Rekuperation bremst sanft bis zum Ausrollen.
+		var recovery: float = _spec.total_mass() * 0.45 * clampf((speed - 0.8) / 3.0, 0.0, 1.0)
+		load_share = -recovery * maxf(speed, 0.0) / (_spec.power_kw * 1000.0)
+		return -recovery * _spec.wheel_radius
+	load_share = _throttle * minf(1.0, force * absf(speed) / (_spec.power_kw * 1000.0))
+	return force * _throttle * _spec.wheel_radius

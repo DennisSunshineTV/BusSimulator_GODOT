@@ -9,13 +9,16 @@
 | `src/core` | Dienste ohne Spielbezug: Einstellungen, Laden, Hintergrundaufträge, Eingabe, Protokoll |
 | `src/rendering` | Grafikprofile, Umgebung und Sonne, Materialien |
 | `src/world` | Spielwelt: Daten, Gelände, Straßen, Gebäude, Bewuchs, Ausstattung, Wasser |
+| `src/world/collision` | Kollision der Umgebung, aus denselben Flächen wie das Bild |
+| `src/vehicle` | Bus: Daten, Fahrphysik, Modell, Bordausrüstung, Kamera |
+| `src/gameplay` | Auswahl, Startpunkte, Ablauf einer Fahrt |
+| `src/menu` | Hauptmenü mit Betriebshof |
 | `src/ui` | Oberfläche |
-| `src/debug` | Leistungsanzeige, Benchmark, Render-Prüfstand |
+| `src/debug` | Leistungsanzeige, Benchmark, Autopilot, Render-Prüfstand |
 | `tools/world_import` | Erzeugt `data/world` aus OpenStreetMap und Höhenmodell |
-| `tests` | Testgerüst, `unit` und `integration` |
+| `tests` | Testgerüst, `unit`, `integration` und `driving` |
 
-Spätere Phasen ergänzen `src/vehicle` und `src/gameplay`. `core` und
-`rendering` dürfen von diesen Bereichen nichts wissen.
+`core` und `rendering` dürfen von `vehicle`, `gameplay` und `menu` nichts wissen.
 
 ## Autoloads
 
@@ -49,6 +52,24 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Pflanzen, Schilder und Wege lassen die Fahrbahn frei | `test_scenery.gd` |
 | Nahe und ferne Bäume stehen an derselben Stelle | `test_scenery.gd` |
 
+## Bus
+
+`BusSpec` beschreibt einen Bus vollständig: Maße, Achsen, Türen, Massen, Antrieb, Farben.
+Physik, Modell, Sitzplan und Menü lesen nur daraus. **Neuer Bus:** Funktion in `bus_spec.gd`,
+Eintrag in `Id`, `KEYS` und `all()`.
+
+| Teil | Aufgabe |
+|---|---|
+| `Bus` | Fasst Wagenteile, Antrieb, Lenkung und Ausrüstung zusammen |
+| `BusSection`, `BusWheel` | Wagenteil als Starrkörper, Räder als Strahlen mit Federung und Reifenkräften |
+| `BusControls` | Bedienwünsche; Tastatur, Test und Autopilot schreiben sie gleichberechtigt |
+| `BusEquipment` | Türen, Blinker, Licht, Absenkung samt Verriegelungen |
+| `BusModel` | Sichtbares Modell; `draft()` rechnet auf einem Arbeitsthread, `create()` baut die Knoten |
+| `BusDrive` | Ablauf in der Welt: Platzierung, Kollision, Kamera, Anzeigen, Pause |
+
+Längsmaße heißen `station` und zählen in Metern ab der vorderen Stoßstange nach hinten.
+`SeatPlan` liefert die Sitzplätze auch für spätere Fahrgäste.
+
 ## Regeln
 
 - **Typisierung:** Fehlende Typen und unsichere Zugriffe sind Compilerfehler (`project.godot`).
@@ -68,7 +89,11 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Tonwertkurve | AgX | Helle, gesättigte Farben (Lack, Scheinwerfer) kippen nicht ins Grelle |
 | Kantenglättung | MSAA, kein TAA | TAA zieht bei Fahrt Schlieren |
 | Physik | Jolt, 120 Hz, Interpolation | Stabile Federung; Darstellung bleibt bei jeder Bildrate flüssig |
-| Dämpfung | global 0 | Fahrwiderstände berechnet das Fahrzeugmodell in Phase 3 |
+| Dämpfung | global 0 | Fahrwiderstände berechnet das Fahrzeugmodell |
+| Räder | eigene Strahlen statt `VehicleBody3D` | Zwillingsreifen, gelenkte Hinterachsen und Gelenkzüge brauchen eigene Reifenkräfte |
+| Kollision | eigener Streamer, 90 m um den Bus, ein Teilstück je Bild | Einfügen ganzer Kacheln kostete bis zu 20 ms |
+| Spiegel | zweite Kamera vom gespiegelten Auge, ein Spiegel je Bild | Echtes Spiegelbild, Kosten auf mehrere Bilder verteilt |
+| Lenkeinschlag | bei Gelenkzügen begrenzt | Sonst erreicht das Gelenk seinen Anschlag |
 | Ursprung | fest, kein Verschieben | Die Welt misst wenige Kilometer; dort reicht einfache Genauigkeit |
 | Texturen | auf der CPU berechnet, auf Platte zwischengespeichert | Funktioniert auch ohne GPU in Tests; Laden rund 0,2 s statt 5 s |
 | Streaming | höchstens 4 Threads | 12 Threads waren langsamer: Speicherzuteilung bremst |
@@ -80,7 +105,10 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 
 - Die Sonnenscheibe wirkt am Abendhimmel blass, weil Godots `PhysicalSkyMaterial` sie so
   stark komprimiert. Phase 5 ersetzt den Himmel durch einen eigenen Shader.
-- Die Welt hat noch keine Kollision. Sie entsteht in Phase 3 zusammen mit dem Fahrzeug.
-- Beim Beenden meldet Godot bis zu 13 nicht freigegebene `ObjectDB`-Instanzen. Ursache offen.
+- Der Autopilot holt vor engen Kurven nicht aus. An zwei schmalen Abzweigungen (Kirchstraße in
+  Bassenheim, Stichstraße an der Langenbergstraße) kommt er deshalb nicht durch.
+- Bei (2404, -820) und (1905, -988) knickt die Fahrbahn spürbar ab, an der ersten Stelle von
+  10 auf 3 % Steigung.
+- Beim Beenden meldet Godot bis zu 21 nicht freigegebene `ObjectDB`-Instanzen. Ursache offen.
 - Fassaden, Gärten und Laternen sind plausibel erzeugt, nicht nach Fotos: OpenStreetMap
   enthält Grundrisse, aber kaum Angaben zum Aussehen.

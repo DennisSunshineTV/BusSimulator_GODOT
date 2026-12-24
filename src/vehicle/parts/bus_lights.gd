@@ -1,0 +1,77 @@
+class_name BusLights
+extends RefCounted
+## Schaltet Leuchten und Lichtkegel nach dem Zustand des Busses.
+
+const _WARM: Color = Color(1.0, 0.93, 0.82)
+
+var _materials: BusMaterials
+var _beams: Array[SpotLight3D] = []
+var _cabin: Array[OmniLight3D] = []
+var _reverse: SpotLight3D
+
+
+static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
+	var lights: BusLights = BusLights.new()
+	lights._materials = model.materials
+	var front: BodyPanel = plans[0].front
+	for side: float in [-1.0, 1.0] as Array[float]:
+		var beam: SpotLight3D = lights._spot(34.0, 60.0, 24.0)
+		beam.position = front.point(front.at_x(side * 0.88), 0.71, 0.06)
+		beam.rotation_degrees = Vector3(-3.2, -side * 2.0, 0.0)
+		model.bodies[0].add_child(beam)
+		lights._beams.append(beam)
+	lights._beams[0].shadow_enabled = true
+	var rear: BodyPlan = plans[-1]
+	lights._reverse = lights._spot(55.0, 12.0, 3.0)
+	lights._reverse.position = rear.rear.point(rear.rear.length * 0.5, 0.75, 0.05)
+	lights._reverse.rotation_degrees = Vector3(-12.0, 180.0, 0.0)
+	model.bodies[-1].add_child(lights._reverse)
+	for index: int in plans.size():
+		var segment: BusSpec.Segment = plans[index].segment
+		var count: int = maxi(1, roundi((segment.back - segment.front) / 4.5))
+		for number: int in count:
+			var lamp: OmniLight3D = OmniLight3D.new()
+			lamp.light_color = _WARM
+			lamp.light_energy = 0.55
+			lamp.omni_range = 4.2
+			lamp.light_specular = 0.2
+			lamp.visible = false
+			lamp.distance_fade_enabled = true
+			lamp.distance_fade_begin = 60.0
+			var station: float = lerpf(segment.front, segment.back, (number + 0.5) / count)
+			lamp.position = Vector3(0.0, plans[index].shape.roof - 0.4, plans[index].z(station))
+			model.bodies[index].add_child(lamp)
+			lights._cabin.append(lamp)
+	return lights
+
+
+func _spot(angle: float, reach: float, energy: float) -> SpotLight3D:
+	var light: SpotLight3D = SpotLight3D.new()
+	light.spot_angle = angle
+	light.spot_range = reach
+	light.spot_angle_attenuation = 1.6
+	light.spot_attenuation = 1.1
+	light.light_energy = energy
+	light.light_color = _WARM
+	light.visible = false
+	return light
+
+
+func show_state(bus: Bus) -> void:
+	var equipment: BusEquipment = bus.equipment
+	var is_reversing: bool = bus.powertrain.selector == Powertrain.Selector.REVERSE
+	var is_braking: bool = bus.brake_pressure > 0.03 or bus.is_held_at_stop
+	_materials.set_glow(PartSet.HEADLIGHT, 9.0 if equipment.low_beam else 0.0)
+	_materials.set_glow(PartSet.DAYLIGHT, 1.2 if equipment.low_beam else 4.0)
+	_materials.set_glow(PartSet.TAIL, 1.1 if equipment.low_beam else 0.0)
+	_materials.set_glow(PartSet.BRAKE, 4.5 if is_braking else 0.0)
+	_materials.set_glow(PartSet.REVERSE, 3.0 if is_reversing else 0.0)
+	_materials.set_glow(PartSet.INDICATOR_LEFT, 5.0 if equipment.is_left_lit() else 0.0)
+	_materials.set_glow(PartSet.INDICATOR_RIGHT, 5.0 if equipment.is_right_lit() else 0.0)
+	_materials.set_glow(PartSet.BUTTON, 0.4)
+	_materials.set_cabin_light(1.0 if equipment.cabin_light else 0.0)
+	for beam: SpotLight3D in _beams:
+		beam.visible = equipment.low_beam
+	for lamp: OmniLight3D in _cabin:
+		lamp.visible = equipment.cabin_light
+	_reverse.visible = is_reversing and equipment.low_beam

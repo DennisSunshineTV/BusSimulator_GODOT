@@ -11,6 +11,8 @@ const _MATERIAL_SHARE: float = 0.4
 var data: WorldData
 var index: WorldIndex
 var streamer: WorldStreamer = WorldStreamer.new()
+## Laufende Fahrt oder [code]null[/code], wenn nur die freie Kamera unterwegs ist.
+var drive: BusDrive
 
 @onready var camera: FreeCamera = $FreeCamera
 @onready var environment_rig: EnvironmentRig = $EnvironmentRig
@@ -32,19 +34,38 @@ func prepare(progress: LoadProgress) -> void:
 	MaterialLibrary.shared().release_images()
 
 	var library: VegetationLibrary = await _create_vegetation()
-	_place_camera()
+	if GameSession.is_driving:
+		progress.report(_MATERIAL_SHARE, "Bus wird bereitgestellt")
+		drive = BusDrive.new()
+		drive.mirror_environment = environment_rig.create_plain_environment()
+		add_child(drive)
+		await drive.prepare(data, index, _materials)
+		drive.menu_requested.connect(_return_to_menu)
+	else:
+		_place_camera()
 	_add_horizon()
 	add_child(GrassField.new(data, _materials.ground_map, WorldMaterials.macro_noise()))
 	streamer.setup(data.bounds(), _create_layers(library))
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
 	add_child(streamer)
-	streamer.update_focus(camera.global_position)
-	while not streamer.is_idle():
+	streamer.update_focus(drive.bus.focus() if drive != null else camera.global_position)
+	while not streamer.is_idle() or (drive != null and not drive.is_ready_to_drive()):
 		progress.report(
 			lerpf(_MATERIAL_SHARE, 1.0, streamer.progress()), "Umgebung wird aufgebaut"
 		)
 		await get_tree().process_frame
+	if drive != null:
+		drive.begin()
+
+
+func _return_to_menu() -> void:
+	SceneLoader.change_scene("res://src/menu/main_menu.tscn")
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if drive != null and event.is_action_pressed(InputActions.TOGGLE_FREE_CAMERA):
+		drive.set_free_camera(camera, not camera.current)
 
 
 func _load_data() -> void:
@@ -132,6 +153,8 @@ func _view_at_stop(id: String, stop_name: String, number: int) -> TestView:
 
 
 func test_views() -> Array[TestView]:
+	if drive != null:
+		return drive.test_views()
 	return [
 		_view_at_stop("street", _START_STOP, 1),
 		_view_at_stop("stop", _START_STOP, 0),
@@ -153,6 +176,12 @@ func test_views() -> Array[TestView]:
 
 
 func show_view(view: TestView) -> void:
+	if drive != null:
+		drive.show_view(view, camera)
+		environment_rig.sun_azimuth = view.sun_azimuth
+		environment_rig.sun_elevation = 55.0 * sin(deg_to_rad(view.sun_azimuth - 90.0))
+		await get_tree().create_timer(1.0).timeout
+		return
 	camera.set_process(false)
 	camera.look_at_from_position(view.position, view.target)
 	environment_rig.sun_azimuth = view.sun_azimuth
@@ -164,6 +193,9 @@ func show_view(view: TestView) -> void:
 
 ## Messfahrt mit 100 km/h quer durch Ochtendung.
 func place_benchmark_camera(seconds: float) -> void:
+	if drive != null:
+		drive.drive_benchmark()
+		return
 	const SPEED: float = 27.8
 	camera.set_process(false)
 	var direction: Vector2 = Vector2(0.94, -0.34).normalized()

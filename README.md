@@ -10,27 +10,48 @@ das Projekt selbst; es enthält keine fremden Assets oder Plugins.
 |---|---|---|
 | 1 | Projektgrundlage, Rendering, Leistung | fertig |
 | 2 | Spielwelt aus OpenStreetMap | fertig |
-| 3 | Bus und Fahrphysik | offen |
+| 3 | Busse, Cockpit, Fahrphysik, Hauptmenü | fertig |
 | 4 | Steuerung | offen |
 | 5 | Tageszeit und Wetter | offen |
 | 6 | Gameplay und Oberfläche | offen |
 | 7 | Qualitätssicherung | offen |
 
-Das Projekt startet in der Spielwelt mit freier Kamera: rund 9 × 5 km mit 5442 Gebäuden,
-45 Haltestellen, Gelände nach echtem Höhenmodell, Beschilderung und Bewuchs. Der Bus
-folgt in Phase 3.
+Im Hauptmenü wählst du einen Bus und die Starthaltestelle:
+
+| Bus | Länge | Besonderheit |
+|---|---|---|
+| Normalbus | 12,0 m | wendig, Diesel |
+| Gelenkbus | 18,0 m | ein Gelenk, Diesel |
+| Doppelgelenkbus | 24,0 m | zwei Gelenke, elektrisch, letzte Achse lenkt mit |
+| Reisebus | 13,1 m | Hochdecker, drei Achsen, 100 km/h |
+
+Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 45 Haltestellen, Gelände nach echtem
+Höhenmodell, Beschilderung und Bewuchs. Klänge, Verkehr und Fahrgäste gibt es noch nicht.
 
 ## Starten
 
 `project.godot` mit Godot 4.8 öffnen und F5 drücken. Voraussetzung ist eine
 Vulkan-fähige Grafikkarte.
 
+Zum Losfahren: **F** legt die Fahrstufe ein, **Leertaste** löst die Feststellbremse, **W** gibt Gas.
+
 | Taste | Funktion |
 |---|---|
-| Rechte Maustaste halten | Umsehen |
-| W A S D, Q / E | Bewegen, ab / auf |
-| Umschalt, Mausrad | Schneller, Grundgeschwindigkeit |
-| ← / → | Sonnenstand (nur im Render-Prüfstand) |
+| W / S | Fahrpedal / Bremse |
+| A / D | Lenken |
+| Leertaste | Feststellbremse |
+| B | Haltestellenbremse (greift bei offenen Türen von selbst) |
+| F / N / R | Vorwärts / Neutral / Rückwärts |
+| Q / E / H | Blinker links / rechts / Warnblinker |
+| L / I | Abblendlicht / Innenlicht |
+| K | Absenken an der Haltestelle |
+| T, 1–5 | Alle Türen, einzelne Tür |
+| C | Fahrersicht / Außenansicht |
+| Maus, Mausrad | Umsehen, Zoom |
+| Rücktaste | Bus auf die Straße stellen |
+| Esc | Pause, Hauptmenü |
+| F1 | Hilfe ein und aus |
+| F5 | Freie Kamera (W A S D, rechte Maustaste, Umschalt) |
 | F3 | Leistungsanzeige |
 | F4 | Nächstes Grafikprofil |
 | F11 | Vollbild |
@@ -48,6 +69,8 @@ $env:GODOT = "C:\Pfad\zu\Godot_v4.8-stable_win64_console.exe"
 
 Weitere Argumente nach `--`: `--views=street,stop` nimmt nur einzelne Ansichten auf,
 `--scene=lookdev` startet den Render-Prüfstand für Material, Licht und Schatten.
+`--bus=solo|gelenk|doppelgelenk|reise` fährt ohne Menü los, `--start=plaidter|langenberg|bahnhof|saessel`
+wählt die Haltestelle. Mit `--benchmark --bus=gelenk` fährt ein Autopilot die Messstrecke im Cockpit.
 
 Den Benchmark immer allein laufen lassen, sonst sind die Werte nicht vergleichbar.
 Ergebnisse, Bilder und Einstellungen liegen unter `%APPDATA%\BusSimulatorGodot`.

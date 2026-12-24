@@ -47,5 +47,7 @@ extends Resource
 @export var grass_distance: float = 30.0
 ## Abstand der Grasbüschel in Metern.
 @export var grass_spacing: float = 0.32
+## Bildhöhe der Außenspiegel in Pixeln; 0 schaltet ihr Spiegelbild ab.
+@export var mirror_height: int = 256
 ## Sichtweite der Kamera in Metern.
 @export var view_distance: float = 3000.0

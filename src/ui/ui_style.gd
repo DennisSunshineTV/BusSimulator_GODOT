@@ -19,6 +19,47 @@ static func flat(color: Color, radius: int = 0, margin: float = 0.0) -> StyleBox
 	return box
 
 
+## Knöpfe und Auswahlfelder der Menüs.
+static func theme() -> Theme:
+	var result: Theme = Theme.new()
+	result.default_font_size = 18
+	for type: StringName in [&"Button", &"OptionButton"] as Array[StringName]:
+		result.set_stylebox(&"normal", type, _button_box(Color(1.0, 1.0, 1.0, 0.06)))
+		result.set_stylebox(&"hover", type, _button_box(Color(1.0, 1.0, 1.0, 0.13)))
+		result.set_stylebox(&"pressed", type, _button_box(Color(1.0, 1.0, 1.0, 0.2)))
+		result.set_stylebox(&"disabled", type, _button_box(Color(1.0, 1.0, 1.0, 0.03)))
+		var focus: StyleBoxFlat = _button_box(Color(0.0, 0.0, 0.0, 0.0))
+		focus.border_color = ACCENT
+		focus.set_border_width_all(2)
+		result.set_stylebox(&"focus", type, focus)
+		result.set_color(&"font_color", type, TEXT)
+		result.set_color(&"font_hover_color", type, TEXT)
+		result.set_color(&"font_pressed_color", type, TEXT)
+		result.set_color(&"font_focus_color", type, TEXT)
+	result.set_stylebox(&"panel", &"PopupMenu", flat(Color(0.075, 0.088, 0.106), 6, 8.0))
+	result.set_stylebox(&"hover", &"PopupMenu", flat(Color(1.0, 1.0, 1.0, 0.12), 4))
+	result.set_constant(&"v_separation", &"PopupMenu", 10)
+	return result
+
+
+## Hervorgehobener Knopf für die wichtigste Handlung.
+static func make_primary(button: Button) -> void:
+	button.add_theme_stylebox_override("normal", _button_box(ACCENT))
+	button.add_theme_stylebox_override("hover", _button_box(ACCENT.lightened(0.15)))
+	button.add_theme_stylebox_override("pressed", _button_box(ACCENT.darkened(0.12)))
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, Color(0.07, 0.06, 0.03))
+
+
+static func _button_box(color: Color) -> StyleBoxFlat:
+	var box: StyleBoxFlat = flat(color, 6)
+	box.content_margin_left = 18.0
+	box.content_margin_right = 18.0
+	box.content_margin_top = 11.0
+	box.content_margin_bottom = 11.0
+	return box
+
+
 static func label(text: String, size: int, color: Color = TEXT) -> Label:
 	var node: Label = Label.new()
 	node.text = text

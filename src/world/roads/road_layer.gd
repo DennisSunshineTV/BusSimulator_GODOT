@@ -6,7 +6,9 @@ const KERB_HEIGHT: float = 0.12
 const _KERB_WIDTH: float = 0.15
 ## Ab dieser Gehwegbreite hat der Bordstein seine volle Höhe.
 const _FULL_KERB_WIDTH: float = 1.0
-const _BRIDGE_EDGE: float = 0.45
+## Breite der Brückenkappe und Abstand des Geländers von der Fahrbahn.
+const _BRIDGE_EDGE: float = 0.8
+const _RAILING_GAP: float = 0.62
 const _BRIDGE_DEPTH: float = 0.95
 const _RAILING_HEIGHT: float = 1.05
 const _POST_SPACING: float = 2.0
@@ -43,6 +45,20 @@ class Builder:
 			roads[surface] = SurfaceBuilder.new()
 		return roads[surface]
 
+	## Befestigte Flächen: Fahrbahnen, Gehwege, Bordsteine und Brückenkappen.
+	func paved() -> Array[SurfaceBuilder]:
+		var result: Array[SurfaceBuilder] = []
+		result.assign(roads.values())
+		result.append(parts[_Material.SIDEWALK])
+		result.append(parts[_Material.CONCRETE])
+		return result
+
+	func verge() -> SurfaceBuilder:
+		return parts[_Material.VERGE]
+
+	func railing() -> SurfaceBuilder:
+		return parts[_Material.METAL]
+
 
 var _world: WorldData
 var _index: WorldIndex
@@ -57,13 +73,19 @@ func _init(world: WorldData, index: WorldIndex, materials: WorldMaterials, p_rad
 	priority_factor = 0.8
 
 
-func build(tile: Vector2i) -> Variant:
+## Flächen einer Kachel ohne Mesh, auch für die Kollision.
+func build_surfaces(tile: Vector2i) -> Builder:
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var builder: Builder = Builder.new(Vector3(corner.x, 0.0, corner.y))
 	for part: Vector3i in WorldIndex.items(_index.roads, tile):
 		_build_road(builder, _index.geometries[part.x], part.y, part.z)
 	for junction: RoadJunction in WorldIndex.items(_index.junctions, tile):
 		_build_junction(builder, junction)
+	return builder
+
+
+func build(tile: Vector2i) -> Variant:
+	var builder: Builder = build_surfaces(tile)
 	var mesh: ArrayMesh = ArrayMesh.new()
 	for surface: WorldTypes.Surface in builder.roads:
 		builder.roads[surface].append_to(mesh, _materials.road(surface))
@@ -321,7 +343,7 @@ func _build_bridge(builder: Builder, geometry: RoadGeometry, from: int, to: int)
 					geometry.distances[step + 1] - geometry.distances[step])
 			)
 	for side: float in [-1.0, 1.0] as Array[float]:
-		_build_railing(builder, geometry, from, to, side * (inner + _BRIDGE_EDGE * 0.6))
+		_build_railing(builder, geometry, from, to, side * (inner + _RAILING_GAP))
 	_build_supports(builder, geometry, from, to)
 
 

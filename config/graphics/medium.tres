@@ -19,3 +19,4 @@ mesh_lod_threshold = 2.0
 view_distance = 2500.0
 grass_distance = 24.0
 grass_spacing = 0.36
+mirror_height = 224

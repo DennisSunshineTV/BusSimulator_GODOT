@@ -18,6 +18,8 @@ class Site:
 	var metal: SurfaceBuilder = SurfaceBuilder.new()
 	var glass: SurfaceBuilder = SurfaceBuilder.new()
 	var stone: SurfaceBuilder = SurfaceBuilder.new()
+	## Fahrbahnmarkierungen; sie sind kein Hindernis.
+	var markings: SurfaceBuilder = SurfaceBuilder.new()
 	var signs: SignMesher
 
 	func _init(p_origin: Vector3) -> void:
@@ -28,6 +30,12 @@ class Site:
 		target: SurfaceBuilder, center: Vector3, basis: Basis, color: Color = Color.WHITE
 	) -> void:
 		target.add_box(center - origin, basis, color)
+
+	func obstacle_faces() -> PackedVector3Array:
+		var result: PackedVector3Array = paint.faces()
+		for builder: SurfaceBuilder in [metal, glass, stone] as Array[SurfaceBuilder]:
+			result.append_array(builder.faces())
+		return result
 
 
 const _WHITE: Color = Color(0.86, 0.86, 0.84)
@@ -51,7 +59,8 @@ func _init(world: WorldData, index: WorldIndex, materials: WorldMaterials, p_rad
 	radius = p_radius
 
 
-func build(tile: Vector2i) -> Variant:
+## Bauteile einer Kachel ohne Mesh, auch für die Kollision.
+func build_site(tile: Vector2i) -> Site:
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var site: Site = Site.new(Vector3(corner.x, 0.0, corner.y))
 	_add_points(site, tile)
@@ -63,8 +72,14 @@ func build(tile: Vector2i) -> Variant:
 		var line: LinearFeature = entry[0]
 		var step: int = entry[1]
 		_add_boundary(site, line, step)
+	return site
+
+
+func build(tile: Vector2i) -> Variant:
+	var site: Site = build_site(tile)
 	var content: Content = Content.new()
 	site.paint.append_to(content.mesh, _materials.paint)
+	site.markings.append_to(content.mesh, _materials.paint)
 	site.metal.append_to(content.mesh, _materials.metal)
 	site.glass.append_to(content.mesh, _materials.glass)
 	site.stone.append_to(content.mesh, _materials.facade)
@@ -99,7 +114,7 @@ func _add_points(site: Site, tile: Vector2i) -> void:
 	for point: WorldPoint in WorldIndex.items(_index.points, tile):
 		match point.kind:
 			WorldTypes.PointKind.LAMP:
-				_add_lamp(site, _foot(point.position), point.facing)
+				_add_lamp(site, _foot(_clear_of_road(point)), point.facing)
 			WorldTypes.PointKind.BENCH:
 				_add_bench(site, _foot(point.position), point.facing)
 			WorldTypes.PointKind.CROSSING:
@@ -113,6 +128,13 @@ func _add_points(site: Site, tile: Vector2i) -> void:
 				site.signs.add(point, _foot(point.position), stacked)
 				if point.kind == WorldTypes.PointKind.STREET_NAME:
 					last_name_place = point.position
+
+
+## Rückt Laternen von der Bordsteinkante ab, damit ausschwenkende Busse vorbeikommen.
+func _clear_of_road(point: WorldPoint) -> Vector3:
+	const SETBACK: float = 0.4
+	var place: Vector3 = point.position - Vector3(point.facing.x, 0.0, point.facing.y) * SETBACK
+	return point.position if _index.is_inside_building(Vector2(place.x, place.z)) else place
 
 
 func _add_lamp(site: Site, foot: Vector3, facing: Vector2) -> void:
@@ -264,7 +286,7 @@ func _add_stripe(site: Site, from: Vector3, to: Vector3, width: float) -> void:
 	var direction: Vector3 = (to - from).normalized()
 	var side: Vector3 = direction.cross(Vector3.UP).normalized() * width * 0.5
 	var lift: Vector3 = Vector3.UP * 0.012 - site.origin
-	site.paint.add_quad(
+	site.markings.add_quad(
 		to - side + lift, to + side + lift, from + side + lift, from - side + lift,
 		Rect2(0.0, 0.0, 1.0, 1.0), _MARKING
 	)

@@ -3,6 +3,7 @@ extends Node
 ## Wurzel der Anwendung: startet das Spiel und bleibt über alle Szenenwechsel bestehen.
 
 const _SCENES: Dictionary[String, String] = {
+	"menu": "res://src/menu/main_menu.tscn",
 	"world": "res://src/world/game_world.tscn",
 	"lookdev": "res://src/debug/lookdev/lookdev_stage.tscn",
 }
@@ -18,8 +19,11 @@ func _ready() -> void:
 	if options.is_automated() and Graphics.Quality.has(options.quality):
 		var level: Graphics.Quality = Graphics.Quality[options.quality]
 		Graphics.select_quality(level)
-	var path: String = _SCENES.get(options.scene, _SCENES["world"])
-	var scene: GameScene = await SceneLoader.change_scene(path)
+	GameSession.apply(options)
+	var wanted: String = options.scene
+	if not _SCENES.has(wanted):
+		wanted = "world" if options.is_automated() or GameSession.is_driving else "menu"
+	var scene: GameScene = await SceneLoader.change_scene(_SCENES[wanted])
 	if options.benchmark or options.capture_views:
 		var succeeded: bool = scene != null and await _run_automation(scene, options)
 		# Erst im nächsten Bild beenden, damit laufende Coroutinen und die

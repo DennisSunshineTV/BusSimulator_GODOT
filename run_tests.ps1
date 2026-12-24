@@ -1,4 +1,4 @@
-﻿# Führt alle Testgruppen gleichzeitig aus.
+﻿# Führt alle Testgruppen gleichzeitig aus; lange Gruppen sind nach Dateien aufgeteilt.
 # Aufruf: .\run_tests.ps1 -Godot "C:\Pfad\zu\Godot_console.exe"   (oder $env:GODOT setzen)
 param([string]$Godot = $env:GODOT)
 
@@ -7,12 +7,33 @@ if (-not $Godot) { Write-Error "Pfad zu Godot fehlt (-Godot oder `$env:GODOT).";
 # Einmaliger Import vorab, damit die parallelen Läufe nicht gleichzeitig importieren.
 & $Godot --headless --path $PSScriptRoot --import | Out-Null
 
-$runs = foreach ($suite in "unit", "integration") {
-    $log = Join-Path ([IO.Path]::GetTempPath()) "bus-sim-tests-$suite.log"
-    $arguments = "--headless --path `"$PSScriptRoot`" res://tests/test_runner.tscn -- --tests --suite=$suite"
+$parts = @(
+    @{ Suite = "unit"; Only = "" }
+    @{ Suite = "integration"; Only = "test_application" }
+    @{ Suite = "integration"; Only = "test_drive" }
+    @{ Suite = "integration"; Only = "test_scene_loading" }
+    @{ Suite = "driving"; Only = "test_driving" }
+    @{ Suite = "driving"; Only = "test_world_drive" }
+)
+# Eine neue Datei in einer aufgeteilten Gruppe darf nicht unbemerkt fehlen.
+foreach ($suite in "integration", "driving") {
+    foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot "tests\$suite") -Filter "test_*.gd") {
+        if (-not ($parts | Where-Object { $_.Suite -eq $suite -and $_.Only -eq $file.BaseName })) {
+            Write-Error "$suite/$($file.Name) fehlt in run_tests.ps1."; exit 2
+        }
+    }
+}
+
+$runs = foreach ($part in $parts) {
+    $suite = $part.Suite
+    $name = "$suite-$($part.Only)".TrimEnd("-")
+    $log = Join-Path ([IO.Path]::GetTempPath()) "bus-sim-tests-$name.log"
+    # Fahrtests brauchen keine Echtzeit: fester Zeitschritt, so schnell wie möglich.
+    $pace = if ($suite -eq "driving") { "--fixed-fps 20 " } else { "" }
+    $arguments = "--headless $pace--path `"$PSScriptRoot`" res://tests/test_runner.tscn -- --tests --suite=$suite --only=$($part.Only)"
     $process = Start-Process $Godot $arguments -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $null = $process.Handle  # Sonst bleibt ExitCode in PowerShell 5.1 leer.
-    [pscustomobject]@{ Suite = $suite; Process = $process; Log = $log }
+    [pscustomobject]@{ Suite = $name; Process = $process; Log = $log }
 }
 
 $failed = $false

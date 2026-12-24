@@ -9,12 +9,17 @@ var benchmark_seconds: float = 8.0
 var capture_views: bool = false
 ## Erzwungene Qualitätsstufe (low, medium, high, ultra) für automatisierte Läufe.
 var quality: String = ""
-## Startszene: world oder lookdev.
-var scene: String = "world"
+## Startszene: menu, world oder lookdev. Leer wählt das Hauptmenü, bei
+## automatisierten Läufen und mit [code]--bus[/code] die Spielwelt.
+var scene: String = ""
+## Fährt sofort mit diesem Bus los: solo, gelenk, doppelgelenk oder reise.
+var bus: String = ""
+## Startpunkt der Fahrt, etwa plaidter oder bahnhof.
+var start: String = ""
 ## Kommagetrennte Auswahl von Prüfansichten; leer nimmt alle auf.
 var views: String = ""
 var run_tests: bool = false
-## Einzelne Testgruppe (unit, integration); leer führt alle aus.
+## Einzelne Testgruppe (unit, integration, driving); leer führt alle aus.
 var suite: String = ""
 ## Nur Testdateien, deren Name diesen Text enthält.
 var only: String = ""
@@ -45,6 +50,10 @@ static func parse(arguments: PackedStringArray) -> LaunchOptions:
 				options.overlay = true
 			"--scene":
 				options.scene = value
+			"--bus":
+				options.bus = value
+			"--start":
+				options.start = value
 			"--views":
 				options.views = value
 			"--quality":

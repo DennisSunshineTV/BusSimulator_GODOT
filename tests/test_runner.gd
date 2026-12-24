@@ -3,8 +3,9 @@ extends Node
 ##
 ## Aufruf: [code]godot --headless --path . res://tests/test_runner.tscn -- --tests[/code]
 ## Mit [code]--suite=unit[/code] oder [code]--suite=integration[/code] läuft nur ein Teil.
+## Die Fahrtests ([code]driving[/code]) laufen mit [code]--fixed-fps 20[/code] so schnell wie möglich.
 
-const _SUITES: PackedStringArray = ["unit", "integration"]
+const _SUITES: PackedStringArray = ["unit", "integration", "driving"]
 
 var _total: int = 0
 var _failed: int = 0

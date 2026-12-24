@@ -19,7 +19,8 @@ func _init(world: WorldData, material: Material, stride: int, p_radius: float) -
 	scales_with_quality = stride < 8
 
 
-func build(tile: Vector2i) -> Variant:
+## Gelände einer Kachel ohne Mesh, auch für die Kollision.
+func build_surface(tile: Vector2i) -> SurfaceBuilder:
 	var origin: Vector2 = WorldStreamer.tile_rect(tile).position
 	var bounds: Rect2 = _world.bounds()
 	var spacing: float = _world.grid_step * _stride
@@ -45,7 +46,12 @@ func build(tile: Vector2i) -> Variant:
 			var corner: int = row * row_size + column
 			builder.add_triangle(corner, corner + 1, corner + row_size + 1)
 			builder.add_triangle(corner, corner + row_size + 1, corner + row_size)
-	_add_skirts(builder, row_size)
+	return builder
+
+
+func build(tile: Vector2i) -> Variant:
+	var builder: SurfaceBuilder = build_surface(tile)
+	_add_skirts(builder, roundi(WorldStreamer.TILE_SIZE / (_world.grid_step * _stride)) + 1)
 	var mesh: ArrayMesh = ArrayMesh.new()
 	builder.append_to(mesh, _material)
 	return mesh

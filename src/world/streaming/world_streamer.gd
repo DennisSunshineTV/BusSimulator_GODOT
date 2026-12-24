@@ -16,6 +16,9 @@ const _UNLOAD_MARGIN: float = 120.0
 ## Neu bewertet wird erst nach dieser Bewegung.
 const _UPDATE_DISTANCE: float = 24.0
 
+## Folgt diesem Objekt statt der Kamera, etwa für Kollision rund um den Bus.
+var follow: Callable = Callable()
+
 var _layers: Array[TileLayer] = []
 var _entries: Array[Dictionary] = []
 var _tiles: Rect2i
@@ -28,9 +31,15 @@ func _init() -> void:
 
 
 func _process(_delta: float) -> void:
-	var camera: Camera3D = get_viewport().get_camera_3d()
-	if camera != null and camera.global_position.distance_to(_last_focus) > _UPDATE_DISTANCE:
-		update_focus(camera.global_position)
+	var focus: Vector3 = _last_focus
+	if follow.is_valid():
+		focus = follow.call()
+	else:
+		var camera: Camera3D = get_viewport().get_camera_3d()
+		if camera != null:
+			focus = camera.global_position
+	if focus.is_finite() and focus.distance_to(_last_focus) > _UPDATE_DISTANCE:
+		update_focus(focus)
 
 
 func _exit_tree() -> void:
