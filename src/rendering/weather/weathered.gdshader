@@ -3,8 +3,9 @@ render_mode cull_disabled;
 // Allgemeine Oberfläche im Freien: nimmt Nässe und Schnee an. Farbe aus Textur, Eckpunkten
 // und Grundton; wahlweise mit Projektion aus Weltkoordinaten.
 
-#include "surface.gdshaderinc"
+#include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/streaming/parts.gdshaderinc"
 
 uniform sampler2D albedo_map : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,6 +25,11 @@ varying vec3 world_position;
 varying vec3 world_normal;
 
 void vertex() {
+	TAKE_PART
+#ifdef FROM_PARTS
+	TANGENT = unpack_direction(part.extra.x);
+	BINORMAL = cross(part.normal, TANGENT) * sign(part.extra.y);
+#endif
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }

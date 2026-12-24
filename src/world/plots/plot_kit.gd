@@ -1,7 +1,6 @@
 class_name PlotKit
 extends RefCounted
-## Vorgefertigte Bauteile der Grundstücke. Kacheln speichern nur, wo welches Teil steht; jedes
-## Mesh gibt es einmal, mit eigenen Detailstufen.
+## Vorgefertigte Bauteile der Grundstücke. Kacheln speichern nur, wo welches Teil steht.
 ##
 ## Teile sind durchnummeriert: Anfang der Gruppe plus Ausführung.
 
@@ -17,7 +16,9 @@ const ITEMS: int = 18
 ## Ausführungen je Gegenstand.
 const _LOOKS: int = 4
 
-var meshes: Array[ArrayMesh] = []
+var atlas: PartAtlas = PartAtlas.new()
+## Zweige der Hecken; sie stehen nur rund um die Kamera und behalten eigene Meshes.
+var sprigs: Array[ArrayMesh] = []
 
 var _materials: WorldMaterials
 
@@ -29,10 +30,14 @@ func _init(materials: WorldMaterials) -> void:
 	var hedges: Array[HedgeMesher] = []
 	for variant: int in HedgeMesher.variants():
 		hedges.append(HedgeMesher.new(variant))
-		_add_surface(hedges[variant].build_body(), plots.hedge)
+		atlas.add({ plots.hedge: hedges[variant].build_body() })
 	for variant: int in HedgeMesher.variants():
 		var kind: PlotMaterials.Hedge = (variant % kinds) as PlotMaterials.Hedge
-		_add_surface(hedges[variant].build_sprigs(kind), plots.hedge_leaves[kind])
+		var mesh: ArrayMesh = ArrayMesh.new()
+		hedges[variant].build_sprigs(kind).append_to(mesh, plots.hedge_leaves[kind], true)
+		sprigs.append(mesh)
+		# Hält die Nummern der folgenden Teile an ihrem Platz.
+		atlas.register([], mesh.get_aabb())
 	for head: int in FencePanels.PICKET_HEADS:
 		_add_panel(func(panel: FencePanels) -> void: panel.add_pickets(head))
 	for is_ornate: bool in [false, true] as Array[bool]:
@@ -44,7 +49,8 @@ func _init(materials: WorldMaterials) -> void:
 	_add_panel(func(panel: FencePanels) -> void: panel.add_round_post())
 	for thing: int in Plot.Thing.size():
 		for look: int in _LOOKS:
-			_add_canvas(GardenMesher.build(thing as Plot.Thing, look))
+			atlas.add(GardenMesher.build(thing as Plot.Thing, look).surfaces(_materials))
+	atlas.finish()
 
 
 ## Nummer des Bauteils für einen Gegenstand; [param look] ist eine beliebige Zufallszahl.
@@ -56,17 +62,7 @@ static func is_sprig(part: int) -> bool:
 	return part >= SPRIGS and part < PICKETS
 
 
-func _add_surface(surface: SurfaceBuilder, material: Material) -> void:
-	var mesh: ArrayMesh = ArrayMesh.new()
-	surface.append_to(mesh, material, true)
-	meshes.append(mesh)
-
-
 func _add_panel(shape: Callable) -> void:
 	var panel: FencePanels = FencePanels.new()
 	shape.call(panel)
-	_add_canvas(panel.canvas)
-
-
-func _add_canvas(canvas: PlotCanvas) -> void:
-	meshes.append(MeshLodBuilder.with_lods(canvas.to_mesh(_materials)))
+	atlas.add(panel.canvas.surfaces(_materials))

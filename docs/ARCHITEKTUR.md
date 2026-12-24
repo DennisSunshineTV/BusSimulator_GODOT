@@ -49,7 +49,12 @@ Zur Laufzeit ordnet `WorldIndex` alles Kacheln von 256 m zu, und `WorldStreamer`
 - `instantiate(data)` läuft im Hauptthread und erzeugt nur Knoten.
 - `replaces` blendet die gröbere Ebene aus, sobald die feinere geladen ist.
 
-Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
+Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`. Die Fahrt beginnt, sobald
+alles im Umkreis von 900 m steht; der Rest folgt im Hintergrund. Unterwegs bewertet der Streamer je
+Bild höchstens eine Ebene neu.
+
+Orte sucht `WorldIndex` in zwei feinen Rastern: `RoadGrid` findet die nächste Straße, `CellGrid` alle
+Gebäude in einem Ausschnitt. Beide lesen nur Zahlenfelder.
 
 | Regel | Geprüft durch |
 |---|---|
@@ -69,6 +74,29 @@ Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`)
 (`KerbPlan`), die Straßenflächen (`RoadSurfaces`) und für `GroundLevel`, die sichtbare Höhe von
 Boden und Fahrbahn. In dieser Reihenfolge bauen sie aufeinander auf; ein Rückgriff wäre ein Kreis
 und würde blockieren.
+
+### Vorgefertigte Teile
+
+Zaunfelder, Fensterläden, Grabsteine oder vereinfachte Bäume stehen zu Hunderten in einer Kachel. Je
+Teil ein eigenes Mesh ergab über 3000 Zeichenaufrufe. `PartAtlas` legt deshalb alle Teile eines
+Bausatzes in eine Datentextur; der Vertexshader liest die Eckpunkte von dort. Eine Kachel braucht so
+nur einen Aufruf je Material, gleich wie viele verschiedene Teile in ihr stehen.
+
+- `PartCorners` packt die Eckpunkte, `parts.gdshaderinc` liest sie. Große Teile werden in gleich große
+  Stücke zerlegt, damit kleine nicht deren Eckenzahl mitschleppen.
+- `PartAtlas.Role`: `SOLID` wirft Schatten, `FLAT` nicht, `FINE` erscheint nur bis 90 m.
+- **Shader für Teile:** `parts.gdshaderinc` einbinden und `TAKE_PART` als erste Anweisung in `vertex()`.
+  Ohne `FROM_PARTS` ändert das nichts; die Variante erzeugt `PartAtlas.variant_of()`.
+
+### Regeln für Arbeitsthreads
+
+Godot sperrt ein Objekt bei jedem Aufruf kurz. Rufen vier Threads Methoden desselben Objekts auf, wird
+jeder etwa viermal langsamer, und auch der Hauptthread wartet. In oft durchlaufenen Schleifen gilt:
+
+- Zahlenfelder vorher in lokale Variablen holen, dann nur noch darin lesen.
+- Hilfsfunktionen als `static func` schreiben.
+- Weltdaten über `WorldData.local()` lesen; das gibt jedem Thread sein eigenes Objekt.
+- Keine Dateien mit `load()` in Aufträgen laden; Godot lässt dabei Ladeaufträge zurück.
 
 ## Straßen
 
@@ -173,7 +201,7 @@ Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
 | `SportsPlanner` (Import) | Belag, Spielfelder, Tore, Netze und Flutlicht je Sportart |
 | `TradePlanner` (Import) | Ordnet Läden und Betriebe einem Gebäude zu; auf dem Schild steht nur die Branche |
 | `Fixture` | Arten, Hindernisse und Lage; in `WorldData` stehen nur Ort, Drehung und Art |
-| `FixtureKit`, `FixtureLayer` | Vier Ausführungen je Art als fertige Meshes, gezeichnet über `MultiMesh` |
+| `FixtureKit`, `FixtureLayer` | Vier Ausführungen je Art als vorgefertigte Teile |
 | `StreetThings`, `PlayThings`, `GraveMesher` | Bauen die Formen mit den Werkzeugen aus `ThingMesher` |
 | `CourtMesher`, `court.gdshader` | Linien der Spielfelder als dünne Fläche über Rasen oder Belag |
 | `TradeSign` | Ladenschild und Markisen; Schaufenster setzt `OpeningPlanner` |
@@ -331,7 +359,9 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 | Ursprung | fest, kein Verschieben | Die Welt misst wenige Kilometer; dort reicht einfache Genauigkeit |
 | Texturen | Compute-Shader auf eigenem Rendergerät, komprimiert auf Platte zwischengespeichert | Feine Muster in 1024² je Oberfläche in Millisekunden statt Sekunden; ohne GPU einfarbiger Ersatz |
 | Grundstücke | vorgefertigte Teile statt eigener Geometrie | 135 000 statt 1,3 Millionen Eckpunkte je Kachel, ein Sechstel der Bauzeit |
-| Streaming | höchstens 4 Threads | 12 Threads waren langsamer: Speicherzuteilung bremst |
+| Vorgefertigte Teile | Eckpunkte aus einer Datentextur statt eines Meshes je Teil | 2030 statt 3590 Zeichenaufrufe in der Ortsmitte |
+| Streaming | 6 Threads beim Laden, 2 während der Fahrt | Mehr bremsen sich über gemeinsame Objekte aus und halten den Hauptthread auf |
+| Interpolation | für alle Kacheln aus | Sonst liest Godot jedes neue `MultiMesh` von der Grafikkarte zurück; das kostete 4 ms je Kachel |
 | Bewuchs | `MultiMesh`, ganze Pflanze, vereinfachte und Bild, in der Ferne Kronendach | Zehntausende Bäume bei wenigen Zeichenaufrufen |
 | Stufenwechsel | Pixelraster statt Halbtransparenz | Kein Aufblitzen, keine Sortierung; beide Stufen ergänzen sich genau |
 | Schatten der nahen Bäume | von der vereinfachten Stufe | Kaum sichtbarer Unterschied, halbe Kosten |
@@ -350,6 +380,5 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
   Bassenheim, Stichstraße an der Langenbergstraße) kommt er deshalb nicht durch.
 - Bei (2404, -820) und (1905, -988) knickt die Fahrbahn spürbar ab, an der ersten Stelle von
   10 auf 3 % Steigung.
-- Beim Beenden meldet Godot bis zu 21 nicht freigegebene `ObjectDB`-Instanzen. Ursache offen.
 - Fassaden, Gärten und Laternen sind plausibel erzeugt, nicht nach Fotos: OpenStreetMap
   enthält Grundrisse, aber kaum Angaben zum Aussehen.

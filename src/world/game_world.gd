@@ -5,6 +5,8 @@ extends GameScene
 const _START_STOP: String = "Plaidter Straße"
 ## Sichtweite, auf die die Ladeentfernungen der Ebenen ausgelegt sind.
 const _REFERENCE_VIEW: float = 4000.0
+## Steht alles in diesem Umkreis, kann die Fahrt beginnen; der Rest folgt im Hintergrund.
+const _READY_DISTANCE: float = 900.0
 const _LOAD_SHARE: float = 0.1
 const _MATERIAL_SHARE: float = 0.4
 
@@ -38,9 +40,10 @@ func prepare(progress: LoadProgress) -> void:
 	await MaterialLibrary.shared().build(surfaces, get_tree())
 	_materials.create(data)
 	_materials.crops.apply(Atmosphere.day)
-	MaterialLibrary.shared().release_images()
+	_materials.build_kits()
 	progress.report(_MATERIAL_SHARE, "Bäume wachsen")
 	_library = await VegetationLibrary.build(get_tree())
+	MaterialLibrary.shared().release_images()
 	if GameSession.is_driving:
 		progress.report(_MATERIAL_SHARE, "Bus wird bereitgestellt")
 		drive = BusDrive.new()
@@ -64,10 +67,11 @@ func prepare(progress: LoadProgress) -> void:
 	_apply_profile(Graphics.profile)
 	add_child(streamer)
 	streamer.update_focus(drive.bus.focus() if drive != null else camera.global_position)
-	while not streamer.is_idle() or (drive != null and not drive.is_ready_to_drive()):
-		progress.report(
-			lerpf(_MATERIAL_SHARE, 1.0, streamer.progress()), "Umgebung wird aufgebaut"
-		)
+	var reach: float = INF if LaunchOptions.current().is_automated() else _READY_DISTANCE
+	var share: float = 0.0
+	while share < 1.0 or (drive != null and not drive.is_ready_to_drive()):
+		share = streamer.progress(reach)
+		progress.report(lerpf(_MATERIAL_SHARE, 1.0, share), "Umgebung wird aufgebaut")
 		await get_tree().process_frame
 	if drive != null:
 		drive.begin()
@@ -99,11 +103,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _load_data() -> void:
+	ResourceLoader.load_threaded_request(WorldData.PATH)
+	while ResourceLoader.load_threaded_get_status(WorldData.PATH) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+	data = ResourceLoader.load_threaded_get(WorldData.PATH)
 	var finished: Array[bool] = [false]
 	Jobs.submit(
-		func() -> WorldIndex:
-			data = ResourceLoader.load(WorldData.PATH)
-			return WorldIndex.create(data),
+		func() -> WorldIndex: return WorldIndex.create(data),
 		func(result: WorldIndex) -> void:
 			index = result
 			finished[0] = true

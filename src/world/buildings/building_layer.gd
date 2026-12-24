@@ -25,18 +25,19 @@ func build(tile: Vector2i) -> Variant:
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var origin: Vector3 = Vector3(corner.x, 0.0, corner.y)
 	var mesh: ArrayMesh = ArrayMesh.new()
+	var world: WorldData = _world.local()
 	if _details:
 		var fine: BuildingDetailMesher = BuildingDetailMesher.new(origin, _index)
 		for building: BuildingData in buildings:
-			fine.add(BuildingModel.create(building, _world, _index))
+			fine.add(BuildingModel.create(building, world, _index))
 		return [
-			fine.canvas.to_mesh(_materials), fine.canvas.parts.to_multimeshes(_materials.building_kit().meshes),
+			fine.canvas.to_mesh(_materials), _materials.building_kit().atlas.collect(fine.canvas.parts.buffers),
 			fine.labels
 		]
 	else:
 		var coarse: BuildingMesher = BuildingMesher.new(origin)
 		for building: BuildingData in buildings:
-			coarse.add(BuildingModel.create(building, _world, _index))
+			coarse.add(BuildingModel.create(building, world, _index))
 		coarse.solids.append_to(mesh, _materials.facade)
 		coarse.openings.append_to(mesh, _materials.opening)
 	return mesh if mesh.get_surface_count() > 0 else null
@@ -51,7 +52,7 @@ func instantiate(data: Variant) -> Node3D:
 	var content: Array = data
 	node.mesh = content[0]
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
+	PartAtlas.add_nodes(node, content[1] as Array[PartAtlas.Batch])
 	for spec: LabelSpec in content[2] as Array[LabelSpec]:
 		node.add_child(spec.instantiate())
 	return node

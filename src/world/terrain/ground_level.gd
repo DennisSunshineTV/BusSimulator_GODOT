@@ -56,12 +56,15 @@ static func _add(
 	target: PackedVector3Array, cells: Dictionary[Vector2i, PackedInt32Array],
 	surface: SurfaceBuilder, origin: Vector3, area: Rect2
 ) -> void:
-	for corner: int in range(0, surface.indices.size(), 3):
-		var a: Vector3 = surface.vertices[surface.indices[corner]] + origin
+	# Lokale Felder: Zugriffe über das geteilte Objekt hielten andere Threads auf.
+	var vertices: PackedVector3Array = surface.vertices
+	var indices: PackedInt32Array = surface.indices
+	for corner: int in range(0, indices.size(), 3):
+		var a: Vector3 = vertices[indices[corner]] + origin
 		if not area.has_point(Vector2(a.x, a.z)):
 			continue
-		var b: Vector3 = surface.vertices[surface.indices[corner + 1]] + origin
-		var c: Vector3 = surface.vertices[surface.indices[corner + 2]] + origin
+		var b: Vector3 = vertices[indices[corner + 1]] + origin
+		var c: Vector3 = vertices[indices[corner + 2]] + origin
 		var number: int = target.size()
 		target.append(a)
 		target.append(b)

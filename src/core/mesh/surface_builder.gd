@@ -84,13 +84,13 @@ func append_to(mesh: ArrayMesh, material: Material, with_tangents: bool = false)
 		arrays[Mesh.ARRAY_CUSTOM0] = custom
 		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	if with_tangents:
-		arrays[Mesh.ARRAY_TANGENT] = _tangents()
+		arrays[Mesh.ARRAY_TANGENT] = tangents()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 
 
 ## Tangenten aus dem ersten UV-Dreieck je Eckpunkt; genügt für ebene Flächen.
-func _tangents() -> PackedFloat32Array:
+func tangents() -> PackedFloat32Array:
 	var result: PackedFloat32Array = []
 	result.resize(vertices.size() * 4)
 	for index: int in range(0, indices.size(), 3):
@@ -112,6 +112,15 @@ func _tangents() -> PackedFloat32Array:
 			result[corner * 4 + 1] = tangent.y
 			result[corner * 4 + 2] = tangent.z
 			result[corner * 4 + 3] = side
+	return result
+
+
+func bounds() -> AABB:
+	if vertices.is_empty():
+		return AABB()
+	var result: AABB = AABB(vertices[0], Vector3.ZERO)
+	for vertex: Vector3 in vertices:
+		result = result.expand(vertex)
 	return result
 
 

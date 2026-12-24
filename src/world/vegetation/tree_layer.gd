@@ -5,7 +5,7 @@ extends TileLayer
 
 enum Stage { FULL, REDUCED, IMAGE }
 
-const _PARTS: PackedInt32Array = [8, 4, 2]
+const _PARTS: PackedInt32Array = [8, 4, 1]
 const _IMAGE_RADIUS: float = 1500.0
 
 var _placer: TreePlacer
@@ -41,22 +41,23 @@ func build(tile: Vector2i) -> Variant:
 				buffers[key] = batches[key].buffer
 			return buffers
 		Stage.REDUCED:
-			var trees: Array[MultiMesh] = []
+			var pieces: Dictionary[Vector2i, Dictionary] = {}
 			for key: Vector3i in batches:
-				trees.append(_fill(
-					NearInstances.create_multimesh(_library.reduced_mesh(key.z)), batches[key].buffer
-				))
+				var piece: Vector2i = Vector2i(key.x, key.y)
+				if not pieces.has(piece):
+					pieces[piece] = {} as Dictionary[int, PackedFloat32Array]
+				pieces[piece][key.z] = batches[key].buffer
+			var trees: Array[PartAtlas.Batch] = []
+			for piece: Dictionary[int, PackedFloat32Array] in pieces.values():
+				trees.append_array(_library.reduced.collect(piece, false))
 			return trees
-	# Fernbilder aller Arten teilen sich ein Mesh, je Viertel der Kachel ein Zeichenaufruf.
-	var merged: Dictionary[Vector2i, PackedFloat32Array] = {}
-	for key: Vector3i in batches:
-		var part: Vector2i = Vector2i(key.x, key.y)
-		var collected: PackedFloat32Array = merged.get(part, PackedFloat32Array())
-		collected.append_array(batches[key].buffer)
-		merged[part] = collected
-	var images: Array[MultiMesh] = []
-	for part: Vector2i in merged:
-		images.append(_fill(NearInstances.create_multimesh(_library.image_mesh), merged[part]))
+	# Fernbilder aller Arten teilen sich ein Mesh und damit einen Zeichenaufruf.
+	var images: MultiMesh = NearInstances.create_multimesh(_library.image_mesh)
+	var buffer: PackedFloat32Array = []
+	for batch: TreePlacer.Batch in batches.values():
+		buffer.append_array(batch.buffer)
+	images.instance_count = floori(buffer.size() / float(TreePlacer.Batch.STRIDE))
+	images.buffer = buffer
 	return images
 
 
@@ -66,20 +67,15 @@ func instantiate(data: Variant) -> Node3D:
 			data as Dictionary[Vector3i, PackedFloat32Array], _PARTS[_stage], false, _library.full_mesh,
 			func() -> float: return _library.full_range() + VegetationLibrary.FADE
 		)
+	if _stage == Stage.IMAGE:
+		var images: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		images.multimesh = data
+		images.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		return images
 	var root: Node3D = Node3D.new()
-	for instances: MultiMesh in data as Array[MultiMesh]:
-		var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		node.multimesh = instances
-		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		if _stage == Stage.REDUCED:
-			# Gemessen wird bis zur Mitte des Teilstücks.
-			var half: float = WorldStreamer.TILE_SIZE / _PARTS[_stage] * sqrt(0.5)
-			node.visibility_range_end = VegetationLibrary.widest_range(false) + half
-		root.add_child(node)
+	PartAtlas.add_nodes(root, data as Array[PartAtlas.Batch])
+	for node: MultiMeshInstance3D in root.get_children():
+		# Gemessen wird bis zur Mitte des Teilstücks.
+		var half: float = node.multimesh.custom_aabb.size.length() * 0.5
+		node.visibility_range_end = VegetationLibrary.widest_range(false) + half
 	return root
-
-
-static func _fill(instances: MultiMesh, buffer: PackedFloat32Array) -> MultiMesh:
-	instances.instance_count = floori(buffer.size() / float(TreePlacer.Batch.STRIDE))
-	instances.buffer = buffer
-	return instances

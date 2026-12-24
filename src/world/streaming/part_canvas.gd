@@ -18,13 +18,19 @@ func _init(p_origin: Vector3) -> void:
 	origin = p_origin
 
 
+## Oberflächen, die auch vorgefertigte Teile haben dürfen.
+func surfaces(materials: WorldMaterials) -> Dictionary[ShaderMaterial, SurfaceBuilder]:
+	return {
+		materials.facade: solid, materials.paint: paint, materials.glass: glass, materials.lamp_lens: lens,
+	}
+
+
 ## Alle Oberflächen als ein Mesh; ohne Inhalt bleibt es leer.
 func to_mesh(materials: WorldMaterials) -> ArrayMesh:
 	var mesh: ArrayMesh = ArrayMesh.new()
-	solid.append_to(mesh, materials.facade)
-	paint.append_to(mesh, materials.paint)
-	glass.append_to(mesh, materials.glass)
-	lens.append_to(mesh, materials.lamp_lens)
+	var content: Dictionary[ShaderMaterial, SurfaceBuilder] = surfaces(materials)
+	for material: ShaderMaterial in content:
+		content[material].append_to(mesh, material)
 	return mesh
 
 

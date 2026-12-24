@@ -2,7 +2,13 @@ shader_type spatial;
 // Leuchtscheiben von Laternen und Ladenschildern; sie brennen, sobald es dämmert.
 // COLOR: Farbe (sRGB), a = Leuchtstärke.
 
+#include "res://src/world/streaming/parts.gdshaderinc"
+
 global uniform vec4 town_lights;
+
+void vertex() {
+	TAKE_PART
+}
 
 void fragment() {
 	vec3 tone = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));

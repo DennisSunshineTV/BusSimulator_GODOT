@@ -6,6 +6,7 @@ shader_type spatial;
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/streaming/parts.gdshaderinc"
 
 const int LAYER_COUNT = 11;
 const int PLASTER = 0;
@@ -39,9 +40,13 @@ float sheet_profile(float phase) {
 }
 
 void vertex() {
+	surface = CUSTOM0;
+	TAKE_PART
+#ifdef FROM_PARTS
+	surface = vec4(part.extra, 100.0, -100.0);
+#endif
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
-	surface = CUSTOM0;
 }
 
 void fragment() {

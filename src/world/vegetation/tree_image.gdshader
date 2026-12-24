@@ -3,7 +3,7 @@ render_mode cull_disabled;
 // Ferne Bäume als aufgestellte Bilder. Jede Texturebene zeigt ein Exemplar aus acht
 // Richtungen, oben belaubt, unten kahl. INSTANCE_CUSTOM: rgb = Farbabweichung, a = Ebene.
 
-#include "tree_fade.gdshaderinc"
+#include "res://src/world/vegetation/tree_fade.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
 

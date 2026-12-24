@@ -53,7 +53,11 @@ func build(progress: LoadProgress, tree: SceneTree) -> void:
 	_uncached.clear()
 	progress.report(0.0, _WORKING)
 	for recipe: SurfaceRecipe in missing:
-		Jobs.submit(SurfaceCache.read.bind(recipe), _on_read.bind(recipe))
+		# Shaderdateien im Hauptthread laden: Aus Arbeitsthreads ließe Godot Ladeaufträge zurück.
+		_fingerprints[recipe.id] = recipe.fingerprint()
+		Jobs.submit(
+			SurfaceCache.read_entry.bind(recipe.id, _fingerprints[recipe.id]), _on_read.bind(recipe)
+		)
 	Jobs.use_all_cores(true)
 	await _reads_finished
 	Jobs.use_all_cores(false)
@@ -79,7 +83,7 @@ func _forge(recipes: Array[SurfaceRecipe]) -> void:
 	for recipe: SurfaceRecipe in recipes:
 		var images: SurfaceImages = SurfaceImages.forge(recipe, workshop)
 		if workshop != null:
-			SurfaceCache.write(recipe, images)
+			SurfaceCache.write_entry(recipe.id, _fingerprints[recipe.id], images)
 		_add_surface.call_deferred(images, recipe)
 	if workshop != null:
 		workshop.close()
@@ -148,7 +152,6 @@ func _add_surface(images: SurfaceImages, recipe: SurfaceRecipe) -> void:
 	_images[recipe.id] = images
 	_averages[recipe.id] = images.average
 	_tile_sizes[recipe.id] = recipe.tile_size
-	_fingerprints[recipe.id] = recipe.fingerprint()
 
 	_open_jobs -= 1
 	if _progress != null:
@@ -225,6 +228,10 @@ func tile_size_of(id: StringName) -> float:
 ## Beschreibt Shader und Werte einer Oberfläche; ändert sich mit jeder Änderung daran.
 func fingerprint_of(id: StringName) -> String:
 	return _fingerprints[id]
+
+
+func has_images() -> bool:
+	return not _images.is_empty()
 
 
 ## Gibt die nur für Texturfelder benötigten Bilddaten frei.

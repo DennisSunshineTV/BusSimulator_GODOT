@@ -34,7 +34,7 @@ func _init(world: WorldData, index: WorldIndex, plots: PlotIndex) -> void:
 
 
 func build(tile: Vector2i) -> Variant:
-	return [tile, GroundDetail.create(_world, _index, _plots, tile).to_image()]
+	return [tile, GroundDetail.create(_world.local(), _index, _plots, tile).to_image()]
 
 
 func instantiate(data: Variant) -> Node3D:

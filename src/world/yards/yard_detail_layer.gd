@@ -48,12 +48,12 @@ func build(tile: Vector2i) -> Variant:
 					YardKit.part(yard.goods_kinds[number] as YardData.Goods, hash([yard.variation, number])),
 					places[number], Color.WHITE
 				)
-	var instances: Array[MultiMesh] = canvas.parts.to_multimeshes(_materials.plots.kit().meshes)
-	instances.append_array(goods.to_multimeshes(_materials.yard_kit().meshes))
+	var batches: Array[PartAtlas.Batch] = _materials.plots.kit().atlas.collect(canvas.parts.buffers)
+	batches.append_array(_materials.yard_kit().atlas.collect(goods.buffers))
 	var mesh: ArrayMesh = canvas.to_mesh(_materials)
-	if mesh.get_surface_count() == 0 and instances.is_empty():
+	if mesh.get_surface_count() == 0 and batches.is_empty():
 		return null
-	return [mesh, instances]
+	return [mesh, batches]
 
 
 func instantiate(data: Variant) -> Node3D:
@@ -61,7 +61,7 @@ func instantiate(data: Variant) -> Node3D:
 	var node: MeshInstance3D = MeshInstance3D.new()
 	node.mesh = content[0]
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
+	PartAtlas.add_nodes(node, content[1] as Array[PartAtlas.Batch])
 	return node
 
 

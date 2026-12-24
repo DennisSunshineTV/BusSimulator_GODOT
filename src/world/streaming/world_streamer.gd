@@ -13,8 +13,10 @@ class Entry:
 const TILE_SIZE: float = 256.0
 ## Verhindert ständiges Laden und Entladen an der Grenze.
 const _UNLOAD_MARGIN: float = 120.0
-## Neu bewertet wird erst nach dieser Bewegung.
+## Neu bewertet wird eine Ebene erst nach dieser Bewegung, weit reichende Ebenen erst nach einem
+## Anteil ihrer Ladeentfernung.
 const _UPDATE_DISTANCE: float = 24.0
+const _UPDATE_SHARE: float = 0.04
 
 ## Folgt diesem Objekt statt der Kamera, etwa für Kollision rund um den Bus.
 var follow: Callable = Callable()
@@ -24,10 +26,19 @@ var _entries: Array[Dictionary] = []
 var _tiles: Rect2i
 var _distance_scale: float = 1.0
 var _last_focus: Vector3 = Vector3.INF
+## Standort je Ebene bei ihrer letzten Bewertung.
+var _centers: PackedVector2Array = []
+var _turn: int = 0
+## Angeforderte und davon noch nicht fertige Kacheln.
+var _requested: int = 0
+var _open: int = 0
 
 
 func _init() -> void:
 	name = "WorldStreamer"
+	# Kacheln stehen still. Mit Interpolation läse Godot jedes neue MultiMesh von der Grafikkarte
+	# zurück und wartete dafür auf das laufende Bild.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 
 func _process(_delta: float) -> void:
@@ -38,8 +49,20 @@ func _process(_delta: float) -> void:
 		var camera: Camera3D = get_viewport().get_camera_3d()
 		if camera != null:
 			focus = camera.global_position
-	if focus.is_finite() and focus.distance_to(_last_focus) > _UPDATE_DISTANCE:
-		update_focus(focus)
+	if focus.is_finite() and not _layers.is_empty():
+		_last_focus = focus
+		_advance(Vector2(focus.x, focus.z))
+
+
+## Bewertet höchstens eine Ebene je Bild neu; alle auf einmal gäben einen Ruckler.
+func _advance(center: Vector2) -> void:
+	for _step: int in _layers.size():
+		_turn = (_turn + 1) % _layers.size()
+		var limit: float = maxf(_UPDATE_DISTANCE, _radius_of(_layers[_turn]) * _UPDATE_SHARE)
+		if center.distance_to(_centers[_turn]) > limit:
+			_update_layer(_turn, center)
+			Jobs.resort()
+			return
 
 
 func _exit_tree() -> void:
@@ -56,6 +79,7 @@ func setup(area: Rect2, layers: Array[TileLayer]) -> void:
 	_layers = layers
 	for _layer: TileLayer in layers:
 		_entries.append({})
+		_centers.append(Vector2.INF)
 
 
 static func tile_of(place: Vector2) -> Vector2i:
@@ -81,35 +105,41 @@ func refresh() -> void:
 		update_focus(_last_focus)
 
 
+## Bewertet alle Ebenen sofort, etwa beim Start oder nach einem Ortswechsel.
 func update_focus(focus: Vector3) -> void:
 	_last_focus = focus
-	var center: Vector2 = Vector2(focus.x, focus.z)
 	for index: int in _layers.size():
-		_unload_distant(index, center)
-		_request_near(index, center)
+		_update_layer(index, Vector2(focus.x, focus.z))
 	Jobs.resort()
 
 
-## Anteil der angeforderten Kacheln, die fertig sind (0–1).
-func progress() -> float:
-	var total: int = 0
-	var loaded: int = 0
-	for tiles: Dictionary in _entries:
-		for entry: Entry in tiles.values():
-			total += 1
-			loaded += 1 if entry.loaded else 0
-	return loaded / float(total) if total > 0 else 0.0
+func _update_layer(index: int, center: Vector2) -> void:
+	_centers[index] = center
+	_unload_distant(index, center)
+	_request_near(index, center)
 
 
 func is_idle() -> bool:
-	return progress() >= 1.0
+	return _requested > 0 and _open == 0
+
+
+## Anteil der angeforderten Kacheln im Umkreis von [param reach] Metern, die fertig sind (0–1).
+func progress(reach: float = INF) -> float:
+	if is_inf(reach):
+		return 1.0 - _open / float(_requested) if _requested > 0 else 0.0
+	var total: int = 0
+	var loaded: int = 0
+	for index: int in _entries.size():
+		var tiles: Dictionary = _entries[index]
+		for tile: Vector2i in tiles:
+			if _distance(tile, _centers[index]) <= reach:
+				total += 1
+				loaded += 1 if (tiles[tile] as Entry).loaded else 0
+	return loaded / float(total) if total > 0 else 0.0
 
 
 func loaded_tile_count() -> int:
-	var total: int = 0
-	for tiles: Dictionary in _entries:
-		total += tiles.size()
-	return total
+	return _requested
 
 
 static func _distance(tile: Vector2i, center: Vector2) -> float:
@@ -137,6 +167,8 @@ func _request_near(index: int, center: Vector2) -> void:
 				continue
 			var entry: Entry = Entry.new()
 			tiles[tile] = entry
+			_requested += 1
+			_open += 1
 			entry.job = Jobs.submit(
 				layer.build.bind(tile), _on_built.bind(index, tile), distance * layer.priority_factor
 			)
@@ -152,12 +184,15 @@ func _unload_distant(index: int, center: Vector2) -> void:
 		if entry.node != null:
 			entry.node.queue_free()
 		tiles.erase(tile)
+		_requested -= 1
+		_open -= 0 if entry.loaded else 1
 		_refresh_coarse(index, tile)
 
 
 func _on_built(data: Variant, index: int, tile: Vector2i) -> void:
 	var entry: Entry = _entries[index][tile]
 	entry.loaded = true
+	_open -= 1
 	if data == null:
 		return
 	entry.node = _layers[index].instantiate(data)

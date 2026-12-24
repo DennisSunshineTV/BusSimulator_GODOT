@@ -120,13 +120,9 @@ func ground_at(place: Vector2) -> float:
 
 
 func _find_neighbors(index: WorldIndex) -> void:
-	var bounds: Rect2 = building.bounds.grow(1.0)
-	var home: Vector2i = WorldStreamer.tile_of(building.footprint[0])
-	for x: int in range(-1, 2):
-		for y: int in range(-1, 2):
-			for other: BuildingData in WorldIndex.items(index.buildings, home + Vector2i(x, y)):
-				if other != building and bounds.intersects(other.bounds):
-					_neighbors.append(other)
+	for other: BuildingData in index.buildings_in(building.bounds.grow(1.0)):
+		if other != building:
+			_neighbors.append(other)
 
 
 func _create_walls(index: WorldIndex) -> void:

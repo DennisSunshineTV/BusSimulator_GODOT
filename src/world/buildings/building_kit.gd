@@ -1,7 +1,7 @@
 class_name BuildingKit
 extends RefCounted
-## Vorgefertigte Bauteile an Fassaden und auf Dächern. Jedes Mesh gibt es einmal; Kacheln
-## speichern nur Lage und Farbe.
+## Vorgefertigte Bauteile an Fassaden und auf Dächern. Jedes gibt es einmal; Kacheln speichern
+## nur Lage und Farbe.
 ##
 ## Wandteile stehen im Ursprung an der Wand: x läuft an der Wand entlang, y nach oben, z nach
 ## außen. Läden, Blumenkästen und Geländer sind 1 m breit und werden gestreckt.
@@ -13,6 +13,10 @@ enum Part {
 }
 
 const RAIL_HEIGHT: float = 1.0
+const _FLAT: Array[Part] = [Part.SHUTTER_LOUVRE, Part.SHUTTER_BOARD]
+const _FINE: Array[Part] = [
+	Part.WALL_LAMP, Part.MAILBOX, Part.RIDGE_CAP, Part.CHIMNEY_POT, Part.VENT_PIPE, Part.SNOW_GUARD
+]
 const RIDGE_CAP_LENGTH: float = 0.36
 const FLUE_HEIGHT: float = 1.4
 
@@ -21,8 +25,8 @@ const _LEAVES: Array[Color] = [
 	Color(0.2, 0.33, 0.13), Color(0.27, 0.4, 0.16), Color(0.33, 0.45, 0.2)
 ]
 
-## Reihenfolge wie [enum Part].
-var meshes: Array[ArrayMesh] = []
+## Nummern wie [enum Part].
+var atlas: PartAtlas = PartAtlas.new()
 
 var _canvas: PartCanvas
 var _summer: SurfaceBuilder
@@ -37,9 +41,11 @@ func _init(materials: WorldMaterials) -> void:
 		_summer = SurfaceBuilder.new()
 		_random.seed = part + 11
 		_shape(part as Part)
-		var mesh: ArrayMesh = _canvas.to_mesh(materials)
-		_summer.append_to(mesh, summer)
-		meshes.append(MeshLodBuilder.with_lods(mesh))
+		var surfaces: Dictionary[ShaderMaterial, SurfaceBuilder] = _canvas.surfaces(materials)
+		surfaces[summer] = _summer
+		var role: PartAtlas.Role = PartAtlas.Role.FINE if part in _FINE else PartAtlas.Role.SOLID
+		atlas.add(surfaces, PartAtlas.Role.FLAT if part in _FLAT else role)
+	atlas.finish()
 
 
 func _shape(part: Part) -> void:

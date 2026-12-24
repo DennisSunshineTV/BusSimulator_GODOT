@@ -23,7 +23,7 @@ func build_surfaces(tile: Vector2i) -> YardMesher:
 	if yards.is_empty():
 		return null
 	var mesher: YardMesher = YardMesher.new(
-		_world, _index.ground_level(tile), WorldStreamer.tile_rect(tile)
+		_world.local(), _index.ground_level(tile), WorldStreamer.tile_rect(tile)
 	)
 	for yard: YardData in yards:
 		mesher.add(yard)

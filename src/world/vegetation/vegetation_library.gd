@@ -4,6 +4,7 @@ extends RefCounted
 ##
 ## Jedes Exemplar ([method TreeSpecies.kind_of]) gibt es in drei Stufen: mit jedem Zweig, mit
 ## zusammengefassten Zweigen und als Bild. Die Shader blenden je Baum zwischen ihnen über.
+## Die mittlere Stufe steht als [PartAtlas] bereit, damit ein Waldstück wenige Zeichenaufrufe braucht.
 
 const _FOLIAGE_SHADER: Shader = preload("res://src/world/vegetation/foliage.gdshader")
 const _BARK_SHADER: Shader = preload("res://src/world/vegetation/bark.gdshader")
@@ -21,16 +22,24 @@ const MAX_DETAIL: float = 1.5
 ## Breite des Übergangs zwischen zwei Stufen.
 const FADE: float = 10.0
 const _FOREVER: float = 1.0e6
+## Dreiecke je Splitter der vereinfachten Bäume.
+const _REDUCED_SPLINTER: int = 128
+## Rinden in der Reihenfolge ihrer Texturebenen.
+const _BARKS: Array[StringName] = [
+	SurfaceRecipes.BARK_OAK, SurfaceRecipes.BARK_SPRUCE, SurfaceRecipes.BARK_BEECH, SurfaceRecipes.BARK_BIRCH
+]
 
 static var _shared: VegetationLibrary
 
 ## Gemeinsames Bildmesh aller fernen Bäume.
 var image_mesh: ArrayMesh
+## Bäume mit zusammengefassten Zweigen; die Nummern der Teile sind die der Exemplare.
+var reduced: PartAtlas = PartAtlas.new(_REDUCED_SPLINTER)
 var canopy_material: ShaderMaterial = ShaderMaterial.new()
 
 var _full: Array[ArrayMesh] = []
-var _reduced: Array[ArrayMesh] = []
-var _materials: Array[Array] = [[], []]
+var _full_materials: Array[ShaderMaterial] = []
+var _reduced_materials: Array[ShaderMaterial] = []
 var _image_material: ShaderMaterial = ShaderMaterial.new()
 var _detail_factor: float = 1.0
 
@@ -52,10 +61,6 @@ static func build(tree: SceneTree) -> VegetationLibrary:
 
 func full_mesh(kind: int) -> ArrayMesh:
 	return _full[kind]
-
-
-func reduced_mesh(kind: int) -> ArrayMesh:
-	return _reduced[kind]
 
 
 ## Farbbilder der fernen Bäume, eines je Exemplar.
@@ -86,9 +91,9 @@ static func widest_range(is_full: bool) -> float:
 func set_detail(factor: float) -> void:
 	_detail_factor = minf(factor, MAX_DETAIL)
 	var shadow_range: float = _SHADOW_RANGE * _detail_factor
-	for material: ShaderMaterial in _materials[TreeMeshBuilder.Detail.FULL] as Array[ShaderMaterial]:
+	for material: ShaderMaterial in _full_materials:
 		material.set_shader_parameter(&"visible_range", Vector3(-_FOREVER, full_range(), FADE))
-	for material: ShaderMaterial in _materials[TreeMeshBuilder.Detail.REDUCED] as Array[ShaderMaterial]:
+	for material: ShaderMaterial in _reduced_materials:
 		material.set_shader_parameter(&"visible_range", Vector3(full_range(), reduced_range(), FADE))
 		material.set_shader_parameter(&"shadow_range", Vector3(-_FOREVER, shadow_range, FADE))
 	_image_material.set_shader_parameter(
@@ -100,45 +105,92 @@ func set_detail(factor: float) -> void:
 func _grow_all(tree: SceneTree) -> void:
 	var count: int = TreeSpecies.kind_count()
 	_full.resize(count)
-	_reduced.resize(count)
+	var plants: Array[Plant] = []
+	plants.resize(count)
 	var open: Array[int] = [count]
-	var bark: Array[Array] = []
-	var foliage: Array[Array] = []
+	var bark: Array[ShaderMaterial] = []
+	var foliage: Array[ShaderMaterial] = []
 	for species: TreeSpecies in TreeSpecies.all():
-		bark.append([_create_bark(species, 0), _create_bark(species, 1)])
-		foliage.append([_create_foliage(species, 0), _create_foliage(species, 1)])
+		bark.append(_create_bark(species))
+		foliage.append(_create_foliage(species))
 	Jobs.use_all_cores(true)
 	for kind: int in count:
 		var id: TreeSpecies.Id = TreeSpecies.species_of(kind)
 		Jobs.submit(
 			_grow.bind(TreeSpecies.of(id), kind % TreeSpecies.VARIANTS, bark[id], foliage[id]),
-			func(meshes: Array[ArrayMesh]) -> void:
-				_full[kind] = meshes[0]
-				_reduced[kind] = meshes[1]
+			func(plant: Plant) -> void:
+				_full[kind] = plant.full
+				plants[kind] = plant
 				open[0] -= 1
 		)
 	while open[0] > 0:
 		await tree.process_frame
 	Jobs.use_all_cores(false)
+	_collect_reduced(plants)
+
+
+## Ergebnis eines Hintergrundjobs: volles Mesh und die Dreiecke der einfacheren Fassung.
+class Plant:
+	extends RefCounted
+	var full: ArrayMesh = ArrayMesh.new()
+	var wood: PackedFloat32Array
+	var leaves: PackedFloat32Array
+	var bounds: AABB
 
 
 static func _grow(
-	species: TreeSpecies, variant: int, bark: Array, foliage: Array
-) -> Array[ArrayMesh]:
+	species: TreeSpecies, variant: int, bark: ShaderMaterial, foliage: ShaderMaterial
+) -> Plant:
 	var skeleton: TreeSkeleton = TreeSkeleton.grow(species, variant)
-	var meshes: Array[ArrayMesh] = []
-	for detail: int in 2:
-		var builder: TreeMeshBuilder = TreeMeshBuilder.create(
-			species, skeleton, detail as TreeMeshBuilder.Detail
+	var plant: Plant = Plant.new()
+	var builder: TreeMeshBuilder = TreeMeshBuilder.create(species, skeleton, TreeMeshBuilder.Detail.FULL)
+	builder.wood.append_to(plant.full, bark, true)
+	builder.leaves.append_to(plant.full, foliage, true)
+	var simple: TreeMeshBuilder = TreeMeshBuilder.create(species, skeleton, TreeMeshBuilder.Detail.REDUCED)
+	plant.wood = PartCorners.encode(simple.wood, _REDUCED_SPLINTER * 3, true, _BARKS.find(species.bark))
+	plant.leaves = PartCorners.encode(simple.leaves, _REDUCED_SPLINTER * 3, true, species.id)
+	plant.bounds = simple.wood.bounds().merge(simple.leaves.bounds())
+	return plant
+
+
+func _collect_reduced(plants: Array[Plant]) -> void:
+	var library: MaterialLibrary = MaterialLibrary.shared()
+	var bark: ShaderMaterial = ShaderMaterial.new()
+	bark.shader = _BARK_SHADER
+	var foliage: ShaderMaterial = ShaderMaterial.new()
+	foliage.shader = _FOLIAGE_SHADER
+	for plant: Plant in plants:
+		reduced.register(
+			[reduced.append(bark, plant.wood), reduced.append(foliage, plant.leaves)], plant.bounds
 		)
-		var mesh: ArrayMesh = ArrayMesh.new()
-		builder.wood.append_to(mesh, bark[detail] as ShaderMaterial, true)
-		builder.leaves.append_to(mesh, foliage[detail] as ShaderMaterial, true)
-		meshes.append(mesh)
-	return meshes
+	reduced.finish()
+	bark = reduced.material_for(bark)
+	foliage = reduced.material_for(foliage)
+	_reduced_materials = [bark, foliage]
+	if not library.has_images():
+		return
+	var barks: Array[Texture2DArray] = library.create_texture_arrays(_BARKS)
+	bark.set_shader_parameter(&"albedo_map", barks[0])
+	bark.set_shader_parameter(&"normal_map", barks[1])
+	bark.set_shader_parameter(&"orm_map", barks[2])
+	bark.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	var sprigs: Array[StringName] = []
+	var bare: Array[StringName] = []
+	var traits: PackedFloat32Array = []
+	traits.resize(16)
+	for species: TreeSpecies in TreeSpecies.all():
+		sprigs.append(species.sprig)
+		bare.append(_bare_id(species))
+		traits[species.id] = 1.0 if species.is_deciduous else 0.0
+	var leafy: Array[Texture2DArray] = library.create_texture_arrays(sprigs)
+	foliage.set_shader_parameter(&"leaves", leafy[0])
+	foliage.set_shader_parameter(&"leaf_normals", leafy[1])
+	foliage.set_shader_parameter(&"leaf_details", leafy[2])
+	foliage.set_shader_parameter(&"twigs", library.create_texture_arrays(bare)[0])
+	foliage.set_shader_parameter(&"deciduous_layers", traits)
 
 
-func _create_bark(species: TreeSpecies, detail: int) -> ShaderMaterial:
+func _create_bark(species: TreeSpecies) -> ShaderMaterial:
 	var source: BaseMaterial3D = MaterialLibrary.shared().get_material(species.bark)
 	var material: ShaderMaterial = ShaderMaterial.new()
 	material.shader = _BARK_SHADER
@@ -146,11 +198,11 @@ func _create_bark(species: TreeSpecies, detail: int) -> ShaderMaterial:
 	material.set_shader_parameter(&"normal_map", source.normal_texture)
 	material.set_shader_parameter(&"orm_map", (source as ORMMaterial3D).orm_texture)
 	material.set_shader_parameter(&"macro_noise", MacroNoise.shared())
-	_materials[detail].append(material)
+	_full_materials.append(material)
 	return material
 
 
-func _create_foliage(species: TreeSpecies, detail: int) -> ShaderMaterial:
+func _create_foliage(species: TreeSpecies) -> ShaderMaterial:
 	var source: ORMMaterial3D = MaterialLibrary.shared().get_material(species.sprig)
 	var material: ShaderMaterial = ShaderMaterial.new()
 	material.shader = _FOLIAGE_SHADER
@@ -159,15 +211,16 @@ func _create_foliage(species: TreeSpecies, detail: int) -> ShaderMaterial:
 	material.set_shader_parameter(&"leaf_details", source.orm_texture)
 	material.set_shader_parameter(&"twigs", _bare_sprig(species).albedo_texture)
 	material.set_shader_parameter(&"is_deciduous", species.is_deciduous)
-	_materials[detail].append(material)
+	_full_materials.append(material)
 	return material
 
 
 static func _bare_sprig(species: TreeSpecies) -> ORMMaterial3D:
-	var id: StringName = species.sprig
-	if species.is_deciduous:
-		id = StringName(id + SurfaceRecipes.BARE)
-	return MaterialLibrary.shared().get_material(id)
+	return MaterialLibrary.shared().get_material(_bare_id(species))
+
+
+static func _bare_id(species: TreeSpecies) -> StringName:
+	return StringName(species.sprig + SurfaceRecipes.BARE) if species.is_deciduous else species.sprig
 
 
 ## Fernbilder aller Exemplare als Texturfeld, möglichst aus dem Zwischenspeicher.

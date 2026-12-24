@@ -43,14 +43,9 @@ func _init(world: WorldData, index: WorldIndex, p_plot: Plot) -> void:
 		built = built.merge(_local_box(building.footprint))
 	area = _local_box(plot.outline)
 	house_model = BuildingModel.create(plot.house, world, index)
-	var home: Vector2i = WorldStreamer.tile_of(plot.house.footprint[0])
-	var surroundings: Rect2 = plot.bounds.grow(2.0)
-	for x: int in range(-1, 2):
-		for y: int in range(-1, 2):
-			for building: BuildingData in WorldIndex.items(index.buildings, home + Vector2i(x, y)):
-				if surroundings.intersects(building.bounds):
-					_footprints.append(building.footprint)
-					_footprint_bounds.append(building.bounds)
+	for building: BuildingData in index.buildings_in(plot.bounds.grow(2.0)):
+		_footprints.append(building.footprint)
+		_footprint_bounds.append(building.bounds)
 
 
 func _local_box(outline: PackedVector2Array) -> Rect2:

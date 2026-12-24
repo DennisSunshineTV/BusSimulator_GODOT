@@ -16,8 +16,9 @@ func _init(world: WorldData, index: WorldIndex) -> void:
 
 
 func _plan(tile: Vector2i) -> Array[Plot]:
-	var plots: Array[Plot] = PlotPlanner.new(_world, _index).plan(tile)
-	var designer: PlotDesigner = PlotDesigner.new(_world, _index)
+	var world: WorldData = _world.local()
+	var plots: Array[Plot] = PlotPlanner.new(world, _index).plan(tile)
+	var designer: PlotDesigner = PlotDesigner.new(world, _index)
 	for plot: Plot in plots:
 		designer.design(plot)
 	return plots

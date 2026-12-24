@@ -4,6 +4,7 @@ render_mode cull_disabled, depth_draw_never, shadows_disabled;
 // 0 Maschendraht, 0,5 Tor- und Tennisnetz, 1 Doppelstabmatte.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/world/streaming/parts.gdshaderinc"
 
 const float DIAMOND = 0.055;
 const float WIRE = 0.0032;
@@ -17,6 +18,7 @@ const float THREAD = 0.006;
 varying vec3 world_normal;
 
 void vertex() {
+	TAKE_PART
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 

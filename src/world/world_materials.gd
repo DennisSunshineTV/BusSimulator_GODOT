@@ -15,6 +15,7 @@ const _FACADE_SHADER: Shader = preload("res://src/world/buildings/facade.gdshade
 const _STONEWORK_SHADER: Shader = preload("res://src/world/roads/stonework.gdshader")
 const _IRONWORK_SHADER: Shader = preload("res://src/world/roads/ironwork.gdshader")
 const _WIRE_SHADER: Shader = preload("res://src/world/props/wire.gdshader")
+const _PANE_SHADER: Shader = preload("res://src/world/props/pane.gdshader")
 const _LAMP_LENS_SHADER: Shader = preload("res://src/world/props/lamp_lens.gdshader")
 const _WATER_SHADER: Shader = preload("res://src/world/water/water.gdshader")
 const _OPENING_SHADER: Shader = preload("res://src/world/buildings/opening.gdshader")
@@ -67,7 +68,7 @@ var metal: ShaderMaterial
 var zinc: ShaderMaterial
 ## Lackierte Teile; Farbe aus den Eckpunkten.
 var paint: ShaderMaterial
-var glass: StandardMaterial3D = StandardMaterial3D.new()
+var glass: ShaderMaterial = ShaderMaterial.new()
 ## Leuchtscheiben der Straßenlaternen.
 var lamp_lens: ShaderMaterial = ShaderMaterial.new()
 var wire: ShaderMaterial = ShaderMaterial.new()
@@ -87,7 +88,8 @@ var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
 var _building_kit: BuildingKit
 var _yard_kit: YardKit
 var _fixture_kit: FixtureKit
-var _kit_mutex: Mutex = Mutex.new()
+## Je Sammlung eine Sperre, damit niemand auf fremde Teile wartet.
+var _kit_mutexes: Array[Mutex] = [Mutex.new(), Mutex.new(), Mutex.new()]
 var _library: MaterialLibrary = MaterialLibrary.shared()
 
 
@@ -134,9 +136,7 @@ func create(world: WorldData) -> void:
 	metal = _library.create_weathered_plain(Color(0.56, 0.58, 0.6), 0.45, 0.85)
 	zinc = _library.create_weathered_plain(Color(0.42, 0.43, 0.45), 0.5, 0.6)
 	paint = _library.create_weathered_plain(Color.WHITE, 0.5, 0.0, true)
-	glass.albedo_color = Color(0.55, 0.62, 0.62, 0.22)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.05
+	glass.shader = _PANE_SHADER
 	lamp_lens.shader = _LAMP_LENS_SHADER
 	wire.shader = _WIRE_SHADER
 	water.shader = _WATER_SHADER
@@ -144,28 +144,34 @@ func create(world: WorldData) -> void:
 	plots = PlotMaterials.create(self)
 
 
-## Vorgefertigte Bauteile; entstehen beim ersten Zugriff, meist in einem Hintergrundthread.
+## Baut alle Sammlungen von Bauteilen im Hintergrund, bevor die ersten Kacheln sie brauchen.
+func build_kits() -> void:
+	for kit: Callable in [building_kit, yard_kit, fixture_kit, plots.kit] as Array[Callable]:
+		Jobs.submit(kit, Callable())
+
+
+## Vorgefertigte Bauteile; entstehen spätestens beim ersten Zugriff.
 func building_kit() -> BuildingKit:
-	_kit_mutex.lock()
+	_kit_mutexes[0].lock()
 	if _building_kit == null:
 		_building_kit = BuildingKit.new(self)
-	_kit_mutex.unlock()
+	_kit_mutexes[0].unlock()
 	return _building_kit
 
 
 func yard_kit() -> YardKit:
-	_kit_mutex.lock()
+	_kit_mutexes[1].lock()
 	if _yard_kit == null:
 		_yard_kit = YardKit.new(self)
-	_kit_mutex.unlock()
+	_kit_mutexes[1].unlock()
 	return _yard_kit
 
 
 func fixture_kit() -> FixtureKit:
-	_kit_mutex.lock()
+	_kit_mutexes[2].lock()
 	if _fixture_kit == null:
 		_fixture_kit = FixtureKit.new(self)
-	_kit_mutex.unlock()
+	_kit_mutexes[2].unlock()
 	return _fixture_kit
 
 

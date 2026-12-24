@@ -123,13 +123,11 @@ func _add_wall(
 func _finish(canvas: PlotCanvas) -> Array:
 	var buffers: Dictionary[int, PackedFloat32Array] = canvas.parts.buffers
 	var sprigs: Dictionary[Vector3i, PackedFloat32Array] = {}
-	for part: int in buffers:
+	for part: int in buffers.keys() as Array[int]:
 		if PlotKit.is_sprig(part):
 			_split(sprigs, part, buffers[part])
-	var instances: Array[MultiMesh] = canvas.parts.to_multimeshes(
-		_materials.plots.kit().meshes, func(part: int) -> bool: return not PlotKit.is_sprig(part)
-	)
-	return [canvas.to_mesh(_materials), instances, sprigs]
+			buffers.erase(part)
+	return [canvas.to_mesh(_materials), _materials.plots.kit().atlas.collect(buffers), sprigs]
 
 
 static func _split(
@@ -151,11 +149,11 @@ func instantiate(data: Variant) -> Node3D:
 	var node: MeshInstance3D = MeshInstance3D.new()
 	node.mesh = content[0]
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
+	PartAtlas.add_nodes(node, content[1] as Array[PartAtlas.Batch])
 	var kit: PlotKit = _materials.plots.kit()
 	var sprigs: Dictionary[Vector3i, PackedFloat32Array] = content[2]
 	node.add_child(NearInstances.new(
-		sprigs, _SPRIG_PARTS, true, func(part: int) -> Mesh: return kit.meshes[part],
+		sprigs, _SPRIG_PARTS, true, func(part: int) -> Mesh: return kit.sprigs[part - PlotKit.SPRIGS],
 		func() -> float: return PlotMaterials.SPRIG_RANGE
 	))
 	return node

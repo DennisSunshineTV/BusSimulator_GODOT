@@ -49,6 +49,11 @@ func _init(world: WorldData, index: WorldIndex, plots: PlotIndex) -> void:
 ## [param on_banks] stellt Gartenpflanzen genau auf die Böschungen der Straßen; aus der Ferne
 ## genügt das Gelände.
 func place(tile: Vector2i, parts: int, on_banks: bool = false) -> Dictionary[Vector3i, Batch]:
+	# Jeder Auftrag arbeitet mit eigenen Objekten, siehe WorldData.local().
+	return TreePlacer.new(_world.local(), _index, _plots)._plant_all(tile, parts, on_banks)
+
+
+func _plant_all(tile: Vector2i, parts: int, on_banks: bool) -> Dictionary[Vector3i, Batch]:
 	var random: RandomNumberGenerator = RandomNumberGenerator.new()
 	random.seed = hash(tile)
 	var plan: Plan = Plan.new(_world, tile, parts, random)

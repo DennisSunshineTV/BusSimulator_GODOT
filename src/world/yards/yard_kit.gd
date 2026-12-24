@@ -5,15 +5,14 @@ extends RefCounted
 ## Ausführungen je [enum YardData.Goods].
 const LOOKS: int = 4
 
-var meshes: Array[ArrayMesh] = []
+var atlas: PartAtlas = PartAtlas.new()
 
 
 func _init(materials: WorldMaterials) -> void:
 	for goods: int in YardData.Goods.size():
 		for look: int in LOOKS:
-			meshes.append(MeshLodBuilder.with_lods(
-				GoodsMesher.build(goods as YardData.Goods, look).to_mesh(materials)
-			))
+			atlas.add(GoodsMesher.build(goods as YardData.Goods, look).surfaces(materials))
+	atlas.finish()
 
 
 ## Nummer des Bauteils; [param look] ist eine beliebige Zufallszahl.

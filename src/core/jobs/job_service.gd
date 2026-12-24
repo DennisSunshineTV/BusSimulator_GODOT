@@ -12,13 +12,15 @@ const DEFAULT_BUDGET_USEC: int = 2000
 const LOADING_BUDGET_USEC: int = 12000
 
 const _POLL_USEC: int = 250
-## Gleichzeitige Aufträge beim Weltaufbau. Gemessen: Mit mehr als vier Threads
+## Gleichzeitige Aufträge beim Weltaufbau. Gemessen: Mit mehr als sechs Threads
 ## bremsen sich Kachelaufträge über gemeinsam gelesene Daten gegenseitig aus.
-const STREAMING_THREADS: int = 4
+const LOADING_THREADS: int = 6
+## Während der Fahrt weniger, weil dieselben Sperren auch den Hauptthread aufhalten.
+const STREAMING_THREADS: int = 2
 
 var frame_budget_usec: int = DEFAULT_BUDGET_USEC
 
-var _max_running: int = STREAMING_THREADS
+var _uses_all_cores: bool = false
 var _waiting: Array[BackgroundJob] = []
 var _running: Array[BackgroundJob] = []
 var _ready_jobs: Array[BackgroundJob] = []
@@ -63,7 +65,13 @@ func submit(work: Callable, finish: Callable, priority: float = 0.0) -> Backgrou
 
 ## Unabhängige Rechenaufträge (Texturen) dürfen alle Kerne nutzen.
 func use_all_cores(enabled: bool) -> void:
-	_max_running = maxi(1, OS.get_processor_count() - 2) if enabled else STREAMING_THREADS
+	_uses_all_cores = enabled
+
+
+func _thread_limit() -> int:
+	if _uses_all_cores:
+		return maxi(1, OS.get_processor_count() - 2)
+	return LOADING_THREADS if frame_budget_usec >= LOADING_BUDGET_USEC else STREAMING_THREADS
 
 
 ## Nach einer Änderung von [member BackgroundJob.priority] aufrufen.
@@ -96,7 +104,8 @@ func _start_waiting() -> void:
 	if _ready_changed:
 		_ready_jobs.sort_custom(_is_less_urgent)
 		_ready_changed = false
-	while _running.size() < _max_running and not _waiting.is_empty():
+	var limit: int = _thread_limit()
+	while _running.size() < limit and not _waiting.is_empty():
 		var job: BackgroundJob = _waiting.pop_back()
 		if job.state == BackgroundJob.State.CANCELLED:
 			continue

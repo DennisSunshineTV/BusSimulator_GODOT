@@ -60,6 +60,8 @@ func test_finish_respects_frame_budget() -> void:
 
 
 func test_priority_order() -> void:
+	# Während der Fahrt laufen weniger Aufträge gleichzeitig, als hier gebraucht werden.
+	Jobs.use_all_cores(true)
 	var order: Array[float] = []
 	var gate: Semaphore = Semaphore.new()
 	var jobs: Array[BackgroundJob] = []
@@ -86,3 +88,4 @@ func test_priority_order() -> void:
 			OS.delay_msec(1)
 	await check_eventually(func() -> bool: return order.size() == 3, 5.0, "Alle fertig")
 	check_equal(order, [1.0, 3.0, 5.0] as Array[float], "Reihenfolge")
+	Jobs.use_all_cores(false)

@@ -5,13 +5,14 @@ extends RefCounted
 ## Ausführungen je [enum Fixture.Kind].
 const LOOKS: int = 4
 
-var meshes: Array[ArrayMesh] = []
+var atlas: PartAtlas = PartAtlas.new()
 
 
 func _init(materials: WorldMaterials) -> void:
 	for kind: int in Fixture.Kind.size():
 		for look: int in LOOKS:
-			meshes.append(MeshLodBuilder.with_lods(build(kind as Fixture.Kind, look).to_mesh(materials)))
+			atlas.add(build(kind as Fixture.Kind, look).surfaces(materials))
+	atlas.finish()
 
 
 static func build(kind: Fixture.Kind, look: int) -> PlotCanvas:

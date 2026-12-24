@@ -33,20 +33,20 @@ var _centers: PackedVector2Array = []
 
 var _world: WorldData
 var _levels: TileCache = TileCache.new(
-	func(tile: Vector2i) -> GroundLevel: return GroundLevel.create(_world, self, tile), _CACHED_LEVELS
+	func(tile: Vector2i) -> GroundLevel: return GroundLevel.create(_world.local(), self, tile), _CACHED_LEVELS
 )
 var _surfaces: TileCache = TileCache.new(
-	func(tile: Vector2i) -> RoadSurfaces: return RoadMesher.build(_world, self, tile), _CACHED_ROADS
+	func(tile: Vector2i) -> RoadSurfaces: return RoadMesher.build(_world.local(), self, tile), _CACHED_ROADS
 )
 var _kerbs: TileCache = TileCache.new(
 	func(tile: Vector2i) -> KerbPlan: return KerbPlan.create(self, tile), _CACHED_ROADS * 2
 )
 var _streams: TileCache = TileCache.new(
-	func(tile: Vector2i) -> StreamSurfaces: return StreamSurfaces.create(_world, self, tile), _CACHED_ROADS
+	func(tile: Vector2i) -> StreamSurfaces: return StreamSurfaces.create(_world.local(), self, tile), _CACHED_ROADS
 )
 var _arms: Dictionary[RoadJunction, JunctionArms] = {}
-## Umgrenzung der Mittellinie je Eintrag in [member roads].
-var _part_bounds: Dictionary[Vector3i, Rect2] = {}
+var _road_grid: RoadGrid
+var _building_grid: CellGrid
 
 
 static func create(world: WorldData) -> WorldIndex:
@@ -55,6 +55,8 @@ static func create(world: WorldData) -> WorldIndex:
 	index.plots = PlotIndex.new(world, index)
 	for segment: RoadSegment in world.roads:
 		index._add_road(RoadGeometry.create(segment))
+	index._road_grid = RoadGrid.of(index.geometries)
+	var outlines: Array[Rect2] = []
 	for route: BusRoute in world.bus_routes:
 		for number: int in route.segments:
 			index.bus_roads[number] = true
@@ -63,10 +65,12 @@ static func create(world: WorldData) -> WorldIndex:
 	index._arms = JunctionArms.collect(world.junctions, index.geometries)
 	for building: BuildingData in world.buildings:
 		building.update_bounds()
+		outlines.append(building.bounds)
 		var corner: Vector2 = building.footprint[0]
 		if building.kind == WorldTypes.BuildingKind.CHURCH and building.bounds.get_area() > _LEAST_CHURCH_AREA:
 			index._centers.append(building.bounds.get_center())
 		_add(index.buildings, Vector3(corner.x, 0.0, corner.y), building)
+	index._building_grid = CellGrid.create(outlines)
 	for point: WorldPoint in world.points:
 		_add(index.points, point.position, point)
 	for stop: BusStop in world.bus_stops:
@@ -198,11 +202,6 @@ func _add_part(tile: Vector2i, part: Vector3i) -> void:
 	if not roads.has(tile):
 		roads[tile] = []
 	roads[tile].append(part)
-	var points_here: PackedVector3Array = geometries[part.x].points
-	var bounds: Rect2 = Rect2(points_here[part.y].x, points_here[part.y].z, 0.0, 0.0)
-	for step: int in range(part.y + 1, part.z + 1):
-		bounds = bounds.expand(Vector2(points_here[step].x, points_here[step].z))
-	_part_bounds[part] = bounds
 
 
 func _add_line(line: LinearFeature) -> void:
@@ -218,25 +217,16 @@ static func _tile_between(points_in: PackedVector3Array, step: int) -> Vector2i:
 
 ## Richtung von [param place] zur nächsten befahrbaren Straße; Null, wenn keine nah ist.
 func direction_to_road(place: Vector2) -> Vector2:
-	var nearest: Vector2 = Vector2.ZERO
-	var best: float = INF
-	var home: Vector2i = WorldStreamer.tile_of(place)
-	for x: int in range(-1, 2):
-		for y: int in range(-1, 2):
-			var tile: Vector2i = home + Vector2i(x, y)
-			if WorldStreamer.tile_rect(tile).grow(20.0).has_point(place) or best == INF:
-				for part: Vector3i in items(roads, tile):
-					var geometry: RoadGeometry = geometries[part.x]
-					if not geometry.segment.is_drivable():
-						continue
-					for index: int in range(part.y, part.z + 1):
-						var point: Vector3 = geometry.points[index]
-						var offset: Vector2 = Vector2(point.x, point.z) - place
-						var distance: float = offset.length_squared()
-						if distance < best:
-							best = distance
-							nearest = offset
-	return nearest.normalized()
+	const FARTHEST: float = 400.0
+	var reach: float = CellGrid.CELL
+	while reach < FARTHEST:
+		var number: int = _road_grid.nearest(place, reach, WorldTypes.LAST_DRIVABLE_CLASS)
+		if number >= 0:
+			return (Geometry2D.get_closest_point_to_segment(
+				place, _road_grid.from[number], _road_grid.to[number]
+			) - place).normalized()
+		reach *= 3.0
+	return Vector2.ZERO
 
 
 ## Straße, an der ein Gebäude liegt. Zufahrten und Parkwege zählen nur, wenn die nächste
@@ -258,53 +248,41 @@ func road_spot(
 	place: Vector2, reach: float,
 	lowest: WorldTypes.RoadClass = WorldTypes.LAST_DRIVABLE_CLASS
 ) -> RoadSpot:
-	var best: float = reach
-	var spot: RoadSpot = null
-	var home: Vector2i = WorldStreamer.tile_of(place)
-	for x: int in range(-1, 2):
-		for y: int in range(-1, 2):
-			var tile: Vector2i = home + Vector2i(x, y)
-			if not WorldStreamer.tile_rect(tile).grow(reach + 8.0).has_point(place):
-				continue
-			for part: Vector3i in items(roads, tile):
-				if not _part_bounds[part].grow(best).has_point(place):
-					continue
-				var geometry: RoadGeometry = geometries[part.x]
-				if geometry.segment.road_class > lowest:
-					continue
-				for index: int in range(part.y + 1, part.z + 1):
-					var a: Vector2 = Vector2(geometry.points[index - 1].x, geometry.points[index - 1].z)
-					var b: Vector2 = Vector2(geometry.points[index].x, geometry.points[index].z)
-					var closest: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
-					var distance: float = closest.distance_to(place)
-					if distance >= best:
-						continue
-					best = distance
-					if spot == null:
-						spot = RoadSpot.new()
-					spot.geometry = geometry
-					spot.number = part.x
-					spot.distance = lerpf(
-						geometry.distances[index - 1], geometry.distances[index],
-						a.distance_to(closest) / maxf(a.distance_to(b), 0.001)
-					)
-					var side: Vector2 = Vector2(geometry.sides[index].x, geometry.sides[index].z)
-					spot.offset = (place - closest).dot(side)
-					# An Knicken steht der Versatz schräg zur Querrichtung; es zählt der
-					# wahre Abstand. Nur hinter den Straßenenden bleibt die Projektion.
-					if spot.distance > 0.01 and spot.distance < geometry.length() - 0.01:
-						spot.offset = distance if spot.offset >= 0.0 else -distance
+	var number: int = _road_grid.nearest(place, reach, lowest)
+	if number < 0:
+		return null
+	var a: Vector2 = _road_grid.from[number]
+	var b: Vector2 = _road_grid.to[number]
+	var step: int = _road_grid.steps[number]
+	var closest: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
+	var spot: RoadSpot = RoadSpot.new()
+	spot.number = _road_grid.roads[number]
+	spot.geometry = geometries[spot.number]
+	spot.distance = lerpf(
+		spot.geometry.distances[step - 1], spot.geometry.distances[step],
+		a.distance_to(closest) / maxf(a.distance_to(b), 0.001)
+	)
+	var side: Vector2 = Vector2(spot.geometry.sides[step].x, spot.geometry.sides[step].z)
+	spot.offset = (place - closest).dot(side)
+	# An Knicken steht der Versatz schräg zur Querrichtung; es zählt der wahre Abstand. Nur
+	# hinter den Straßenenden bleibt die Projektion.
+	if spot.distance > 0.01 and spot.distance < spot.geometry.length() - 0.01:
+		var distance: float = closest.distance_to(place)
+		spot.offset = distance if spot.offset >= 0.0 else -distance
 	return spot
 
 
+## Gebäude, deren Umriss den Ausschnitt berührt.
+func buildings_in(box: Rect2) -> Array[BuildingData]:
+	var result: Array[BuildingData] = []
+	for number: int in _building_grid.query(box):
+		result.append(_world.buildings[number])
+	return result
+
+
 func is_inside_building(place: Vector2) -> bool:
-	var home: Vector2i = WorldStreamer.tile_of(place)
-	for x: int in range(-1, 2):
-		for y: int in range(-1, 2):
-			for building: BuildingData in items(buildings, home + Vector2i(x, y)):
-				if (
-					building.bounds.has_point(place)
-					and Geometry2D.is_point_in_polygon(place, building.footprint)
-				):
-					return true
+	const SPECK: float = 0.01
+	for building: BuildingData in buildings_in(Rect2(place, Vector2.ZERO).grow(SPECK)):
+		if Geometry2D.is_point_in_polygon(place, building.footprint):
+			return true
 	return false

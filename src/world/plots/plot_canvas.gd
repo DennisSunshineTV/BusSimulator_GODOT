@@ -14,9 +14,14 @@ func _init(p_origin: Vector3) -> void:
 		paving.append(SurfaceBuilder.new())
 
 
+func surfaces(materials: WorldMaterials) -> Dictionary[ShaderMaterial, SurfaceBuilder]:
+	var result: Dictionary[ShaderMaterial, SurfaceBuilder] = super(materials)
+	result[materials.plots.wire] = wire
+	return result
+
+
 func to_mesh(materials: WorldMaterials) -> ArrayMesh:
 	var mesh: ArrayMesh = super(materials)
 	for kind: int in Plot.Paving.size():
 		paving[kind].append_to(mesh, materials.plots.paving[kind], true)
-	wire.append_to(mesh, materials.plots.wire)
 	return mesh

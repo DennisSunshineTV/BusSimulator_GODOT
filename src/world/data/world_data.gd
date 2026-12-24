@@ -48,6 +48,21 @@ const ATTRIBUTION: String = (
 
 const OCCUPIED_BIT: int = 0x80
 
+var _copies: Dictionary[int, WorldData] = {}
+var _copies_mutex: Mutex = Mutex.new()
+
+
+## Eigenes Objekt für den laufenden Thread, das dieselben Daten zeigt. Godot sperrt ein Objekt bei
+## jedem Aufruf kurz; an einem gemeinsamen stünden sich Kachelaufträge gegenseitig im Weg.
+func local() -> WorldData:
+	var thread: int = OS.get_thread_caller_id()
+	_copies_mutex.lock()
+	if not _copies.has(thread):
+		_copies[thread] = duplicate()
+	var copy: WorldData = _copies[thread]
+	_copies_mutex.unlock()
+	return copy
+
 
 func bounds() -> Rect2:
 	return Rect2(grid_origin, Vector2(grid_size - Vector2i.ONE) * grid_step)
@@ -61,31 +76,36 @@ func height_at_cell(x: int, y: int) -> float:
 
 ## Bilinear interpolierte Geländehöhe an einer Weltposition.
 func height_at(position: Vector2) -> float:
-	var local: Vector2 = (position - grid_origin) / grid_step
-	var column: int = floori(local.x)
-	var row: int = floori(local.y)
-	var fraction: Vector2 = local - Vector2(column, row)
-	return lerpf(
-		lerpf(height_at_cell(column, row), height_at_cell(column + 1, row), fraction.x),
-		lerpf(height_at_cell(column, row + 1), height_at_cell(column + 1, row + 1), fraction.x),
-		fraction.y
+	var x: float = clampf((position.x - grid_origin.x) / grid_step, 0.0, grid_size.x - 1.001)
+	var y: float = clampf((position.y - grid_origin.y) / grid_step, 0.0, grid_size.y - 1.001)
+	var column: int = int(x)
+	var row: int = int(y)
+	var near: int = (row * grid_size.x + column) * 2
+	var far: int = near + grid_size.x * 2
+	return height_base + 0.01 * lerpf(
+		lerpf(heights.decode_u16(near), heights.decode_u16(near + 2), x - column),
+		lerpf(heights.decode_u16(far), heights.decode_u16(far + 2), x - column), y - row
 	)
 
 
 ## Höhe auf den Dreiecken des feinsten Geländemeshes; weicht in gewölbtem Gelände etwas von
 ## [method height_at] ab.
 func surface_height_at(position: Vector2) -> float:
-	var local: Vector2 = (position - grid_origin) / grid_step
-	var column: int = floori(local.x)
-	var row: int = floori(local.y)
-	var part: Vector2 = local - Vector2(column, row)
-	var near: float = height_at_cell(column, row)
-	var far: float = height_at_cell(column + 1, row + 1)
-	if part.x > part.y:
-		var right: float = height_at_cell(column + 1, row)
-		return near + (right - near) * part.x + (far - right) * part.y
-	var below: float = height_at_cell(column, row + 1)
-	return near + (below - near) * part.y + (far - below) * part.x
+	var x: float = clampf((position.x - grid_origin.x) / grid_step, 0.0, grid_size.x - 1.001)
+	var y: float = clampf((position.y - grid_origin.y) / grid_step, 0.0, grid_size.y - 1.001)
+	var column: int = int(x)
+	var row: int = int(y)
+	var cell: int = (row * grid_size.x + column) * 2
+	var below: int = cell + grid_size.x * 2
+	var near: int = heights.decode_u16(cell)
+	var far: int = heights.decode_u16(below + 2)
+	var across: float = x - column
+	var down: float = y - row
+	if across > down:
+		var right: int = heights.decode_u16(cell + 2)
+		return height_base + 0.01 * (near + (right - near) * across + (far - right) * down)
+	var left: int = heights.decode_u16(below)
+	return height_base + 0.01 * (near + (left - near) * down + (far - left) * across)
 
 
 func _ground_byte(position: Vector2) -> int:
