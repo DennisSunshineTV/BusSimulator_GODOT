@@ -25,7 +25,7 @@ func test_no_external_assets() -> void:
 
 
 func test_all_scripts_compile() -> void:
-	for path: String in _collect_files("res://src"):
+	for path: String in _collect_files("res://src") + _collect_files("res://tools"):
 		if path.ends_with(".gd"):
 			var script: GDScript = load(path) as GDScript
 			check(script != null and script.can_instantiate(), "Kompiliert nicht: " + path)

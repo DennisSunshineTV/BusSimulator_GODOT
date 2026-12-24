@@ -25,6 +25,15 @@ func position_of(column: int, row: int) -> Vector2:
 func fill_polygon(
 	target: PackedByteArray, outer: PackedVector2Array, holes: Array[PackedVector2Array], value: int
 ) -> void:
+	for cell: int in cells_in(outer, holes):
+		target[cell] = value
+
+
+## Nummern aller Rasterpunkte innerhalb der Fläche.
+func cells_in(
+	outer: PackedVector2Array, holes: Array[PackedVector2Array] = []
+) -> PackedInt32Array:
+	var cells: PackedInt32Array = []
 	var box: Rect2 = Rect2(outer[0], Vector2.ZERO)
 	for point: Vector2 in outer:
 		box = box.expand(point)
@@ -48,7 +57,8 @@ func fill_polygon(
 			var from: int = maxi(0, ceili((crossings[index] - origin.x) / step))
 			var to: int = mini(size.x - 1, floori((crossings[index + 1] - origin.x) / step))
 			for column: int in range(from, to + 1):
-				target[row * size.x + column] = value
+				cells.append(row * size.x + column)
+	return cells
 
 
 ## Ruft [param visit] mit (Zellindex, Abstand, Anteil entlang a–b) für alle

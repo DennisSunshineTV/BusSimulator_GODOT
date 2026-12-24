@@ -36,6 +36,7 @@ func _import() -> WorldData:
 	_step("OSM: %d Wege, %d Flächen" % [extract.ways.size(), areas.size()])
 
 	var elevation: ElevationModel = ElevationModel.new(dem, projection, _AREA.grow(400.0))
+	elevation.remove_halls(_halls(areas))
 	elevation.remove_buildings()
 	elevation.remove_forest_canopy(areas.filter(_is_forest))
 	_step("Höhenmodell bereinigt")
@@ -59,6 +60,13 @@ func _import() -> WorldData:
 
 	ground.grade_roads(network.segments, crossroads.junctions)
 	ground.mark_roads(network.segments, crossroads.junctions)
+	var yards: YardPlanner = YardPlanner.new()
+	yards.plan(areas, objects.buildings, network.segments, crossroads.junctions)
+	var designer: YardDesigner = YardDesigner.new(yards)
+	designer.design_all()
+	YardLeveler.new(ground).level(yards.yards, objects.buildings)
+	ground.mark_yards(yards.yards)
+	_step("Höfe: %d Flächen" % yards.yards.size())
 	ground.mark_buildings(objects.buildings)
 	objects.collect_lines(ground)
 	ground.carve_streams(objects.lines.filter(_is_stream))
@@ -70,6 +78,7 @@ func _import() -> WorldData:
 	objects.ground_buildings(ground)
 	objects.index_roads(network.segments)
 	objects.collect_points(ground)
+	_furnish_yards(designer, objects, ground)
 	objects.furnish_roads(network.segments, ground)
 	SignPlanner.new(objects, extract, ground).plan(network.segments, crossroads.junctions)
 	objects.collect_bus_stops(network.segments, ground)
@@ -87,6 +96,7 @@ func _import() -> WorldData:
 	world.roads = network.segments
 	world.junctions = crossroads.junctions
 	world.buildings = objects.buildings
+	world.yards = yards.yards
 	world.points = objects.points
 	world.bus_stops = objects.bus_stops
 	world.bus_routes = objects.bus_routes
@@ -97,6 +107,17 @@ func _import() -> WorldData:
 	for segment: RoadSegment in world.roads:
 		segment.remove_meta(&"sidewalk")
 	return world
+
+
+static func _furnish_yards(
+	designer: YardDesigner, objects: ObjectBuilder, ground: GroundBuilder
+) -> void:
+	for lamp: Vector4 in designer.lamps:
+		objects.add_point(
+			WorldTypes.PointKind.LAMP, Vector2(lamp.x, lamp.y), Vector2(lamp.z, lamp.w), ground
+		)
+	for tree: Vector2 in designer.trees:
+		objects.add_point(WorldTypes.PointKind.TREE, tree, Vector2.ZERO, ground)
 
 
 func _store_grid(world: WorldData, ground: GroundBuilder) -> void:
@@ -134,6 +155,16 @@ func _level_polygon(ring: PackedVector2Array, ground: GroundBuilder) -> PackedVe
 	var result: PackedVector3Array = []
 	for point: Vector2 in ring:
 		result.append(Vector3(point.x, level - 0.1, point.y))
+	return result
+
+
+## Gebäude, die das Höhenmodell als Hügel zeigt.
+static func _halls(areas: Array[OsmExtract.Area]) -> Array[PackedVector2Array]:
+	const LEAST_AREA: float = 900.0
+	var result: Array[PackedVector2Array] = []
+	for area: OsmExtract.Area in areas:
+		if area.tag("building") != "" and YardPlanner.area_of(area.outer) > LEAST_AREA:
+			result.append(area.outer)
 	return result
 
 

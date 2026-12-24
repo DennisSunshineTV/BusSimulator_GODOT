@@ -20,6 +20,8 @@ const _NO_YIELD: float = 1000.0
 ## Breite der Bankette, die in das tiefer liegende Gelände auslaufen.
 const ROAD_VERGE: float = 2.8
 const _PATH_VERGE: float = 1.3
+## So weit neben Fahrbahn oder Gehweg wird nach einem Hof gesucht.
+const _YARD_PROBE: float = 0.4
 
 enum _Material { SIDEWALK, CONCRETE, VERGE, METAL }
 
@@ -34,6 +36,8 @@ class Builder:
 	var origin: Vector3
 	var roads: Dictionary[WorldTypes.Surface, SurfaceBuilder] = {}
 	var parts: Array[SurfaceBuilder] = []
+	## Böschungen unter anschließenden Höfen: nicht gezeichnet, geben ihnen aber die Höhe vor.
+	var covered: SurfaceBuilder = SurfaceBuilder.new()
 
 	func _init(p_origin: Vector3) -> void:
 		origin = p_origin
@@ -118,9 +122,10 @@ func _build_road(builder: Builder, geometry: RoadGeometry, from: int, to: int) -
 	for index: int in range(from, to + 1):
 		var center: Vector3 = geometry.points[index] - builder.origin + Vector3(0.0, drop, 0.0)
 		var along: float = geometry.distances[index]
+		var dust: Color = _dust_at(geometry, index)
 		for side: float in [-half, 0.0, half] as Array[float]:
 			target.add_vertex(
-				center + geometry.sides[index] * side, geometry.ups[index], Vector2(side, along)
+				center + geometry.sides[index] * side, geometry.ups[index], Vector2(side, along), dust
 			)
 			target.add_custom(Vector4(
 				half, style,
@@ -139,6 +144,20 @@ func _build_road(builder: Builder, geometry: RoadGeometry, from: int, to: int) -
 		_build_edge(builder, geometry, from, to, -1.0, segment.sidewalk_left)
 
 
+## Randstaub links (r) und rechts (g); wo ein Hof anschließt, wird er weggefahren.
+func _dust_at(geometry: RoadGeometry, index: int) -> Color:
+	var dust: Color = Color.WHITE
+	for side: int in 2:
+		var reach: float = (geometry.segment.width * 0.5 + _YARD_PROBE) * (side * 2 - 1)
+		if _is_at_yard(geometry.points[index], geometry.sides[index] * reach):
+			dust[side] = 0.0
+	return dust
+
+
+func _is_at_yard(point: Vector3, away: Vector3) -> bool:
+	return _index.yard_at(Vector2(point.x + away.x, point.z + away.z)) != null
+
+
 static func _marking_style(segment: RoadSegment) -> float:
 	if segment.road_class == WorldTypes.RoadClass.MOTORWAY:
 		return 3.0
@@ -155,14 +174,16 @@ func _build_edge(
 	var outward: PackedVector3Array = []
 	var widths: PackedFloat32Array = []
 	var along: PackedFloat32Array = []
+	var joined: PackedByteArray = []
 	var half: float = geometry.segment.width * 0.5
 	for index: int in range(from, to + 1):
 		line.append(geometry.points[index] + geometry.sides[index] * half * side)
 		outward.append(geometry.sides[index] * side)
 		widths.append(sidewalk)
 		along.append(geometry.distances[index])
+		joined.append(_is_at_yard(line[-1], outward[-1] * (sidewalk + _YARD_PROBE)))
 	_extrude_edge(
-		builder, line, outward, widths, along, side < 0.0,
+		builder, line, outward, widths, along, joined, side < 0.0,
 		verge_width(geometry.segment)
 	)
 	if sidewalk > 0.0:
@@ -234,10 +255,11 @@ static func corner_widths(corner: PackedVector3Array, sidewalks: Vector2) -> Pac
 
 
 ## Zieht das Randprofil entlang einer Linie. [param mirrored] kehrt den Umlaufsinn
-## um, wenn das Straßeninnere rechts der Linie liegt.
+## um, wenn das Straßeninnere rechts der Linie liegt. Wo [param joined] gesetzt ist, schließt ein
+## Hof an und die Böschung entfällt.
 func _extrude_edge(
 	builder: Builder, line: PackedVector3Array, outward: PackedVector3Array,
-	widths: PackedFloat32Array, along: PackedFloat32Array, mirrored: bool,
+	widths: PackedFloat32Array, along: PackedFloat32Array, joined: PackedByteArray, mirrored: bool,
 	verge: float = ROAD_VERGE
 ) -> void:
 	var has_sidewalk: bool = false
@@ -253,7 +275,8 @@ func _extrude_edge(
 	]
 	var gravel: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0, 0.0] if has_sidewalk else [1.0, 0.3, 0.0]
 	for edge: int in profiles[0].size() - 1:
-		var target: SurfaceBuilder = builder.parts[kinds[edge] if has_sidewalk else _Material.VERGE]
+		var kind: _Material = kinds[edge] if has_sidewalk else _Material.VERGE
+		var target: SurfaceBuilder = builder.parts[kind]
 		var first: int = target.vertices.size()
 		for index: int in line.size():
 			var a: Vector2 = profiles[index][edge]
@@ -270,6 +293,11 @@ func _extrude_edge(
 				)
 		for step: int in line.size() - 1:
 			var near: int = first + step * 2
+			if kind == _Material.VERGE and joined[step] == 1 and joined[step + 1] == 1:
+				var a: Array[Vector3] = [target.vertices[near], target.vertices[near + 1]]
+				var b: Array[Vector3] = [target.vertices[near + 2], target.vertices[near + 3]]
+				builder.covered.add_quad(a[0], a[1], b[1], b[0], Rect2())
+				continue
 			if mirrored:
 				target.add_triangle(near + 3, near + 2, near)
 				target.add_triangle(near + 3, near, near + 1)
@@ -359,7 +387,11 @@ func _build_corner(builder: Builder, corner: PackedVector3Array, sidewalks: Vect
 	var along: PackedFloat32Array = [0.0]
 	for index: int in range(1, corner.size()):
 		along.append(along[-1] + corner[index - 1].distance_to(corner[index]))
-	_extrude_edge(builder, corner, outward, corner_widths(corner, sidewalks), along, false)
+	var widths: PackedFloat32Array = corner_widths(corner, sidewalks)
+	var joined: PackedByteArray = []
+	for index: int in corner.size():
+		joined.append(_is_at_yard(corner[index], outward[index] * (widths[index] + _YARD_PROBE)))
+	_extrude_edge(builder, corner, outward, widths, along, joined, false)
 
 
 func _build_bridge(builder: Builder, geometry: RoadGeometry, from: int, to: int) -> void:

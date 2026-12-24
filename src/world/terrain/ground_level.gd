@@ -13,6 +13,9 @@ var first_bank: int = 0
 
 var _world: WorldData
 var _cells: Dictionary[Vector2i, PackedInt32Array] = {}
+## Fahrbahnen und Kreuzungen, getrennt vom Boden daneben.
+var _road_faces: PackedVector3Array = []
+var _road_cells: Dictionary[Vector2i, PackedInt32Array] = {}
 
 
 ## Teuer; [method WorldIndex.ground_level] hebt das Ergebnis auf.
@@ -26,42 +29,59 @@ static func create(world: WorldData, index: WorldIndex, tile: Vector2i) -> Groun
 		for y: int in range(-1, 2):
 			builders.append(roads.build_surfaces(tile + Vector2i(x, y)))
 	for builder: RoadLayer.Builder in builders:
-		level._add(builder.walks(), builder.origin, area)
+		_add(level.faces, level._cells, builder.walks(), builder.origin, area)
+		for surface: SurfaceBuilder in builder.roads.values():
+			_add(level._road_faces, level._road_cells, surface, builder.origin, area)
 	level.first_bank = level.faces.size()
 	for builder: RoadLayer.Builder in builders:
-		level._add(builder.verge(), builder.origin, area)
+		_add(level.faces, level._cells, builder.verge(), builder.origin, area)
+		_add(level.faces, level._cells, builder.covered, builder.origin, area)
 	return level
 
 
-func _add(surface: SurfaceBuilder, origin: Vector3, area: Rect2) -> void:
+static func _add(
+	target: PackedVector3Array, cells: Dictionary[Vector2i, PackedInt32Array],
+	surface: SurfaceBuilder, origin: Vector3, area: Rect2
+) -> void:
 	for corner: int in range(0, surface.indices.size(), 3):
 		var a: Vector3 = surface.vertices[surface.indices[corner]] + origin
 		if not area.has_point(Vector2(a.x, a.z)):
 			continue
 		var b: Vector3 = surface.vertices[surface.indices[corner + 1]] + origin
 		var c: Vector3 = surface.vertices[surface.indices[corner + 2]] + origin
-		var number: int = faces.size()
-		faces.append(a)
-		faces.append(b)
-		faces.append(c)
+		var number: int = target.size()
+		target.append(a)
+		target.append(b)
+		target.append(c)
 		var low: Vector3 = a.min(b).min(c) / _CELL
 		var high: Vector3 = a.max(b).max(c) / _CELL
 		for x: int in range(floori(low.x), floori(high.x) + 1):
 			for y: int in range(floori(low.z), floori(high.z) + 1):
 				var cell: Vector2i = Vector2i(x, y)
-				if not _cells.has(cell):
-					_cells[cell] = PackedInt32Array()
-				_cells[cell].append(number)
+				if not cells.has(cell):
+					cells[cell] = PackedInt32Array()
+				cells[cell].append(number)
 
 
 func height_at(place: Vector2) -> float:
+	return maxf(_world.surface_height_at(place), _top_at(faces, _cells, place))
+
+
+## Höhe der Fahrbahn an einer Stelle; [code]-INF[/code], wo keine ist.
+func road_height_at(place: Vector2) -> float:
+	return _top_at(_road_faces, _road_cells, place)
+
+
+static func _top_at(
+	source: PackedVector3Array, cells: Dictionary[Vector2i, PackedInt32Array], place: Vector2
+) -> float:
 	const MARGIN: float = -0.01
-	var height: float = _world.surface_height_at(place)
-	var near: PackedInt32Array = _cells.get(Vector2i((place / _CELL).floor()), PackedInt32Array())
+	var height: float = -INF
+	var near: PackedInt32Array = cells.get(Vector2i((place / _CELL).floor()), PackedInt32Array())
 	for number: int in near:
-		var a: Vector3 = faces[number]
-		var b: Vector3 = faces[number + 1] - a
-		var c: Vector3 = faces[number + 2] - a
+		var a: Vector3 = source[number]
+		var b: Vector3 = source[number + 1] - a
+		var c: Vector3 = source[number + 2] - a
 		var area: float = b.x * c.z - c.x * b.z
 		if absf(area) < 0.00001:
 			continue

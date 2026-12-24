@@ -47,7 +47,17 @@ static func create(
 			junctions.append_array(WorldIndex.items(index.junctions, near))
 			buildings.append_array(WorldIndex.items(index.buildings, near))
 	# Erst die Bankette, dann alles Befestigte: Es hat Vorrang.
-	detail._raise_edges(index.ground_level(p_tile))
+	var level: GroundLevel = index.ground_level(p_tile)
+	var tops: PackedFloat32Array = []
+	tops.resize(CELLS * CELLS)
+	tops.fill(-INF)
+	detail._draw_heights(tops, level.faces, level.first_bank)
+	var yards: Array = WorldIndex.items(index.yards, p_tile)
+	for yard: YardData in yards:
+		detail._draw_heights(
+			tops, YardMesher.verge_faces(world, level, yard, WorldStreamer.tile_rect(p_tile).grow(4.0)), 0
+		)
+	detail._store_lifts(tops)
 	for part: Vector3i in parts:
 		detail._pave_road(index.geometries[part.x], part.y, part.z)
 	for junction: RoadJunction in junctions:
@@ -58,6 +68,9 @@ static func create(
 	for plot: Plot in plots.around(p_tile):
 		for patch: Plot.Patch in plot.patches:
 			detail.fill(patch.corners, Cover.PAVED)
+	for yard: YardData in yards:
+		for outline: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, _WALK_GAP):
+			detail.fill(outline, Cover.PAVED)
 	return detail
 
 
@@ -144,11 +157,7 @@ func _pave_junction(junction: RoadJunction) -> void:
 
 ## Überträgt die Höhe der sichtbaren Straßenränder. Gehwege zählen mit, weil der Shader
 ## zwischen den Feldern mittelt.
-func _raise_edges(level: GroundLevel) -> void:
-	var tops: PackedFloat32Array = []
-	tops.resize(CELLS * CELLS)
-	tops.fill(-INF)
-	_draw_heights(tops, level)
+func _store_lifts(tops: PackedFloat32Array) -> void:
 	for cell: int in tops.size():
 		if tops[cell] == -INF:
 			continue
@@ -159,9 +168,11 @@ func _raise_edges(level: GroundLevel) -> void:
 		data[cell * BYTES + 1] = clampi(roundi(lift * _LIFT_SCALE), 0, 255)
 
 
-## Zeichnet die Dreiecke in das Raster, jeweils die höchste Fläche gewinnt.
-func _draw_heights(tops: PackedFloat32Array, level: GroundLevel) -> void:
-	var faces: PackedVector3Array = level.faces
+## Zeichnet Dreiecke in das Raster, jeweils die höchste Fläche gewinnt. Ab [param first_bank]
+## sind es bewachsene Böschungen.
+func _draw_heights(
+	tops: PackedFloat32Array, faces: PackedVector3Array, first_bank: int
+) -> void:
 	for index: int in range(0, faces.size(), 3):
 		# Eckpunkte in Feldern; y ist die Höhe.
 		var a: Vector3 = _in_cells(faces[index])
@@ -192,7 +203,7 @@ func _draw_heights(tops: PackedFloat32Array, level: GroundLevel) -> void:
 				var cell: int = row * CELLS + column
 				if height > tops[cell]:
 					tops[cell] = height
-				if index >= level.first_bank:
+				if index >= first_bank:
 					data[cell * BYTES] = Cover.VERGE
 
 

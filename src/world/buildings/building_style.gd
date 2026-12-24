@@ -5,7 +5,8 @@ extends RefCounted
 
 ## Ebenen des Texturfelds im Fassaden-Shader.
 enum Layer {
-	PLASTER, BRICK, WOOD, CONCRETE, ROOF_TILES, STONE, FLAT_ROOF, SHEET_METAL, SLATE, PLAIN_TILES
+	PLASTER, BRICK, WOOD, CONCRETE, ROOF_TILES, STONE, FLAT_ROOF, SHEET_METAL, SLATE, PLAIN_TILES,
+	BLOCKS
 }
 ## Reihenfolge wie FRAMES in opening.gdshader.
 enum Frame { WHITE, BROWN, DARK, CREAM, OAK, GREEN, GREY, RED }
@@ -31,6 +32,10 @@ const _PLASTERS: Array[Color] = [
 ]
 ## Moselschiefer aus Mayen; die Farbe steckt in der Textur.
 const SLATE: Color = Color(1.0, 1.0, 1.0)
+## Folie, Bitumen und Kies; a ist der Anteil der Kiesschüttung.
+const _FLAT_ROOFS: Array[Color] = [
+	Color(0.58, 0.59, 0.59, 0.0), Color(0.33, 0.33, 0.34, 0.0), Color(0.46, 0.46, 0.47, 1.0)
+]
 const _CLADDINGS: Array[Color] = [
 	Color(0.72, 0.74, 0.75), Color(0.55, 0.58, 0.6), Color(0.8, 0.8, 0.77),
 	Color(0.42, 0.48, 0.54), Color(0.6, 0.62, 0.56),
@@ -113,7 +118,10 @@ static func create(building: BuildingData, centrality: float = 0.0) -> BuildingS
 			style.eaves = style.levels * style.level_height + 0.4
 	if style.shape == WorldTypes.RoofShape.FLAT:
 		style.roof_layer = Layer.FLAT_ROOF
-		style.roof_color = Color(0.5, 0.49, 0.47)
+		var shares: Array[float] = [0.1, 0.5, 0.4]
+		if building.kind == WorldTypes.BuildingKind.INDUSTRIAL:
+			shares = [0.45, 0.35, 0.2]
+		style.roof_color = _FLAT_ROOFS[style.weighted(shares)]
 	return style
 
 

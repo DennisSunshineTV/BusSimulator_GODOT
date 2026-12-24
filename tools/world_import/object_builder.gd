@@ -91,7 +91,7 @@ func collect_buildings(areas: Array[OsmExtract.Area], ground: GroundBuilder) -> 
 		building.street = area.tag("addr:street")
 		building.house_number = area.tag("addr:housenumber")
 		building.variation = hash(area.id)
-		building.kind = _kind_of(area, absf(surface), ground.ground_type_at(ring[0]))
+		building.kind = _kind_of(area, absf(surface), ground.is_commercial(ring[0]))
 		building.levels = _levels_of(area, building)
 		building.roof = _roof_of(area, building.kind, absf(surface))
 		buildings.append(building)
@@ -102,15 +102,28 @@ func collect_buildings(areas: Array[OsmExtract.Area], ground: GroundBuilder) -> 
 ## Setzt die Bodenhöhen, sobald das Gelände endgültig ist.
 func ground_buildings(ground: GroundBuilder) -> void:
 	for building: BuildingData in buildings:
-		var lowest: float = INF
-		var highest: float = -INF
-		for point: Vector2 in building.footprint:
-			var height: float = ground.height_at(point)
-			lowest = minf(lowest, height)
-			highest = maxf(highest, height)
-		building.ground_height = lowest
-		# Am Hang ragt das Haus talseitig höher heraus, statt bergseitig zu versinken.
-		building.floor_height = lerpf(lowest, highest, 0.7) + 0.25
+		var levels: PackedFloat32Array = _wall_levels(building.footprint, ground)
+		building.ground_height = levels[0]
+		if building.kind == WorldTypes.BuildingKind.INDUSTRIAL:
+			# Hallentore liegen auf Hofhöhe; bergseitig steht die Halle im Hang.
+			building.floor_height = levels[floori(levels.size() * 0.5)] + 0.06
+		else:
+			# Am Hang ragt das Haus talseitig höher heraus, statt bergseitig zu versinken.
+			building.floor_height = lerpf(levels[0], levels[-1], 0.7) + 0.25
+
+
+## Geländehöhen entlang der Außenwände, aufsteigend.
+static func _wall_levels(footprint: PackedVector2Array, ground: GroundBuilder) -> PackedFloat32Array:
+	const SPACING: float = 5.0
+	var levels: PackedFloat32Array = []
+	for index: int in footprint.size():
+		var a: Vector2 = footprint[index - 1]
+		var b: Vector2 = footprint[index]
+		var steps: int = maxi(1, roundi(a.distance_to(b) / SPACING))
+		for step: int in steps:
+			levels.append(ground.height_at(a.lerp(b, step / float(steps))))
+	levels.sort()
+	return levels
 
 
 ## Gehwege nur so breit, wie es die Bebauung zulässt; enge Gassen werden schmaler.
@@ -514,21 +527,21 @@ static func _usable(width: float) -> float:
 
 
 static func _kind_of(
-	area: OsmExtract.Area, surface: float, ground: WorldTypes.Ground
+	area: OsmExtract.Area, surface: float, is_commercial: bool
 ) -> WorldTypes.BuildingKind:
 	if area.tag("amenity") == "place_of_worship":
 		return WorldTypes.BuildingKind.CHURCH
 	if _KINDS.has(area.tag("building")):
 		return _KINDS[area.tag("building")]
 	if not area.tag("addr:housenumber").is_empty():
-		if surface > 700.0 or (ground == WorldTypes.Ground.GRAVEL and surface > 300.0):
+		if surface > 700.0 or (is_commercial and surface > 300.0):
 			return WorldTypes.BuildingKind.INDUSTRIAL
 		return WorldTypes.BuildingKind.HOUSE
 	if surface < 24.0:
 		return WorldTypes.BuildingKind.SHED
 	if surface < 55.0:
 		return WorldTypes.BuildingKind.GARAGE
-	if ground == WorldTypes.Ground.GRAVEL or surface > 900.0:
+	if is_commercial or surface > 900.0:
 		return WorldTypes.BuildingKind.INDUSTRIAL
 	return WorldTypes.BuildingKind.FARM
 

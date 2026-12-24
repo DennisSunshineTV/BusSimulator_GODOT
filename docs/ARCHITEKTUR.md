@@ -58,10 +58,11 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Linienwege sind lückenlos | `test_plots.gd` |
 | Straßenseiten haben Fenster, Öffnungen überschneiden sich nicht, Läden haben Platz | `test_facades.gd` |
 | Jeder Acker trägt eine Frucht, Blüte und Ernte fallen in die richtige Jahreszeit | `test_fields.gd` |
+| Höfe lassen Straßen und Wohnhäuser frei, schließen ohne Stufe an und bleiben befahrbar flach | `test_yards.gd` |
 
 Was mehrere Ebenen brauchen, aber teuer zu berechnen ist, liegt in einem `TileCache`: Der erste
 Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`) und für
-`GroundLevel`, die sichtbare Bodenhöhe aus Gehwegen, Böschungen und Gelände.
+`GroundLevel`, die sichtbare Höhe von Boden und Fahrbahn.
 
 ## Gebäude
 
@@ -90,10 +91,30 @@ und zwar unveränderlich je Gebäude.
 | `PlotDesigner`, `FencePlanner` | Zufahrt, Wege, Terrasse, Beete, Geräte und Einfriedung; der Zufall hängt nur vom Haus ab |
 | `PlotKit` | Vorgefertigte Heckenstücke, Zaunfelder, Pfosten und Gartengeräte |
 | `PlotLayer` | Setzt die Teile als Exemplare; nur Mauern, Tore und Pflaster entstehen je Kachel |
-| `CarPlacer`, `CarLibrary` | Parkende Autos auf Zufahrten und am Straßenrand, vier Bauformen |
+| `CarPlacer`, `CarLibrary` | Parkende Autos auf Zufahrten, Stellplätzen und am Straßenrand, vier Bauformen |
 
 - **Neues Gartengerät:** Eintrag in `Plot.Thing`, Zweig in `GardenMesher`, Platz in `PlotDesigner`.
 - **Neue Zaunart:** Eintrag in `Plot.Fence`, Feld in `FencePanels`, Zweig in `FenceMesher`.
+
+## Höfe und Parkplätze
+
+Der Import plant alle befestigten Flächen abseits der Straßen, zur Laufzeit werden sie nur gezeichnet.
+
+| Teil | Aufgabe |
+|---|---|
+| `YardPlanner` (Import) | Schneidet Parkplätze, Betriebshöfe und Vorplätze genau am Straßenrand zu und benennt jede Kante: frei, Naht, Straße, Wand |
+| `BayPlanner`, `YardDesigner` (Import) | Stellplätze entlang der Fahrgassen, Lagergut, Zäune, Laternen und Bäume je Art des Hofs |
+| `YardLeveler` (Import) | Ebnet das Gelände ein; auf dem Hof höchstens 7,5 % Neigung, daneben eine Böschung |
+| `YardData`, `BayRow` | Gespeichertes Ergebnis |
+| `YardDeck` | Höhe der Decke; gleicht sich auf 4,5 m an Fahrbahn oder Gehweg an |
+| `YardLayer`, `YardMesher` | Decke, Markierung, Bordstein und Böschung |
+| `YardDetailLayer`, `YardKit` | Zäune und vorgefertigtes Lagergut in der Nähe |
+
+Das Höhenmodell zeigt große Hallen als Hügel. `ElevationModel.remove_halls()` entfernt sie, bevor die
+Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
+
+- **Neues Lagergut:** Eintrag in `YardData.Goods`, Form in `GoodsMesher`, Hindernis in
+  `YardDetailLayer`, Größe und Auswahl in `YardDesigner`; danach die Welt neu importieren.
 
 ## Bewuchs und Boden
 

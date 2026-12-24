@@ -120,6 +120,10 @@ func _foot(place: Vector3) -> Vector3:
 		var height: float = spot.standing_height()
 		if not is_nan(height):
 			return Vector3(place.x, height, place.z)
+	var yard: YardData = _index.yard_at(flat)
+	if yard != null:
+		var level: GroundLevel = _index.ground_level(WorldStreamer.tile_of(flat))
+		return YardDeck.new(_world, level, yard, Rect2(flat, Vector2.ZERO)).at(flat)
 	return Vector3(place.x, _world.height_at(flat), place.z)
 
 

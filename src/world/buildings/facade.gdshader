@@ -6,9 +6,10 @@ shader_type spatial;
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 
-const int LAYER_COUNT = 10;
+const int LAYER_COUNT = 11;
 const int PLASTER = 0;
 const int ROOF_TILES = 4;
+const int FLAT_ROOF = 6;
 const int SHEET_METAL = 7;
 const int SLATE = 8;
 const int PLAIN_TILES = 9;
@@ -29,6 +30,12 @@ const vec3 PLINTHS[4] = {
 varying vec3 world_position;
 varying vec3 world_normal;
 varying flat vec4 surface;
+
+// Höhe eines Trapezblechs über eine Welle: Steg von 0.33 bis 0.43, Rücklauf von 0.83 bis 0.93.
+float sheet_profile(float phase) {
+	phase = fract(phase);
+	return smoothstep(0.31, 0.45, phase) - smoothstep(0.81, 0.95, phase);
+}
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -52,15 +59,27 @@ void fragment() {
 
 	vec2 noise = texture(macro_noise, vec2(UV.x, UV.y * 0.8) / 6.0 + surface.y).rg;
 	if (layer == SHEET_METAL) {
-		// Trapezblech mit 25 cm Raster.
-		float phase = fract(UV.x * 4.0);
-		float slope = smoothstep(0.3, 0.36, phase) * (1.0 - smoothstep(0.4, 0.46, phase))
-			- smoothstep(0.8, 0.86, phase) * (1.0 - smoothstep(0.9, 0.96, phase));
-		float detail = 1.0 - smoothstep(0.05, 0.2, fwidth(UV.x));
-		bump = vec2(slope * 0.8 * detail, 0.0);
+		// Trapezblech mit 25 cm Raster. Die Neigung wird über den Bildpunkt gemittelt, sonst
+		// entstehen in der Ferne Moiré-Muster.
+		float phase = UV.x * 4.0;
+		float reach = max(fwidth(phase) * 1.4, 0.02);
+		float slope = (sheet_profile(phase + reach * 0.5) - sheet_profile(phase - reach * 0.5)) / reach;
+		bump = vec2(slope * 0.1 * (1.0 - smoothstep(0.45, 0.9, reach)), 0.0);
 		albedo = vec3(mix(0.93, 1.05, noise.r));
 		roughness = 0.42;
 		metallic = 0.25;
+	} else if (layer == FLAT_ROOF) {
+		// Verschweißte Bahnen, einen Meter breit; COLOR.a ist der Anteil der Kiesschüttung.
+		float bare = 1.0 - COLOR.a;
+		float pixel = max(fwidth(UV.x), 0.001);
+		float seam = clamp((0.03 - abs(fract(UV.x) - 0.5)) / pixel + 0.5, 0.0, 1.0) * min(1.0, 0.06 / pixel);
+		vec2 broad = texture(macro_noise, UV / 23.0 + surface.y * 9.0).rg;
+		albedo = mix(albedo, vec3(1.0 - 0.3 * seam), bare);
+		// Wo Wasser stehen bleibt, sammelt sich Schmutz.
+		albedo *= mix(1.05, 0.78, smoothstep(0.3, 0.8, broad.r * 0.7 + noise.r * 0.3)) * mix(0.93, 1.05, noise.g);
+		bump *= COLOR.a;
+		orm = mix(orm, vec3(1.0, 0.8, 0.0), bare);
+		roughness = orm.g;
 	} else if (layer == ROOF_TILES || layer == PLAIN_TILES || layer == SLATE) {
 		// Moos und Ruß in unregelmäßigen Flecken.
 		float moss = smoothstep(0.52, 0.8, noise.r) * (layer == SLATE ? 0.3 : 0.6) * age;

@@ -2,6 +2,7 @@ shader_type spatial;
 // Fahrbahndecke mit analytisch gezeichneten, stufenlos geglätteten Markierungen.
 // UV: x = Abstand zur Mitte, y = Strecke (Meter).
 // CUSTOM0: halbe Breite, Markierungsart, Abstand zur Wartelinie am Anfang / Ende.
+// COLOR: Staub am linken (r) und rechten (g) Rand.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 
@@ -9,6 +10,8 @@ const int STYLE_NONE = 0;
 const int STYLE_TOWN = 1;
 const int STYLE_RURAL = 2;
 const int STYLE_MOTORWAY = 3;
+// Stellplätze: UV.y läuft entlang der Reihe, CUSTOM0.z ist die Breite eines Platzes.
+const int STYLE_BAYS = 4;
 
 uniform sampler2D albedo_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -27,6 +30,11 @@ void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	road = CUSTOM0;
+	if (road.y > 3.5) {
+		// Stellplätze liegen auf der Decke; etwas näher am Betrachter flimmern sie nicht.
+		vec3 toward = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - world_position;
+		VERTEX += normalize(toward) * (0.012 + length(toward) * 0.0006);
+	}
 }
 
 // Deckung einer Linie der Breite "width", über die Pixelgröße gemittelt.
@@ -47,6 +55,9 @@ float markings(vec2 uv, vec2 pixel) {
 	int style = int(road.x > 0.0 ? road.y + 0.5 : 0.0);
 	float half_width = road.x;
 	float paint = 0.0;
+	if (style == STYLE_BAYS) {
+		return line(uv.y - round(uv.y / road.z) * road.z, 0.1, pixel.y);
+	}
 	if (style == STYLE_TOWN) {
 		paint = line(uv.x, 0.12, pixel.x) * dashes(uv.y, 3.0, 6.0, pixel.y);
 	} else if (style == STYLE_RURAL) {
@@ -89,6 +100,8 @@ void fragment() {
 	float lane_center = road.x * 0.5;
 	// Rollspuren der Reifen: 1 in der Spurmitte des Rads.
 	float track = exp(-pow((abs(abs(UV.x) - lane_center) - 0.85) / 0.32, 2.0)) * step(2.4, road.x);
+	bool is_lane = road.x > 0.0 && road.y < 3.5;
+	track = is_lane ? track : 0.0;
 	if (wear > 0.0) {
 		// Ausgebesserte Stücke mit frischem, dunklem Belag.
 		float patch_area = smoothstep(0.7, 0.715, texture(macro_noise, position / 43.0 + 0.37).g);
@@ -100,8 +113,8 @@ void fragment() {
 		surface *= 1.0 - 0.55 * crack * wear;
 	}
 	// Staub sammelt sich am Fahrbahnrand.
-	if (road.x > 0.0) {
-		float edge = smoothstep(0.7, 0.0, road.x - abs(UV.x)) * medium.g;
+	if (is_lane) {
+		float edge = smoothstep(0.7, 0.0, road.x - abs(UV.x)) * medium.g * (UV.x < 0.0 ? COLOR.r : COLOR.g);
 		surface = mix(surface, vec3(0.19, 0.17, 0.14), edge * 0.5);
 	}
 
@@ -119,7 +132,7 @@ void fragment() {
 	soak(albedo, roughness, mix(0.75, 0.25, paint), wet);
 	normal = normalize(mix(normal, normalize(up + relief * 0.35), wet));
 	float hollow = broad.g * 0.5 + medium.r * 0.42 + track * 0.09;
-	if (road.x > 0.0) {
+	if (is_lane) {
 		hollow += 0.16 * smoothstep(0.9, 0.1, road.x - abs(UV.x));
 	}
 	float brim = 0.94 - ground_weather.y * 0.42;
@@ -135,7 +148,7 @@ void fragment() {
 	// Schnee: Reifen drücken die Spuren frei, dort bleibt grauer Matsch.
 	float snow = ground_weather.w;
 	if (snow > 0.0) {
-		float rolled = road.x > 0.0 ? track * 1.3 + 0.35 * exp(-pow((abs(UV.x) - lane_center) / 0.7, 2.0)) : 0.2;
+		float rolled = is_lane ? track * 1.3 + 0.35 * exp(-pow((abs(UV.x) - lane_center) / 0.7, 2.0)) : 0.2;
 		float cover = smoothstep(0.0, 0.3, snow * 1.7 - rolled - medium.g * 0.55 - broad.r * 0.25);
 		float slush = smoothstep(0.02, 0.25, snow) * (1.0 - cover) * smoothstep(0.25, 0.6, medium.r);
 		albedo = mix(albedo, vec3(0.3, 0.29, 0.28), slush * 0.6);

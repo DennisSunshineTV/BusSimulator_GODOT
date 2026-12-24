@@ -3,7 +3,7 @@ extends Resource
 ## Vollständige Beschreibung der Spielwelt, erzeugt von [code]tools/world_import[/code].
 
 const PATH: String = "res://data/world/ochtendung_bassenheim.res"
-const FORMAT_VERSION: int = 2
+const FORMAT_VERSION: int = 3
 ## Von den Lizenzen der Quelldaten verlangte Nennung.
 const ATTRIBUTION: String = (
 	"Kartendaten © OpenStreetMap-Mitwirkende (ODbL 1.0, openstreetmap.org/copyright)\n"
@@ -38,6 +38,7 @@ const ATTRIBUTION: String = (
 @export var points: Array[WorldPoint] = []
 @export var linear_features: Array[LinearFeature] = []
 @export var water_areas: Array[PackedVector3Array] = []
+@export var yards: Array[YardData] = []
 @export var bus_stops: Array[BusStop] = []
 @export var bus_routes: Array[BusRoute] = []
 

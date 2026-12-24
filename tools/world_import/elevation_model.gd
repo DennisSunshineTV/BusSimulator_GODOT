@@ -4,7 +4,8 @@ extends RefCounted
 ##
 ## Das Modell enthält Baumkronen und Dächer. Wälder werden abgesenkt, indem der
 ## Höhensprung am Waldrand entfernt wird, das Relief im Wald aber erhalten bleibt.
-## Einzelne Dächer verschwinden durch morphologisches Öffnen und Glätten.
+## Große Hallen werden samt Umkreis durch eine glatte Fläche ersetzt, einzelne Dächer
+## verschwinden durch morphologisches Öffnen und Glätten.
 
 const STEP: float = 20.0
 const _SMOOTHING_PASSES: int = 3
@@ -25,26 +26,35 @@ func _init(source: GeoTiff, projection: GeoProjection, area: Rect2) -> void:
 			_heights[row * _raster.size.x + column] = source.sample(geographic.x, geographic.y)
 
 
-func remove_forest_canopy(forests: Array[OsmExtract.Area]) -> void:
+## Unter Hallen spannt sich das Gelände glatt zwischen den Rändern auf. [param footprints]
+## enthält nur Gebäude, die mehrere Rasterpunkte bedecken.
+func remove_halls(footprints: Array[PackedVector2Array]) -> void:
+	# Ein Messpunkt des Höhenmodells ist 30 m breit und verschmiert die Wände entsprechend.
+	const MARGIN: float = 34.0
 	var mask: PackedByteArray = []
 	mask.resize(_raster.cell_count())
-	for forest: OsmExtract.Area in forests:
-		_raster.fill_polygon(mask, forest.outer, forest.holes, 1)
-	mask = _dilate(mask)
+	for footprint: PackedVector2Array in footprints:
+		for grown: PackedVector2Array in Geometry2D.offset_polygon(footprint, MARGIN):
+			_raster.fill_polygon(mask, grown, [], 1)
+	var inner: PackedInt32Array = _inner_cells(mask)
+	var level: PackedFloat32Array = []
+	level.resize(inner.size())
+	_relax(inner, level)
+
+
+func _inner_cells(mask: PackedByteArray) -> PackedInt32Array:
 	var width: int = _raster.size.x
 	var inner: PackedInt32Array = []
 	for row: int in range(1, _raster.size.y - 1):
 		for column: int in range(1, width - 1):
 			if mask[row * width + column] == 1:
 				inner.append(row * width + column)
-	# Zielkrümmung: Differenzen über den Waldrand hinweg zählen als eben.
-	var divergence: PackedFloat32Array = []
-	for cell: int in inner:
-		var total: float = 0.0
-		for neighbor: int in [cell - 1, cell + 1, cell - width, cell + width] as Array[int]:
-			if mask[neighbor] == 1:
-				total += _heights[cell] - _heights[neighbor]
-		divergence.append(total)
+	return inner
+
+
+## Löst die Poisson-Gleichung in den Zellen; ihre Nachbarn geben den Rand vor.
+func _relax(inner: PackedInt32Array, divergence: PackedFloat32Array) -> void:
+	var width: int = _raster.size.x
 	for _pass: int in _POISSON_PASSES:
 		for index: int in inner.size():
 			var cell: int = inner[index]
@@ -53,6 +63,25 @@ func remove_forest_canopy(forests: Array[OsmExtract.Area]) -> void:
 				+ _heights[cell - width] + _heights[cell + width] + divergence[index]
 			)
 			_heights[cell] += _OVER_RELAXATION * (target - _heights[cell])
+
+
+func remove_forest_canopy(forests: Array[OsmExtract.Area]) -> void:
+	var mask: PackedByteArray = []
+	mask.resize(_raster.cell_count())
+	for forest: OsmExtract.Area in forests:
+		_raster.fill_polygon(mask, forest.outer, forest.holes, 1)
+	mask = _dilate(mask)
+	var width: int = _raster.size.x
+	var inner: PackedInt32Array = _inner_cells(mask)
+	# Zielkrümmung: Differenzen über den Waldrand hinweg zählen als eben.
+	var divergence: PackedFloat32Array = []
+	for cell: int in inner:
+		var total: float = 0.0
+		for neighbor: int in [cell - 1, cell + 1, cell - width, cell + width] as Array[int]:
+			if mask[neighbor] == 1:
+				total += _heights[cell] - _heights[neighbor]
+		divergence.append(total)
+	_relax(inner, divergence)
 	# Ungleich hohe Baumkronen hinterlassen Buckel, die es am Boden nicht gibt.
 	for _pass: int in _FOREST_SMOOTHING_PASSES:
 		var smooth: PackedFloat32Array = _blur(_heights)

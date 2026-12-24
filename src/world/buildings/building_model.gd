@@ -89,12 +89,14 @@ var floor_height: float
 
 var _neighbors: Array[BuildingData] = []
 var _world: WorldData
+var _index: WorldIndex
 
 
 static func create(source: BuildingData, world: WorldData, index: WorldIndex) -> BuildingModel:
 	var model: BuildingModel = BuildingModel.new()
 	model.building = source
 	model._world = world
+	model._index = index
 	model.style = BuildingStyle.create(source, index.centrality(source.footprint[0]))
 	model.floor_height = source.floor_height
 	var style_used: BuildingStyle = model.style
@@ -111,8 +113,10 @@ static func create(source: BuildingData, world: WorldData, index: WorldIndex) ->
 	return model
 
 
+## Höhe des Bodens vor dem Gebäude, auf Höfen die der Decke.
 func ground_at(place: Vector2) -> float:
-	return _world.height_at(place)
+	var height: float = _world.height_at(place)
+	return height if _index.yard_at(place) == null else height + YardDeck.LIFT
 
 
 func _find_neighbors(index: WorldIndex) -> void:

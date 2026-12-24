@@ -15,6 +15,8 @@ var points: Dictionary[Vector2i, Array] = {}
 var bus_stops: Dictionary[Vector2i, Array] = {}
 var lines: Dictionary[Vector2i, Array] = {}
 var water: Dictionary[Vector2i, Array] = {}
+## Höfe in jeder Kachel, die sie samt Rand berühren.
+var yards: Dictionary[Vector2i, Array] = {}
 var geometries: Array[RoadGeometry] = []
 ## Straßen, auf denen eine Buslinie verkehrt (Index in [member geometries]).
 var bus_roads: Dictionary[int, bool] = {}
@@ -53,6 +55,8 @@ static func create(world: WorldData) -> WorldIndex:
 		index._add_line(line)
 	for area: PackedVector3Array in world.water_areas:
 		_add(index.water, area[0], area)
+	for yard: YardData in world.yards:
+		index._add_yard(yard)
 	return index
 
 
@@ -78,6 +82,28 @@ static func _add(target: Dictionary[Vector2i, Array], at: Vector3, item: Variant
 	if not target.has(tile):
 		target[tile] = []
 	target[tile].append(item)
+
+
+func _add_yard(yard: YardData) -> void:
+	const RIM: float = 2.0
+	yard.update_bounds()
+	var area: Rect2 = yard.bounds.grow(RIM)
+	var first: Vector2i = WorldStreamer.tile_of(area.position)
+	var last: Vector2i = WorldStreamer.tile_of(area.end)
+	for x: int in range(first.x, last.x + 1):
+		for y: int in range(first.y, last.y + 1):
+			var tile: Vector2i = Vector2i(x, y)
+			if not yards.has(tile):
+				yards[tile] = []
+			yards[tile].append(yard)
+
+
+## Hof an einer Stelle oder [code]null[/code].
+func yard_at(place: Vector2) -> YardData:
+	for yard: YardData in items(yards, WorldStreamer.tile_of(place)):
+		if yard.contains(place):
+			return yard
+	return null
 
 
 func _add_road(geometry: RoadGeometry) -> void:

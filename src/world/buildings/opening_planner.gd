@@ -299,29 +299,34 @@ func _add_stable_openings(wall: BuildingModel.Wall) -> void:
 
 
 func _plan_industrial() -> void:
+	const SILL: float = 1.3
 	for wall: BuildingModel.Wall in _model.walls:
 		var count: int = _bay_count(wall, 5.0)
 		for bay: int in count:
 			var middle: float = _bay_center(wall, bay, count)
 			var room: float = (wall.length - 2.0 * _MARGIN) / count
+			# An langen Hallen steigt der Hof mit, jedes Tor liegt auf seiner Höhe.
+			var ground: float = _model.ground_at(wall.point(middle, 0.6)) - _model.floor_height + 0.04
+			if _style.eaves - ground < 3.2:
+				continue
 			if wall.is_front and bay % 2 == 1:
 				var gate: BuildingModel.WallPanel = _model.add_panel(
-					wall, BuildingModel.Opening.GATE, middle, 0.0, minf(3.6, room - 0.6),
-					minf(4.0, _style.eaves - 0.6)
+					wall, BuildingModel.Opening.GATE, middle, ground, minf(3.6, room - 0.6),
+					minf(4.0, _style.eaves - 0.6 - ground)
 				)
 				if gate != null:
 					gate.traits = LYING_RIBS
 				continue
 			if wall.is_front and bay == 0:
 				_model.add_panel(
-					wall, BuildingModel.Opening.SHOP, middle, 0.0, minf(3.2, room - 0.5), 2.5
+					wall, BuildingModel.Opening.SHOP, middle, ground, minf(3.2, room - 0.5), 2.5
 				)
 			for level: int in range(1 if wall.is_front and bay == 0 else 0, _style.levels):
-				if _style.area > 1500.0 and not wall.is_front:
+				var bottom: float = level * _style.level_height + SILL
+				if _style.area > 1500.0 and not wall.is_front or bottom < ground + 0.6:
 					continue
 				_model.add_panel(
-					wall, BuildingModel.Opening.WINDOW, middle, level * _style.level_height + 1.3,
-					minf(3.6, room - 0.5), 1.1
+					wall, BuildingModel.Opening.WINDOW, middle, bottom, minf(3.6, room - 0.5), 1.1
 				)
 
 

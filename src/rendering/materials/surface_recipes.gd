@@ -24,6 +24,7 @@ const ROOF_TILES: StringName = &"roof_tiles"
 const PLAIN_TILES: StringName = &"plain_tiles"
 const SLATE: StringName = &"slate"
 const BRICK: StringName = &"brick"
+const BLOCKS: StringName = &"blocks"
 const WOOD: StringName = &"wood"
 const STONE_WALL: StringName = &"stone_wall"
 const HEDGE: StringName = &"hedge"
@@ -94,6 +95,11 @@ static func _walls() -> Array[SurfaceRecipe]:
 			Color(0.5, 0.27, 0.21), Color(0.58, 0.34, 0.26), Color(0.44, 0.24, 0.2),
 			Color(0.6, 0.58, 0.54)
 		]).with_values([8.0, 24.0]),
+		# Trocken gestapelte Bims- und Betonsteine, 50 × 25 cm.
+		_recipe(BLOCKS, "brick", 2.0, 0.012).with_colors([
+			Color(0.6, 0.59, 0.57), Color(0.66, 0.65, 0.62), Color(0.56, 0.55, 0.54),
+			Color(0.24, 0.23, 0.22)
+		]).with_values([4.0, 8.0]),
 		_recipe(WOOD, "boards", 2.0, 0.02).with_values([14.0]),
 		# Basaltlava und Grauwacke, dazwischen einzelne Tuffsteine, wie in der Pellenz üblich.
 		_recipe(STONE_WALL, "rubble", 2.8, 0.04).with_colors([

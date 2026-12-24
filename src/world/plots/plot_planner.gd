@@ -159,59 +159,22 @@ func _collect_corridors(tile: Vector2i) -> void:
 		for y: int in range(-1, 2):
 			var near: Vector2i = tile + Vector2i(x, y)
 			for part: Vector3i in WorldIndex.items(_index.roads, near):
-				_add_road_corridor(_index.geometries[part.x], part.y, part.z)
+				var geometry: RoadGeometry = _index.geometries[part.x]
+				if not geometry.segment.tunnel:
+					_add_corridor(RoadCorridors.of_road(geometry, part.y, part.z, _WALK_GAP))
 			for junction: RoadJunction in WorldIndex.items(_index.junctions, near):
-				_add_junction_corridor(junction)
+				for outline: PackedVector2Array in RoadCorridors.of_junction(junction, _WALK_GAP):
+					_add_corridor(outline)
 			for stop: BusStop in WorldIndex.items(_index.bus_stops, near):
 				_add_stop_corridor(stop)
+			for yard: YardData in WorldIndex.items(_index.yards, near):
+				if yard.outline not in _corridors:
+					_add_corridor(yard.outline)
 
 
 func _add_corridor(outline: PackedVector2Array) -> void:
-	var bounds: Rect2 = Rect2(outline[0], Vector2.ZERO)
-	for point: Vector2 in outline:
-		bounds = bounds.expand(point)
 	_corridors.append(outline)
-	_corridor_bounds.append(bounds)
-
-
-func _add_road_corridor(geometry: RoadGeometry, from: int, to: int) -> void:
-	var segment: RoadSegment = geometry.segment
-	if segment.tunnel:
-		return
-	var right: PackedVector2Array = []
-	var left: PackedVector2Array = []
-	for index: int in range(from, to + 1):
-		var center: Vector2 = Vector2(geometry.points[index].x, geometry.points[index].z)
-		var side: Vector2 = Vector2(geometry.sides[index].x, geometry.sides[index].z)
-		right.append(center + side * (segment.width * 0.5 + segment.sidewalk_right + _WALK_GAP))
-		left.append(center - side * (segment.width * 0.5 + segment.sidewalk_left + _WALK_GAP))
-	left.reverse()
-	right.append_array(left)
-	_add_corridor(right)
-
-
-func _add_junction_corridor(junction: RoadJunction) -> void:
-	var outline: PackedVector2Array = []
-	for point: Vector3 in junction.outline:
-		outline.append(Vector2(point.x, point.z))
-	_add_corridor(outline)
-	for number: int in junction.corners.size():
-		var corner: PackedVector3Array = junction.corners[number]
-		if corner.size() < 2:
-			continue
-		var walks: Vector2 = junction.corner_sidewalks[number]
-		var directions: PackedVector3Array = RoadLayer.corner_directions(corner)
-		var inner: PackedVector2Array = []
-		var outer: PackedVector2Array = []
-		for index: int in corner.size():
-			var width: float = lerpf(walks.x, walks.y, index / (corner.size() - 1.0)) + _WALK_GAP
-			var out: Vector2 = Vector2(directions[index].x, directions[index].z)
-			var at: Vector2 = Vector2(corner[index].x, corner[index].z)
-			inner.append(at - out * 0.3)
-			outer.append(at + out * width)
-		outer.reverse()
-		inner.append_array(outer)
-		_add_corridor(inner)
+	_corridor_bounds.append(RoadCorridors.bounds_of(outline))
 
 
 ## Platz hinter der Haltestelle für Wartehäuschen oder Bank.

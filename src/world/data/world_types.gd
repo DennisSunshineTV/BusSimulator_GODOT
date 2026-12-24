@@ -18,6 +18,7 @@ enum PointKind {
 	PRIORITY, SPEED_LIMIT, SPEED_END, STREET_NAME
 }
 enum LineKind { STREAM, FENCE, WALL, HEDGE, POWER_MAJOR, POWER_MINOR }
+enum YardKind { PARKING, SQUARE, BUSINESS, WORKS, LOGISTICS, FARM, PUBLIC }
 
 ## Klassen, auf denen Kraftfahrzeuge regulär fahren. Nur sie bilden Kreuzungen.
 const LAST_DRIVABLE_CLASS: RoadClass = RoadClass.SERVICE

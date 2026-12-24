@@ -25,6 +25,8 @@ var _terrain: TerrainLayer
 var _roads: RoadLayer
 var _props: PropLayer
 var _gardens: PlotLayer
+var _yards: YardLayer
+var _yard_details: YardDetailLayer
 var _trees: TreePlacer
 var _cars: CarPlacer
 
@@ -37,6 +39,8 @@ func _init(
 	_roads = RoadLayer.new(world, index, materials, 0.0)
 	_props = PropLayer.new(world, index, materials, 0.0)
 	_gardens = PlotLayer.new(world, index, plots, materials, 0.0)
+	_yards = YardLayer.new(world, index, materials, 0.0)
+	_yard_details = YardDetailLayer.new(world, index, materials, 0.0)
 	_trees = TreePlacer.new(world, index, plots)
 	_cars = CarPlacer.new(world, index, plots)
 	radius = p_radius
@@ -53,10 +57,15 @@ func build(tile: Vector2i) -> Variant:
 	var road: PackedVector3Array = []
 	for part: SurfaceBuilder in surfaces.paved():
 		road.append_array(part.faces())
+	var yards: YardMesher = _yards.build_surfaces(tile)
+	if yards != null:
+		road.append_array(yards.paved_faces())
+		ground.append_array(yards.loose_faces())
 	var structures: SurfaceBuilder = SurfaceBuilder.new()
 	_add_buildings(structures, tile, origin)
 	_add_trunks(structures, tile)
 	_gardens.add_obstacles(structures, tile)
+	_yard_details.add_obstacles(structures, tile)
 	CarPlacer.add_obstacles(structures, _cars.place(tile), origin)
 	var obstacles: PackedVector3Array = structures.faces()
 	obstacles.append_array(surfaces.railing().faces())

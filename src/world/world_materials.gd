@@ -20,7 +20,7 @@ const _OPENING_SHADER: Shader = preload("res://src/world/buildings/opening.gdsha
 const _FACADE_SURFACES: Array[StringName] = [
 	SurfaceRecipes.PLASTER, SurfaceRecipes.BRICK, SurfaceRecipes.WOOD, SurfaceRecipes.CONCRETE,
 	SurfaceRecipes.ROOF_TILES, SurfaceRecipes.STONE_WALL, SurfaceRecipes.GRAVEL,
-	SurfaceRecipes.CONCRETE, SurfaceRecipes.SLATE, SurfaceRecipes.PLAIN_TILES,
+	SurfaceRecipes.CONCRETE, SurfaceRecipes.SLATE, SurfaceRecipes.PLAIN_TILES, SurfaceRecipes.BLOCKS,
 ]
 ## Baustoffe mit eigener Farbe, die nur leicht getönt werden.
 const _COLORED_SURFACES: Array[StringName] = [
@@ -67,6 +67,7 @@ var crops: CropTable = CropTable.new()
 
 var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
 var _building_kit: BuildingKit
+var _yard_kit: YardKit
 var _kit_mutex: Mutex = Mutex.new()
 var _library: MaterialLibrary = MaterialLibrary.shared()
 
@@ -110,6 +111,14 @@ func building_kit() -> BuildingKit:
 		_building_kit = BuildingKit.new(self)
 	_kit_mutex.unlock()
 	return _building_kit
+
+
+func yard_kit() -> YardKit:
+	_kit_mutex.lock()
+	if _yard_kit == null:
+		_yard_kit = YardKit.new(self)
+	_kit_mutex.unlock()
+	return _yard_kit
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:

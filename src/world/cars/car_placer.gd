@@ -28,6 +28,7 @@ func _init(world: WorldData, index: WorldIndex, plots: PlotIndex) -> void:
 func place(tile: Vector2i) -> Array[CarSpot]:
 	var spots: Array[CarSpot] = []
 	_park_on_plots(spots, tile)
+	_park_in_yards(spots, tile)
 	var streets: Dictionary[int, bool] = {}
 	for part: Vector3i in WorldIndex.items(_index.roads, tile):
 		streets[part.x] = true
@@ -56,6 +57,30 @@ func _park_on_plots(spots: Array[CarSpot], tile: Vector2i) -> void:
 						height = maxf(height, deck.height_at(at))
 					return height
 			))
+
+
+## Besetzt einen Teil der Stellplätze; wie viele, hängt vom Hof ab.
+func _park_in_yards(spots: Array[CarSpot], tile: Vector2i) -> void:
+	const PLAY: Vector2 = Vector2(0.16, 0.3)
+	var area: Rect2 = WorldStreamer.tile_rect(tile)
+	for yard: YardData in WorldIndex.items(_index.yards, tile):
+		if yard.rows.is_empty():
+			continue
+		var deck: YardDeck = YardDeck.new(_world, _index.ground_level(tile), yard, area)
+		var random: RandomNumberGenerator = RandomNumberGenerator.new()
+		random.seed = yard.variation
+		var share: float = random.randf_range(0.2, 0.7)
+		for row: BayRow in yard.rows:
+			for bay: int in row.count:
+				var is_used: bool = random.randf() < share
+				var look: int = random.randi() & 0xFFFFFF
+				var is_reversed: bool = random.randf() < 0.2
+				var at: Vector2 = row.center_of(bay) + row.along * random.randf_range(-PLAY.x, PLAY.x)
+				at += row.inward * random.randf_range(-PLAY.y, PLAY.y) * (0.3 if row.is_parallel else 1.0)
+				if not is_used or not area.has_point(row.center_of(bay)):
+					continue
+				var heading: Vector2 = row.along if row.is_parallel else row.inward
+				spots.append(CarSpot.on_ground(at, -heading if is_reversed else heading, look, deck.height_at))
 
 
 ## Nur ruhige Wohnstraßen ohne Buslinie.

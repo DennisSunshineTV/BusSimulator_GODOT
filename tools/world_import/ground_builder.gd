@@ -11,33 +11,37 @@ const _BRIDGE_CLEARANCE: float = 0.5
 const _STREAM_DEPTH: float = 0.9
 ## Später Genanntes überdeckt Früheres.
 const _LAYERS: Array[Dictionary] = [
-	{"landuse": ["residential", "farmyard", "cemetery", "religious", "allotments"],
+	{"landuse": ["residential", "farmyard", "cemetery", "religious", "allotments", "construction"],
 		"amenity": ["school", "kindergarten", "hospital", "nursing_home"]},
 	{"landuse": ["farmland"]},
 	{"landuse": ["meadow", "orchard", "vineyard", "greenfield"], "natural": ["grassland", "heath"]},
-	{"landuse": ["industrial", "commercial", "retail", "railway", "construction", "landfill"]},
+	{"landuse": ["industrial", "commercial", "retail", "railway", "landfill"]},
 	{"landuse": ["forest"], "natural": ["wood", "scrub"]},
 	{"landuse": ["grass", "village_green", "recreation_ground"],
 		"leisure": ["park", "pitch", "playground", "garden", "golf_course"]},
 	{"landuse": ["quarry"], "natural": ["bare_rock", "scree"]},
-	{"amenity": ["parking", "bus_station", "fuel"], "place": ["square"]},
 	{"natural": ["water"], "waterway": ["riverbank"], "landuse": ["basin", "reservoir"]},
 ]
 const _BUILT_UP: PackedStringArray = [
 	"residential", "commercial", "retail", "industrial", "farmyard", "cemetery", "religious"
 ]
+const _COMMERCIAL: PackedStringArray = ["industrial", "commercial", "retail", "railway", "landfill"]
 
 var raster: Raster
 var ground: PackedByteArray = []
 var heights: PackedFloat32Array = []
 
 var _built_up: PackedByteArray = []
+var _commercial: PackedByteArray = []
+## Wie stark das Gelände an Straßen angeglichen ist; 1 im Straßenbereich.
+var _graded: PackedFloat32Array = []
 
 
 func _init(area: Rect2, step: float) -> void:
 	raster = Raster.new(area, step)
 	ground.resize(raster.cell_count())
 	_built_up.resize(raster.cell_count())
+	_commercial.resize(raster.cell_count())
 	heights.resize(raster.cell_count())
 
 
@@ -49,12 +53,23 @@ func paint_areas(areas: Array[OsmExtract.Area]) -> void:
 			raster.fill_polygon(ground, area.outer, area.holes, _ground_of(area))
 			if area.tag("landuse") in _BUILT_UP:
 				raster.fill_polygon(_built_up, area.outer, area.holes, 1)
+			if area.tag("landuse") in _COMMERCIAL:
+				raster.fill_polygon(_commercial, area.outer, area.holes, 1)
 
 
 func is_built_up(position: Vector2) -> bool:
+	return _built_up[_cell_at(position)] == 1
+
+
+## Ob die Stelle in einem Gewerbegebiet liegt.
+func is_commercial(position: Vector2) -> bool:
+	return _commercial[_cell_at(position)] == 1
+
+
+func _cell_at(position: Vector2) -> int:
 	var cell: Vector2i = Vector2i(((position - raster.origin) / raster.step).round())
 	cell = cell.clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
-	return _built_up[cell.y * raster.size.x + cell.x] == 1
+	return cell.y * raster.size.x + cell.x
 
 
 func sample_elevation(elevation: ElevationModel) -> void:
@@ -91,6 +106,7 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 		if weights[cell] > 0.0:
 			var target: float = sums[cell] / weights[cell] - _ROAD_BED_DEPTH
 			heights[cell] = lerpf(heights[cell], target, blends[cell])
+	_graded = blends
 	_uncover_roads(segments)
 
 
@@ -158,6 +174,29 @@ func mark_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) ->
 			_mark_line(junction.center, point, 2.5)
 
 
+## Ob ein Rasterpunkt ganz an eine Straße angeglichen ist und deshalb fest bleibt.
+func is_road_level(cell: int) -> bool:
+	return _graded[cell] >= 0.999
+
+
+## Höfe tragen keinen Bewuchs. Ihr Rand bleibt grün, weil die Decke selbst ihn genauer zeichnet
+## als das grobe Raster.
+func mark_yards(yards: Array[YardData]) -> void:
+	const RIM: float = 1.0
+	const CORE: float = 2.6
+	for yard: YardData in yards:
+		for grown: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, RIM):
+			for cell: int in raster.cells_in(grown):
+				var kind: int = ground[cell] & ~WorldData.OCCUPIED_BIT
+				if kind in [WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FOREST, WorldTypes.Ground.ROCK]:
+					kind = WorldTypes.Ground.LAWN
+				ground[cell] = kind | WorldData.OCCUPIED_BIT
+		var is_loose: bool = yard.surface in [WorldTypes.Surface.GRAVEL, WorldTypes.Surface.DIRT]
+		var paved: WorldTypes.Ground = WorldTypes.Ground.GRAVEL if is_loose else WorldTypes.Ground.PAVED
+		for core: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, -CORE):
+			raster.fill_polygon(ground, core, [], paved | WorldData.OCCUPIED_BIT)
+
+
 func mark_buildings(buildings: Array[BuildingData]) -> void:
 	for building: BuildingData in buildings:
 		var count: int = building.footprint.size()
@@ -204,8 +243,6 @@ static func _matches(area: OsmExtract.Area, layer: Dictionary) -> bool:
 static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
 	if area.tag("natural") == "water" or area.tag("waterway") == "riverbank":
 		return WorldTypes.Ground.WATER
-	if area.tag("amenity") in ["parking", "bus_station", "fuel"] or area.tag("place") == "square":
-		return WorldTypes.Ground.PAVED
 	if area.tag("natural") in ["wood", "scrub"]:
 		return WorldTypes.Ground.FOREST
 	if area.tag("natural") in ["bare_rock", "scree"]:
@@ -215,8 +252,10 @@ static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
 			return WorldTypes.Ground.FIELD_CROP
 		"forest":
 			return WorldTypes.Ground.FOREST
-		"industrial", "commercial", "retail", "railway", "construction", "landfill":
+		"railway":
 			return WorldTypes.Ground.GRAVEL
+		"industrial", "commercial", "retail", "landfill":
+			return WorldTypes.Ground.MEADOW
 		"quarry":
 			return WorldTypes.Ground.ROCK
 		"basin", "reservoir":
@@ -255,6 +294,4 @@ func _mark_line(a: Vector3, b: Vector3, reach: float) -> void:
 
 
 func ground_type_at(position: Vector2) -> WorldTypes.Ground:
-	var cell: Vector2i = Vector2i(((position - raster.origin) / raster.step).round())
-	cell = cell.clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
-	return (ground[cell.y * raster.size.x + cell.x] & ~WorldData.OCCUPIED_BIT) as WorldTypes.Ground
+	return (ground[_cell_at(position)] & ~WorldData.OCCUPIED_BIT) as WorldTypes.Ground

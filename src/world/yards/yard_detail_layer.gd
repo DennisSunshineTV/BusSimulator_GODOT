@@ -1,0 +1,122 @@
+class_name YardDetailLayer
+extends TileLayer
+## Zäune und Lagergut auf Betriebshöfen, nur in der Nähe.
+
+const _FENCE_HEIGHT: float = 1.85
+## Halbe Größe des Hindernisses je [enum YardData.Goods].
+const _OBSTACLES: Dictionary[YardData.Goods, Vector3] = {
+	YardData.Goods.BLOCKS: Vector3(4.85, 1.0, 1.1), YardData.Goods.PAVERS: Vector3(4.85, 0.8, 1.1),
+	YardData.Goods.CONTAINER: Vector3(3.03, 1.3, 1.22), YardData.Goods.SKIP: Vector3(1.6, 0.65, 0.85),
+	YardData.Goods.BALES: Vector3(2.0, 1.4, 1.25), YardData.Goods.PALLETS: Vector3(1.3, 0.7, 0.42),
+}
+
+var _world: WorldData
+var _index: WorldIndex
+var _materials: WorldMaterials
+
+
+func _init(
+	world: WorldData, index: WorldIndex, materials: WorldMaterials, p_radius: float
+) -> void:
+	_world = world
+	_index = index
+	_materials = materials
+	radius = p_radius
+	priority_factor = 1.12
+
+
+func build(tile: Vector2i) -> Variant:
+	var yards: Array = WorldIndex.items(_index.yards, tile)
+	if yards.is_empty():
+		return null
+	var area: Rect2 = WorldStreamer.tile_rect(tile)
+	var canvas: PlotCanvas = PlotCanvas.new(Vector3(area.position.x, 0.0, area.position.y))
+	var goods: PartBatches = PartBatches.new()
+	var fences: FenceMesher = FenceMesher.new(canvas, _index.ground_level(tile))
+	for yard: YardData in yards:
+		for border: Plot.Border in _borders_in(yard, area):
+			fences.add_border(border)
+		var places: Array[Transform3D] = _goods_in(yard, tile)
+		for number: int in places.size():
+			if area.has_point(Vector2(yard.goods[number].x, yard.goods[number].y)):
+				places[number].origin -= canvas.origin
+				goods.place(
+					YardKit.part(yard.goods_kinds[number] as YardData.Goods, hash([yard.variation, number])),
+					places[number], Color.WHITE
+				)
+	var instances: Array[MultiMesh] = canvas.parts.to_multimeshes(_materials.plots.kit().meshes)
+	instances.append_array(goods.to_multimeshes(_materials.yard_kit().meshes))
+	var mesh: ArrayMesh = canvas.to_mesh(_materials)
+	if mesh.get_surface_count() == 0 and instances.is_empty():
+		return null
+	return [mesh, instances]
+
+
+func instantiate(data: Variant) -> Node3D:
+	var content: Array = data
+	var node: MeshInstance3D = MeshInstance3D.new()
+	node.mesh = content[0]
+	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
+	return node
+
+
+## Zaunstrecken, deren Mitte in der Kachel liegt.
+static func _borders_in(yard: YardData, area: Rect2) -> Array[Plot.Border]:
+	var result: Array[Plot.Border] = []
+	for line: PackedVector2Array in yard.fences:
+		for index: int in range(1, line.size()):
+			if not area.has_point((line[index - 1] + line[index]) * 0.5):
+				continue
+			var border: Plot.Border = Plot.Border.new()
+			border.from = line[index - 1]
+			border.to = line[index]
+			border.kind = Plot.Fence.MESH
+			border.height = _FENCE_HEIGHT
+			border.look = absi(yard.variation)
+			result.append(border)
+	return result
+
+
+## Standorte des Lagerguts in Weltkoordinaten, der Neigung des Hofs folgend.
+func _goods_in(yard: YardData, tile: Vector2i) -> Array[Transform3D]:
+	const REACH: float = 1.0
+	var result: Array[Transform3D] = []
+	if yard.goods.is_empty():
+		return result
+	var deck: YardDeck = YardDeck.new(_world, _index.ground_level(tile), yard, WorldStreamer.tile_rect(tile))
+	for entry: Vector3 in yard.goods:
+		var place: Vector2 = Vector2(entry.x, entry.y)
+		var along: Vector2 = Vector2.from_angle(entry.z)
+		var side: Vector2 = -along.orthogonal()
+		var ahead: Vector3 = deck.at(place + along * REACH) - deck.at(place - along * REACH)
+		var right: Vector3 = deck.at(place + side * REACH) - deck.at(place - side * REACH)
+		var up: Vector3 = right.cross(ahead).normalized()
+		result.append(Transform3D(
+			Basis(ahead.normalized(), up, ahead.normalized().cross(up)), deck.at(place)
+		))
+	return result
+
+
+## Zäune und Lagergut für die Kollision, relativ zur Kachelecke.
+func add_obstacles(target: SurfaceBuilder, tile: Vector2i) -> void:
+	const DEPTH: float = 0.6
+	var area: Rect2 = WorldStreamer.tile_rect(tile)
+	var origin: Vector3 = Vector3(area.position.x, 0.0, area.position.y)
+	for yard: YardData in WorldIndex.items(_index.yards, tile):
+		for border: Plot.Border in _borders_in(yard, area):
+			var a: Vector3 = _index.ground_level(tile).at(border.from) - origin
+			var b: Vector3 = _index.ground_level(tile).at(border.to) - origin
+			target.add_quad(
+				a + Vector3.UP * _FENCE_HEIGHT, b + Vector3.UP * _FENCE_HEIGHT, b + Vector3.DOWN * DEPTH,
+				a + Vector3.DOWN * DEPTH, Rect2()
+			)
+		var places: Array[Transform3D] = _goods_in(yard, tile)
+		for number: int in places.size():
+			if not area.has_point(Vector2(yard.goods[number].x, yard.goods[number].y)):
+				continue
+			var half: Vector3 = _OBSTACLES[yard.goods_kinds[number] as YardData.Goods]
+			var place: Transform3D = places[number]
+			target.add_box(
+				place.origin + place.basis.y * half.y - origin, place.basis * Basis.from_scale(half)
+			)
