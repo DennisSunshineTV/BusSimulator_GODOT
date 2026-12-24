@@ -13,6 +13,8 @@ const CELLS: int = 512
 ## Rohwerte je Feld: Bedeutung und Höhe über dem Gelände.
 const BYTES: int = 2
 const _LIFT_SCALE: float = 100.0
+## Ab dieser Steigung ist eine Böschung eine Mauer, wie in terrain.gdshader.
+const _STEEPEST: float = 1.75
 ## Pflanzen halten so viel Abstand zu Hauswänden und Gehwegen; ihre Blätter ragen darüber hinaus.
 const _WALL_GAP: float = 0.15
 const _WALK_GAP: float = 0.12
@@ -202,6 +204,9 @@ func _draw_heights(
 			continue
 		var slope_x: float = ((b.y - a.y) * (c.z - a.z) - (c.y - a.y) * (b.z - a.z)) / area
 		var slope_z: float = ((c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x)) / area
+		# An Stützmauern wächst nichts.
+		var is_wall: bool = Vector2(slope_x, slope_z).length() > _STEEPEST * STEP
+		var cover: Cover = Cover.PAVED if is_wall else Cover.VERGE
 		for row: int in range(first_row, last_row + 1):
 			var left: float = INF
 			var right: float = -INF
@@ -219,7 +224,7 @@ func _draw_heights(
 				if height > tops[cell]:
 					tops[cell] = height
 				if index >= first_bank:
-					data[cell * BYTES] = Cover.VERGE
+					data[cell * BYTES] = cover
 
 
 func _in_cells(point: Vector3) -> Vector3:

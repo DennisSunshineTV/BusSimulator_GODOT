@@ -36,6 +36,39 @@ static func triangulate(outline: PackedVector2Array) -> PackedInt32Array:
 	return triangles
 
 
+## Rückt den Umriss nach außen, bei negativem Wert nach innen.
+static func offset(outline: PackedVector2Array, distance: float) -> Array[PackedVector2Array]:
+	return _placed(
+		Geometry2D.offset_polygon(_solid(outline, outline[0]), distance, Geometry2D.JOIN_MITER), outline[0]
+	)
+
+
+## Gemeinsame Fläche zweier Umrisse.
+static func intersect(a: PackedVector2Array, b: PackedVector2Array) -> Array[PackedVector2Array]:
+	return _placed(Geometry2D.intersect_polygons(_solid(a, a[0]), _solid(b, a[0])), a[0])
+
+
+## Was von [param a] ohne [param b] übrig bleibt. Löcher entfallen.
+static func clip(a: PackedVector2Array, b: PackedVector2Array) -> Array[PackedVector2Array]:
+	return _placed(Geometry2D.clip_polygons(_solid(a, a[0]), _solid(b, a[0])), a[0])
+
+
+## Relativ zu [param origin] und so herum, dass Godot die Fläche nicht für ein Loch hält.
+static func _solid(outline: PackedVector2Array, origin: Vector2) -> PackedVector2Array:
+	var shape: PackedVector2Array = Transform2D(0.0, -origin) * outline
+	if Geometry2D.is_polygon_clockwise(shape):
+		shape.reverse()
+	return shape
+
+
+static func _placed(shapes: Array[PackedVector2Array], at: Vector2) -> Array[PackedVector2Array]:
+	var result: Array[PackedVector2Array] = []
+	for shape: PackedVector2Array in shapes:
+		if not Geometry2D.is_polygon_clockwise(shape):
+			result.append(Transform2D(0.0, at) * shape)
+	return result
+
+
 static func _signed_area(outline: PackedVector2Array) -> float:
 	var shape: PackedVector2Array = _local(outline)
 	var sum: float = 0.0

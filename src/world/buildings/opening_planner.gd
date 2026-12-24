@@ -375,16 +375,18 @@ func _plan_public() -> void:
 
 
 func _plan_church() -> void:
-	var main: RoofPlan.Wing = _model.plan.wings[0]
+	var main: RoofWing = _model.plan.wings[0]
 	for wall: BuildingModel.Wall in _model.walls:
 		if absf(wall.direction.dot(main.axis)) <= 0.8:
 			continue
-		var count: int = _bay_count(wall, 3.9)
-		for bay: int in count:
-			_model.add_panel(
-				wall, BuildingModel.Opening.ARCHED, _bay_center(wall, bay, count),
-				_style.eaves * 0.26, 1.25, _style.eaves * 0.56
-			)
+		for gap: Vector2 in _model.gaps_between_stubs(wall):
+			var room: float = gap.y - gap.x
+			var count: int = maxi(1, int(room / 3.9)) if room > 1.9 else 0
+			for bay: int in count:
+				_model.add_panel(
+					wall, BuildingModel.Opening.ARCHED, gap.x + room * (bay + 0.5) / count,
+					_style.eaves * 0.26, 1.25, _style.eaves * 0.56
+				)
 	# Das Portal liegt an der Turmseite.
 	var entry: BuildingModel.Wall = null
 	var best: float = -INF

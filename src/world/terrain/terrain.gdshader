@@ -3,6 +3,7 @@ shader_type spatial;
 // COLOR.r erzwingt Schotter, COLOR.g bewächst das Bankett auch neben Äckern mit Gras,
 // COLOR.b erlaubt, das Gelände in der Ferne auf die Höhe des Getreides zu heben,
 // COLOR.a unter 1 hält Ufer feucht.
+// UV.y nennt auf Banketten den Abstand entlang der Straße, für Stützmauern.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
@@ -10,13 +11,15 @@ shader_type spatial;
 #include "res://src/world/fields/fields.gdshaderinc"
 
 const int GROUND_COUNT = 10;
+// Bruchstein der Stützmauern, im Texturfeld hinter allen Bodenarten.
+const int WALL_LAYER = GROUND_COUNT;
 
 uniform sampler2DArray albedo_maps : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normal_maps : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray orm_maps : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ground_map : filter_nearest, repeat_disable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
-uniform float tile_sizes[GROUND_COUNT];
+uniform float tile_sizes[GROUND_COUNT + 1];
 // Mittlere Farbe je Bodenart, linear.
 uniform vec3 ground_colors[GROUND_COUNT];
 
@@ -157,6 +160,28 @@ void add_field(
 	bump += weight * vec2(slope.x, -slope.y);
 }
 
+// Böschungen, die für Erde zu steil sind, hält eine Mauer aus Bruchstein.
+void add_wall(
+	float amount, vec2 at, vec3 up, vec2 medium, vec2 fine, inout vec3 albedo, inout vec3 orm, inout vec3 normal
+) {
+	float tile = tile_sizes[WALL_LAYER];
+	vec2 step_x = dFdx(at);
+	vec2 step_y = dFdy(at);
+	vec3 uv = vec3(at / tile, float(WALL_LAYER));
+	vec3 stone = textureGrad(albedo_maps, uv, step_x / tile, step_y / tile).rgb;
+	vec3 surface = textureGrad(orm_maps, uv, step_x / tile, step_y / tile).rgb;
+	vec2 relief = textureGrad(normal_maps, uv, step_x / tile, step_y / tile).xy * 2.0 - 1.0;
+	// Moos in den schattigen Fugen und nach unten hin.
+	float moss = smoothstep(0.45, 0.8, medium.g * 0.6 + fine.r * 0.5 + (1.0 - surface.r) * 0.35);
+	stone = mix(stone * mix(0.72, 1.0, medium.r), vec3(0.045, 0.06, 0.02), moss * 0.55);
+	vec3 along = dFdx(world_position) * step_y.y - dFdy(world_position) * step_x.y;
+	along = normalize(along * sign(step_x.x * step_y.y - step_y.x * step_x.y) + vec3(1e-6, 0.0, 0.0));
+	vec3 down = cross(along, up);
+	albedo = mix(albedo, stone, amount);
+	orm = mix(orm, surface, amount);
+	normal = normalize(mix(normal, normalize(up + along * relief.x + down * relief.y), amount));
+}
+
 void fragment() {
 	vec2 position = world_position.xz;
 	vec2 step_x = dFdx(position);
@@ -231,12 +256,17 @@ void fragment() {
 
 	// Äcker folgen dem Anbaukalender, nur Wiesen und Rasen welken im Winter.
 	float grassy = soil * (g00 == GROUND_CROP ? 0.0 : 1.0);
+	vec3 up = unit_normal(world_normal);
+	vec3 normal = normalize(up + vec3(bump.x, 0.0, -bump.y));
+	float wall = is_verge ? 1.0 - smoothstep(0.45, 0.52, up.y + (medium.r - 0.5) * 0.08) : 0.0;
+	grassy *= 1.0 - wall;
 	vec3 color = wither(albedo, season_state.z * grassy);
+	if (wall > 0.0) {
+		add_wall(wall, vec2(UV.y, -world_position.y), up, medium, fine, color, orm, normal);
+	}
 	float roughness = orm.g;
 	float dry_roughness = roughness;
 	float metallic = 0.0;
-	vec3 up = unit_normal(world_normal);
-	vec3 normal = normalize(up + vec3(bump.x, 0.0, -bump.y));
 	soak(color, roughness, 0.7, max(ground_weather.x * 0.85, 1.0 - COLOR.a));
 	// Halme und Krume streuen auch nass; nur offener Boden glänzt etwas.
 	roughness = max(roughness, dry_roughness * 0.78);
@@ -246,7 +276,8 @@ void fragment() {
 	vec3 drift = vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.3 * (1.0 - far);
 	normal = normalize(mix(normal, normalize(up + drift), cover * 0.9));
 	ALBEDO = color * cloud_light(world_position, dot(normal, cloud_sun.xyz));
-	AO = mix(orm.r, 1.0, cover);
+	// Himmelslicht fällt vor allem von oben ein: Halme und Krume verdecken davon weniger als vom Horizont.
+	AO = mix(orm.r * (2.0 - orm.r), 1.0, cover);
 	ROUGHNESS = roughness;
 	SPECULAR = mix(0.25, mix(0.4, 0.12, grassy), ground_weather.x);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);

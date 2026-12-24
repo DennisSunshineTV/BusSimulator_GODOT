@@ -147,13 +147,13 @@ func add_door(panel: BuildingModel.WallPanel) -> void:
 func add_roof() -> void:
 	if _model.tower != null or _model.plan.wings.is_empty() or not _style.is_tiled():
 		return
-	for wing: RoofPlan.Wing in _model.plan.wings:
+	for wing: RoofWing in _model.plan.wings:
 		_add_ridge_caps(wing)
 	for chimney: Vector3 in _model.chimneys:
 		_top_chimney(chimney)
 	if _style.kind not in PlotPlanner.DWELLINGS or _style.shape != WorldTypes.RoofShape.GABLED:
 		return
-	var main: RoofPlan.Wing = _model.plan.wings[0]
+	var main: RoofWing = _model.plan.wings[0]
 	var ridge: float = _model.floor_height + _style.eaves + main.rise + BuildingModel.ROOF_LIFT
 	if _style.era in [BuildingStyle.Era.OLD, BuildingStyle.Era.POSTWAR] and _random.randf() < 0.16:
 		var foot: Vector2 = main.point(main.half_length * 0.6, 0.0)
@@ -169,7 +169,7 @@ func add_roof() -> void:
 
 
 ## Punkt auf der Dachfläche des Hauptflügels, [param side] quer zum First in Metern.
-func _on_roof(wing: RoofPlan.Wing, along: float, side: float) -> Vector3:
+func _on_roof(wing: RoofWing, along: float, side: float) -> Vector3:
 	var place: Vector2 = wing.point(along, side)
 	return Vector3(
 		place.x, _model.floor_height + _style.eaves + wing.height_at(place) + BuildingModel.ROOF_LIFT,
@@ -177,7 +177,7 @@ func _on_roof(wing: RoofPlan.Wing, along: float, side: float) -> Vector3:
 	)
 
 
-func _add_ridge_caps(wing: RoofPlan.Wing) -> void:
+func _add_ridge_caps(wing: RoofWing) -> void:
 	if _style.roof_layer == BuildingStyle.Layer.SLATE:
 		return
 	var span: Vector2 = BuildingMesher.ridge_span(wing, _style)
@@ -217,7 +217,7 @@ func _top_chimney(chimney: Vector3) -> void:
 		), color)
 
 
-func _add_vents(main: RoofPlan.Wing) -> void:
+func _add_vents(main: RoofWing) -> void:
 	for number: int in _random.randi_range(1, 2):
 		var side: float = main.half_width * (0.45 if number == 0 else -0.5)
 		_canvas.place(BuildingKit.Part.VENT_PIPE, Transform3D(
@@ -225,7 +225,7 @@ func _add_vents(main: RoofPlan.Wing) -> void:
 		), _style.roof_color * 0.85 if _style.roof_layer != BuildingStyle.Layer.SLATE else Color(0.3, 0.3, 0.32))
 
 
-func _add_snow_guards(main: RoofPlan.Wing) -> void:
+func _add_snow_guards(main: RoofWing) -> void:
 	var axis: Vector3 = Vector3(main.axis.x, 0.0, main.axis.y)
 	var slope: float = main.rise / main.half_width
 	var count: int = floori(main.half_length * 2.0)

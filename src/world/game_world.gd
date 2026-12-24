@@ -192,7 +192,7 @@ func test_views() -> Array[TestView]:
 		_view_at_stop("street", _START_STOP, 1),
 		_view_at_stop("stop", _START_STOP, 0),
 		_view("junction", Vector2(-2415, 565), 32.0, Vector2(-2452, 515), 0.0, 215.0),
-		_view("rural", Vector2(-420, 40), 2.0, Vector2(300, -120), 0.0, 235.0),
+		_view("rural", Vector2(-1190, 755), 3.0, Vector2(-1250, 790), 1.0, 235.0),
 		_view("church", Vector2(2590, -640), 14.0, Vector2(2530, -690), 3.0, 200.0),
 		_view("interchange", Vector2(3300, -120), 130.0, Vector2(3950, -600), 0.0, 215.0),
 		_view("panorama", Vector2(-1500, 900), 90.0, Vector2(-2700, 500), 0.0, 230.0),

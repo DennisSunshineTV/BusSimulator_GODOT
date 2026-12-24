@@ -11,6 +11,8 @@ const _MIE_HEIGHT: float = 1300.0
 const _OZONE: Vector3 = Vector3(0.042, 0.032, 0.0032)
 const _TOP: float = 70000.0
 const _STEPS: int = 10
+const _AFTERGLOW_HEIGHT: float = 50000.0
+const _AFTERGLOW: float = 0.0003
 
 
 static func _chapman(x: float, cosine: float) -> float:
@@ -50,7 +52,7 @@ static func radiance(view: Vector3, sun: Vector3, turbidity: float) -> Vector3:
 	var up: float = maxf(view.y, 0.0)
 	var reach: float = minf(
 		sqrt(_PLANET * _PLANET * up * up + 2.0 * _PLANET * _TOP + _TOP * _TOP) - _PLANET * up,
-		600000.0
+		lerpf(600000.0, 950000.0, smoothstep(0.02, -0.06, sun.y))
 	)
 	var cosine: float = view.dot(sun)
 	var phase_r: float = 0.0596831 * (1.0 + cosine * cosine)
@@ -58,6 +60,7 @@ static func radiance(view: Vector3, sun: Vector3, turbidity: float) -> Vector3:
 	var depth: Vector3 = Vector3.ZERO
 	var sum_r: Vector3 = Vector3.ZERO
 	var sum_m: Vector3 = Vector3.ZERO
+	var sum_glow: Vector3 = Vector3.ZERO
 	var previous: float = 0.0
 	for step: int in range(1, _STEPS + 1):
 		var share: float = float(step) / _STEPS
@@ -71,15 +74,19 @@ static func radiance(view: Vector3, sun: Vector3, turbidity: float) -> Vector3:
 		var extinction: Vector3 = (
 			_RAYLEIGH * density_r + Vector3.ONE * _MIE * turbidity * 1.1 * density_m
 		)
-		var local_up: Vector3 = Vector3(view.x * at, _PLANET, view.z * at).normalized()
-		var seen: Vector3 = (
-			transmittance(height, local_up.dot(sun), turbidity) * _exp(-(depth + extinction * 0.5))
-		)
+		var height_of_sun: float = Vector3(view.x * at, _PLANET, view.z * at).normalized().dot(sun)
+		var through: Vector3 = _exp(-(depth + extinction * 0.5))
+		var seen: Vector3 = transmittance(height, height_of_sun, turbidity) * through
+		if sun.y < 0.1:
+			sum_glow += (
+				transmittance(height + _AFTERGLOW_HEIGHT, height_of_sun, turbidity) * through * density_r
+			)
 		sum_r += seen * density_r
 		sum_m += seen * density_m
 		depth += extinction
 	return (
-		_RAYLEIGH * sum_r * (phase_r + 0.035) + sum_m * _MIE * turbidity * (phase_m + 0.03)
+		_RAYLEIGH * (sum_r * (phase_r + 0.035) + sum_glow * _AFTERGLOW)
+		+ sum_m * _MIE * turbidity * (phase_m + 0.03)
 	)
 
 

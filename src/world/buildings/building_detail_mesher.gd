@@ -66,7 +66,7 @@ func add(model: BuildingModel) -> void:
 	if _style.has_timber_frame:
 		TimberFrame.add(canvas, model)
 	if _style.is_tiled() and model.tower == null:
-		for piece: RoofPlan.Piece in model.plan.pieces:
+		for piece: RoofPiece in model.plan.pieces:
 			_add_gutter(piece)
 	fittings.add_roof()
 
@@ -285,7 +285,7 @@ func _add_tiled_porch(
 		)
 
 
-func _add_gutter(piece: RoofPlan.Piece) -> void:
+func _add_gutter(piece: RoofPiece) -> void:
 	var lowest: float = INF
 	for point: Vector2 in piece.polygon:
 		lowest = minf(lowest, piece.height_at(point))

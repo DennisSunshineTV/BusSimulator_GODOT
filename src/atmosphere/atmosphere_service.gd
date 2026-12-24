@@ -158,9 +158,10 @@ func daylight() -> float:
 	return sun * (1.0 - 0.45 * weather.cloud_cover * weather.cloud_depth)
 
 
-## Helligkeit der Straßenlaternen von 0 bis 1.
+## Helligkeit der Straßenlaternen von 0 bis 1. Dämmerungsschalter lösen erst aus, wenn die Sonne
+## einige Grad unter dem Horizont steht.
 func lamp_level() -> float:
-	return 1.0 - smoothstep(0.3, 0.38, daylight())
+	return 1.0 - smoothstep(0.14, 0.2, daylight())
 
 
 ## Ob man bei diesem Licht und dieser Sicht mit Abblendlicht fährt.

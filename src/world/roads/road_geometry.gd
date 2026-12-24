@@ -2,6 +2,12 @@ class_name RoadGeometry
 extends RefCounted
 ## Auf die sichtbare Länge gekürzte Mittellinie mit Querrichtungen und Strecke.
 
+## In Kurven dreht sich die Mittellinie von Punkt zu Punkt höchstens so weit, sonst sieht man in
+## Rand- und Leitlinien Knicke.
+const _SMOOTH_TURN: float = deg_to_rad(4.0)
+## Schärfere Knicke sind gewollte Ecken.
+const _CORNER: float = deg_to_rad(42.0)
+
 var segment: RoadSegment
 var character: StreetCharacter
 var points: PackedVector3Array = []
@@ -17,6 +23,8 @@ static func create(source: RoadSegment) -> RoadGeometry:
 	geometry.segment = source
 	geometry.character = StreetCharacter.of(source)
 	geometry._trim(source.points, source.start_trim, source.end_trim)
+	if source.is_drivable():
+		geometry._round_curves()
 	geometry._orient()
 	return geometry
 
@@ -61,16 +69,56 @@ func _append(point: Vector3) -> void:
 	points.append(point)
 
 
-func _orient() -> void:
-	var last: int = points.size() - 1
+## Ergänzt in Kurven Zwischenpunkte auf einem Bogen durch die vorhandenen Punkte.
+func _round_curves() -> void:
+	const SHORTEST: float = 1.0
+	if length() < SHORTEST:
+		return
+	var headings: PackedVector2Array = []
 	for index: int in points.size():
-		var before: Vector3 = points[maxi(index - 1, 0)]
-		var after: Vector3 = points[mini(index + 1, last)]
-		var direction: Vector3 = (after - before).normalized()
-		if index == 0 and not segment.start_tangent.is_zero_approx():
-			direction = _with_heading(direction, segment.start_tangent)
-		elif index == last and not segment.end_tangent.is_zero_approx():
-			direction = _with_heading(direction, segment.end_tangent)
+		var direction: Vector3 = _direction_at(index)
+		headings.append(Vector2(direction.x, direction.z).normalized())
+	var source: PackedVector3Array = points
+	points = []
+	distances = []
+	_append(source[0])
+	for index: int in range(1, source.size()):
+		var a: Vector3 = source[index - 1]
+		var b: Vector3 = source[index]
+		var chord: Vector2 = Vector2(b.x - a.x, b.z - a.z)
+		var from: float = headings[index - 1].angle_to(chord)
+		var to: float = chord.angle_to(headings[index])
+		var parts: int = ceili((absf(from) + absf(to)) / _SMOOTH_TURN)
+		if maxf(absf(from), absf(to)) > _CORNER * 0.5:
+			parts = 1
+		for part: int in range(1, parts):
+			var share: float = part / float(parts)
+			# Kubischer Bogen mit den Richtungen beider Enden.
+			var start: float = share * (1.0 - share) * (1.0 - share)
+			var end: float = share * share * (1.0 - share)
+			var bow: Vector2 = (
+				chord * (start - end) - (headings[index - 1] * start - headings[index] * end) * chord.length()
+			)
+			var point: Vector3 = a.lerp(b, share)
+			_append(Vector3(point.x - bow.x, point.y, point.z - bow.y))
+		_append(b)
+
+
+func _direction_at(index: int) -> Vector3:
+	var last: int = points.size() - 1
+	var direction: Vector3 = (
+		points[mini(index + 1, last)] - points[maxi(index - 1, 0)]
+	).normalized()
+	if index == 0 and not segment.start_tangent.is_zero_approx():
+		return _with_heading(direction, segment.start_tangent)
+	if index == last and not segment.end_tangent.is_zero_approx():
+		return _with_heading(direction, segment.end_tangent)
+	return direction
+
+
+func _orient() -> void:
+	for index: int in points.size():
+		var direction: Vector3 = _direction_at(index)
 		var side: Vector3 = Vector3(-direction.z, 0.0, direction.x).normalized()
 		sides.append(side)
 		ups.append(side.cross(direction).normalized())

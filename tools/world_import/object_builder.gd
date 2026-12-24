@@ -86,7 +86,7 @@ func collect_buildings(areas: Array[OsmExtract.Area], ground: GroundBuilder) -> 
 		if surface > 0.0:
 			# Bei nach Süden zeigender y-Achse bedeutet positiv: im Uhrzeigersinn.
 			ring.reverse()
-		ring = RoofPlan.square_footprint(ring)
+		ring = RoofOutline.square_footprint(ring)
 		var building: BuildingData = BuildingData.new()
 		building.footprint = ring
 		building.name = area.tag("name")

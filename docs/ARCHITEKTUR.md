@@ -105,7 +105,7 @@ jeder etwa viermal langsamer, und auch der Hauptthread wartet. In oft durchlaufe
 | `JunctionBuilder`, `CornerFitter` (Import) | Kreuzungen, scharfe Knicke und Wendeplätze mit Kreisbögen; kürzt die Straßen passend |
 | `PathTrimmer`, `PavementIndex` (Import) | Lässt Wege genau am Gehweg oder Fahrbahnrand münden |
 | `StopPlacer` (Import) | Rückt Haltestellen aus Kreuzungen heraus auf ein Stück, an dem ein Bus Platz hat |
-| `RoadGeometry` | Sichtbare Mittellinie eines Abschnitts mit Querrichtung und Strecke |
+| `RoadGeometry` | Sichtbare Mittellinie eines Abschnitts mit Querrichtung und Strecke; rundet Kurven nach, bis kein Knick mehr zu sehen ist |
 | `StreetCharacter` | Alter der Decke, Rinne und Gehwegbelag; gilt für die ganze Straße gleichen Namens |
 | `KerbPlan` | Bordstein abgesenkt vor Einfahrten und Überwegen, erhöht an Haltestellen |
 | `StopPlatform` | Warteplatz: Bord, Tür, Mast und Wartehalle in Fahrtrichtung |
@@ -149,6 +149,8 @@ und zwar unveränderlich je Gebäude.
 |---|---|
 | `DwellingStyle` | Bauzeit eines Wohnhauses: alt rund um die Kirche, neu am Ortsrand; Baustoffe, Farben, Läden, Fachwerk |
 | `BuildingModel` | Planung ohne Geometrie: Wände, Öffnungen, Gauben, Schornsteine, Turm |
+| `RoofOutline` | Grundriss, wie ihn das Dach sieht: ohne Strebepfeiler, mit erkannter Apsis, die Traufe gerade über kleine Rücksprünge |
+| `RoofPlan`, `RoofSplitter` | Zerlegt den Grundriss in Flügel (`RoofWing`) mit First und legt die Dachflächen (`RoofPiece`) darüber |
 | `OpeningPlanner`, `RoofDetailPlanner` | Verteilen Fenster, Türen und Tore sowie Dachaufbauten |
 | `BuildingMesher` | Grundkörper für alle Entfernungen |
 | `BuildingDetailMesher`, `TimberFrame` | Gewände, Stufen, Vordächer, Rinnen und Fachwerk in der Nähe |
@@ -183,7 +185,7 @@ Der Import plant alle befestigten Flächen abseits der Straßen, zur Laufzeit we
 | `YardLeveler` (Import) | Ebnet das Gelände ein; auf dem Hof höchstens 7,5 % Neigung, daneben eine Böschung. Sportplätze liegen in einer Ebene |
 | `YardData`, `BayRow` | Gespeichertes Ergebnis |
 | `YardDeck` | Höhe der Decke; gleicht sich auf 4,5 m an Fahrbahn oder Gehweg an. `GroundLevel` hält eine je Kachel |
-| `YardLayer`, `YardMesher` | Decke, Markierung, Bordstein und Böschung |
+| `YardLayer`, `YardMesher` | Decke, Markierung, Bordstein und Böschung; ist sie für Erde zu steil, zeigt `terrain.gdshader` dort eine Stützmauer |
 | `YardDetailLayer`, `YardKit` | Zäune und vorgefertigtes Lagergut in der Nähe |
 
 Das Höhenmodell zeigt große Hallen als Hügel. `ElevationModel.remove_halls()` entfernt sie, bevor die
@@ -298,7 +300,7 @@ Zustand des Busses. Jedes Dreieck muss zu seiner Normalen gewickelt sein – `Me
 |---|---|
 | `SolarPosition` | Sonne, Mond und Sternhimmel über Ochtendung |
 | `GroundCondition` | Durchnässen, Trocknen, Verschneien; liefert die Haftung |
-| `Scattering` | Lichtstreuung der Luft, in GDScript und Shader mit gleicher Formel |
+| `Scattering` | Lichtstreuung der Luft samt Nachleuchten der Hochatmosphäre, in GDScript und Shader mit gleicher Formel |
 | `CloudField` | Wolkenrauschen; die Sonne verdunkelt sich, wenn im Bild eine Wolke davorsteht |
 | `CloudShadows` | Karte des Lichts, das die Wolken durchlassen; wandert mit ihnen über die Landschaft |
 | `EnvironmentRig` | Überträgt alles auf Sonne, Himmel, Nebel, Farbabgleich und Belichtung |
@@ -316,6 +318,9 @@ Zustand des Busses. Jedes Dreieck muss zu seiner Normalen gewickelt sein – `Me
   Umgebung – sonst überstrahlen besonnte Flächen, sobald der Bus im Wolkenschatten steht. Trübes
   Wetter wird fast ganz ausgeglichen, die Nacht nur zum Teil. `_COLOR_ADAPTATION` nimmt dem warmen
   Abend- und dem blauen Schattenlicht einen Teil der Farbe, wie es das Auge tut.
+- **Dämmerung:** Zwischen Sonnenuntergang und Nacht fällt das Tageslicht auf ein Tausendstel, das Auge
+  merkt davon wenig. `_twilight_gain_for()` verstärkt deshalb Sonne und Himmel, nicht die Belichtung;
+  Laternen und Scheinwerfer wirken dadurch erst, wenn es wirklich dunkel wird.
 - **Neues Wetter:** Eintrag in `Weather.Kind`, `NAMES` und `create()`.
 
 ## Eingabe

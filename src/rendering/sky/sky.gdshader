@@ -11,6 +11,8 @@ uniform vec3 moon_direction = vec3(0.0, 0.7, -0.7);
 uniform float sun_light = 12.0;
 uniform float moon_light = 0.03;
 uniform float turbidity = 1.6;
+// Anteil der Dämmerung am Licht, 0 bis 1.
+uniform float twilight = 0.0;
 uniform vec3 air_glow = vec3(0.0016, 0.0021, 0.0035);
 uniform mat3 star_frame;
 
@@ -179,7 +181,10 @@ vec3 stars(vec3 direction, float pixel) {
 void sky() {
 	if (AT_QUARTER_RES_PASS) {
 		vec4 day = scatter(EYEDIR, sun_direction, turbidity, 14);
-		vec3 air = day.rgb * sun_light + air_glow;
+		vec3 air = day.rgb * sun_light;
+		// Am Dämmerungshimmel ist der Horizont vielfach heller als der Rest; das Auge gleicht das aus.
+		air /= 1.0 + max(air.r, max(air.g, air.b)) * twilight / 0.6;
+		air += air_glow;
 		if (moon_light > 0.0005) {
 			air += scatter(EYEDIR, moon_direction, turbidity, 6).rgb * moon_light;
 		}
@@ -218,7 +223,7 @@ void sky() {
 				float tone = mix(0.5, 1.0, smoothstep(0.25, 0.7, maria));
 				color = mix(color, color + vec3(1.0, 0.95, 0.86) * 0.55 * tone * lit * clear, moon);
 			}
-			float dark = 1.0 - smoothstep(-0.2, -0.05, sun_direction.y);
+			float dark = 1.0 - smoothstep(-0.24, -0.1, sun_direction.y);
 			if (dark > 0.0) {
 				color += stars(EYEDIR, pixel) * dark * clear * (1.0 - moon);
 			}

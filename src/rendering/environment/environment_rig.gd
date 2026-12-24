@@ -19,6 +19,8 @@ const _SAMPLE_SECONDS: float = 0.12
 const _FOLLOW_RATE: float = 1.6
 ## So weit gleicht das Auge die Farbe des Tageslichts aus; Abendlicht bleibt warm, aber nicht einfarbig.
 const _COLOR_ADAPTATION: float = 0.32
+## Unter dieser Himmelshelligkeit beginnt die Dämmerung, an die sich das Auge gewöhnt.
+const _TWILIGHT_LEVEL: float = 0.15
 
 ## Mittlere Leuchtdichte des Himmels über der Szene.
 var ambient: Vector3 = Vector3.ONE
@@ -39,6 +41,7 @@ var _cloud_gap: float = 1.0
 var _wanted_gap: float = 1.0
 var _clear_ambient: Vector3 = Vector3.ONE
 var _sun_transmittance: Vector3 = Vector3.ONE
+var _twilight_gain: float = 1.0
 var _to_sun: Vector3 = Vector3.UP
 var _to_moon: Vector3 = Vector3.UP
 
@@ -104,7 +107,12 @@ func _sample_light() -> void:
 	var weather: Weather = Atmosphere.weather
 	var turbidity: float = _turbidity()
 	_clear_ambient = Scattering.ambient(_to_sun, turbidity) * _SUN_ENERGY * PI
-	_sun_transmittance = Scattering.transmittance(_CAMERA_HEIGHT, _to_sun.y, turbidity)
+	var overcast: float = smoothstep(0.35, 1.0, weather.cloud_cover)
+	_twilight_gain = _twilight_gain_for(_luminance(_clear_ambient) * lerpf(1.0, 0.4, overcast))
+	_clear_ambient *= _twilight_gain
+	_sun_transmittance = (
+		Scattering.transmittance(_CAMERA_HEIGHT, _to_sun.y, turbidity) * _twilight_gain
+	)
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	var place: Vector3 = camera.global_position if camera != null else Vector3.ZERO
 	var source: Vector3 = _to_sun if _to_sun.y > -0.01 else _to_moon
@@ -185,6 +193,13 @@ func _usual_gap() -> float:
 	return lerpf(_cloud_gap, region, 0.5)
 
 
+## In der Dämmerung schwindet das Tageslicht auf ein Tausendstel, dem Auge kommt es nur etwas dunkler
+## vor. Verstärkt wird das Tageslicht statt der Belichtung, damit Lampen ihre Wirkung behalten.
+static func _twilight_gain_for(level: float) -> float:
+	var depth: float = clampf(log(_TWILIGHT_LEVEL / maxf(level, 1e-9)), 0.0, 6.8)
+	return exp(depth * (0.92 - 0.035 * depth))
+
+
 ## Das Auge gleicht trübes Wetter fast ganz aus, die Nacht nur zum Teil.
 static func _exposure_for(brightness: float) -> float:
 	const NOON: float = 3.1
@@ -212,7 +227,8 @@ func _apply_sky(clear: Vector3, below: Vector3, received: Vector3, moon: float) 
 	var weather: Weather = Atmosphere.weather
 	_sky.set_shader_parameter(&"sun_direction", _to_sun)
 	_sky.set_shader_parameter(&"moon_direction", _to_moon)
-	_sky.set_shader_parameter(&"sun_light", _SUN_ENERGY * PI)
+	_sky.set_shader_parameter(&"sun_light", _SUN_ENERGY * PI * _twilight_gain)
+	_sky.set_shader_parameter(&"twilight", 1.0 - 1.0 / _twilight_gain)
 	_sky.set_shader_parameter(&"moon_light", _MOON_ENERGY * PI * moon)
 	_sky.set_shader_parameter(&"turbidity", _turbidity())
 	_sky.set_shader_parameter(&"air_glow", _AIR_GLOW)
@@ -224,7 +240,9 @@ func _apply_sky(clear: Vector3, below: Vector3, received: Vector3, moon: float) 
 	_sky.set_shader_parameter(&"cloud_drift", Atmosphere.cloud_drift)
 	# In Wolkenhöhe geht die Sonne später unter als am Boden.
 	var lit_by_sun: bool = _to_sun.y > -0.045
-	var high: Vector3 = Scattering.transmittance(2200.0, _to_sun.y, _turbidity()) * _SUN_ENERGY * PI
+	var high: Vector3 = (
+		Scattering.transmittance(2200.0, _to_sun.y, _turbidity()) * _SUN_ENERGY * PI * _twilight_gain
+	)
 	var moonlight: Vector3 = Vector3(0.74, 0.84, 1.0) * _MOON_ENERGY * PI * moon
 	_sky.set_shader_parameter(&"cloud_light_direction", _to_sun if lit_by_sun else _to_moon)
 	_sky.set_shader_parameter(&"cloud_light", high if lit_by_sun else moonlight)

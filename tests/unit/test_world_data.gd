@@ -74,6 +74,22 @@ func test_road_gradients_are_drivable() -> void:
 	check(steepest < 0.14, "Größte Steigung %.1f %% bei %s, %s" % [steepest * 100.0, where, label])
 
 
+func test_curves_have_no_kinks() -> void:
+	var sharp: int = 0
+	var checked: int = 0
+	for road: RoadSegment in _world.roads:
+		if not road.is_drivable():
+			continue
+		var path: RoadGeometry = RoadGeometry.create(road)
+		for index: int in range(2, path.points.size()):
+			var before: Vector3 = path.points[index - 1] - path.points[index - 2]
+			var after: Vector3 = path.points[index] - path.points[index - 1]
+			var turn: float = Vector2(before.x, before.z).angle_to(Vector2(after.x, after.z))
+			checked += 1
+			sharp += 1 if absf(turn) > deg_to_rad(10.0) else 0
+	check(sharp < checked * 0.0005, "%d von %d Punkten knicken sichtbar" % [sharp, checked])
+
+
 func test_terrain_stays_below_roads() -> void:
 	var worst: float = -INF
 	var where: Vector3 = Vector3.ZERO

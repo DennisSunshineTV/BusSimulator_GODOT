@@ -17,7 +17,7 @@ func plan() -> void:
 		or _model.tower != null
 	):
 		return
-	var main: RoofPlan.Wing = _model.plan.wings[0]
+	var main: RoofWing = _model.plan.wings[0]
 	if _style.has_chimney:
 		var at: Vector2 = main.point(main.half_length * _style.between(-0.5, 0.5), 0.55)
 		_model.chimneys.append(Vector3(at.x, main.rise + _style.between(0.7, 1.1), at.y))
@@ -34,7 +34,7 @@ func plan() -> void:
 
 
 static func plan_tower(model: BuildingModel) -> void:
-	var main: RoofPlan.Wing = model.plan.wings[0]
+	var main: RoofWing = model.plan.wings[0]
 	var style: BuildingStyle = model.style
 	var tower: BuildingModel.Tower = BuildingModel.Tower.new()
 	model.tower = tower
@@ -66,7 +66,7 @@ static func plan_tower(model: BuildingModel) -> void:
 		)
 
 
-func _plan_dormers(main: RoofPlan.Wing, slope: float, side: float) -> void:
+func _plan_dormers(main: RoofWing, slope: float, side: float) -> void:
 	var count: int = clampi(int(main.half_length / 2.6), 1, 3)
 	for step: int in count:
 		var dormer: BuildingModel.Dormer = BuildingModel.Dormer.new()
@@ -100,7 +100,7 @@ func _plan_dormers(main: RoofPlan.Wing, slope: float, side: float) -> void:
 
 ## Fläche auf dem Hauptdach; [param along] und [param down] ab Firstmitte.
 func _add_roof_panel(
-	main: RoofPlan.Wing, slope: float, side: float, kind: BuildingModel.Opening, along: float,
+	main: RoofWing, slope: float, side: float, kind: BuildingModel.Opening, along: float,
 	down: float, size: Vector2
 ) -> void:
 	var out: Vector2 = main.across() * side
@@ -122,7 +122,7 @@ func _add_roof_panel(
 	_model.panels.append(panel)
 
 
-func _plan_solar(main: RoofPlan.Wing, slope: float, side: float) -> void:
+func _plan_solar(main: RoofWing, slope: float, side: float) -> void:
 	var length: float = main.half_width * sqrt(1.0 + slope * slope)
 	var rows: int = clampi(int((length - 0.9) / 1.72), 0, 3)
 	var columns: int = int((main.half_length * 2.0 - 1.2) / 1.06)
@@ -134,7 +134,7 @@ func _plan_solar(main: RoofPlan.Wing, slope: float, side: float) -> void:
 		)
 
 
-func _plan_skylights(main: RoofPlan.Wing, slope: float, side: float) -> void:
+func _plan_skylights(main: RoofWing, slope: float, side: float) -> void:
 	var length: float = main.half_width * sqrt(1.0 + slope * slope)
 	for shift: float in [-0.45, 0.4] as Array[float]:
 		_add_roof_panel(

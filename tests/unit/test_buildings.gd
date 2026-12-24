@@ -25,7 +25,7 @@ static func _plan(points: Array[Vector2], shape: WorldTypes.RoofShape) -> RoofPl
 ## Dachhöhe an einem Punkt; -1, wenn das Dach ihn nicht überdeckt.
 static func _roof_height(plan: RoofPlan, place: Vector2) -> float:
 	var highest: float = -1.0
-	for piece: RoofPlan.Piece in plan.pieces:
+	for piece: RoofPiece in plan.pieces:
 		if Geometry2D.is_point_in_polygon(place, piece.polygon):
 			highest = maxf(highest, piece.height_at(place))
 	for area: PackedVector2Array in plan.flat_areas:
@@ -53,6 +53,54 @@ func test_l_shape_gets_two_wings() -> void:
 	for place: Vector2 in [Vector2(3, 13), Vector2(3, 3), Vector2(15, 4)] as Array[Vector2]:
 		check(_roof_height(plan, place) > 0.0, "Dach über %s" % place)
 	check(_roof_height(plan, Vector2(12, 12)) < 0.0, "Kein Dach über dem Innenwinkel")
+
+
+## Kirchenschiff mit Strebepfeilern und vieleckiger Apsis.
+func test_church_plan_drops_buttresses_and_finds_the_apse() -> void:
+	var points: Array[Vector2] = [Vector2(0, 0)]
+	for bay: int in 4:
+		for step: Vector2 in [
+			Vector2(3.5, 0), Vector2(3.5, -0.9), Vector2(4.4, -0.9), Vector2(4.4, 0)
+		] as Array[Vector2]:
+			points.append(step + Vector2(bay * 5.0, 0))
+	points.append_array([
+		Vector2(22, 0), Vector2(22, 2), Vector2(25, 3.5), Vector2(26, 6), Vector2(25, 8.5),
+		Vector2(22, 10), Vector2(22, 12), Vector2(0, 12)
+	] as Array[Vector2])
+	points.reverse()
+	var outline: RoofOutline = RoofOutline.of(PackedVector2Array(points))
+	check_equal(outline.stubs.size(), 4, "Strebepfeiler")
+	check_equal(outline.apse.size(), 5, "Ecken der Apsis")
+	check_equal(outline.ring.size(), 9, "Ecken der Wände")
+	var plan: RoofPlan = _plan(points, WorldTypes.RoofShape.GABLED)
+	check_near(_roof_height(plan, Vector2(11, 6)), 4.8, 0.05, "First über der Schiffsmitte")
+	check_near(_roof_height(plan, Vector2(11, 0.02)), 0.0, 0.05, "Gerade Traufe trotz Pfeilern")
+	check(_roof_height(plan, Vector2(24.5, 6)) > 0.3, "Dach über der Apsis")
+
+
+func test_shallow_steps_keep_the_eave_straight() -> void:
+	var outline: RoofOutline = RoofOutline.new()
+	outline.ring = [
+		Vector2(0, 8), Vector2(12, 8), Vector2(12, 0.4), Vector2(6, 0.4), Vector2(6, 0), Vector2(0, 0)
+	]
+	var cover: PackedVector2Array = outline.cover()
+	check_equal(cover.size(), 4, "Ecken")
+	check_near(RoofOutline.extent(cover, Vector2.RIGHT).size.y, 8.0, 0.01, "Tiefe")
+	check_near(Polygons.area(cover), 96.0, 0.1, "Fläche ohne Rücksprung")
+
+
+func test_round_tank_gets_a_cone() -> void:
+	var points: Array[Vector2] = []
+	for step: int in 16:
+		points.append(Vector2.from_angle(-step * TAU / 16.0) * 6.0)
+	var plan: RoofPlan = _plan(points, WorldTypes.RoofShape.GABLED)
+	check_equal(plan.pieces.size(), 16, "Dachflächen")
+	check(_roof_height(plan, Vector2.ZERO) > 1.0, "Spitze in der Mitte")
+	for step: int in 40:
+		var place: Vector2 = Vector2.from_angle(step * 0.41) * 5.7
+		if _roof_height(plan, place) < 0.0:
+			check(false, "Lücke bei %s" % place)
+			return
 
 
 func test_real_roofs_cover_their_buildings() -> void:

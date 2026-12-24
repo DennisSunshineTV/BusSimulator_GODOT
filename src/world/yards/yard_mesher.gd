@@ -321,9 +321,13 @@ func _add_rim(from: Vector2, to: Vector2, start: Vector2, end: Vector2, kerb: fl
 		var first: int = verge.vertices.size()
 		var normal: Vector3 = (a[5] - a[4]).cross(b[4] - a[4]).normalized()
 		normal = -normal if normal.y < 0.0 else normal
-		for point: Vector3 in [a[4], b[4], b[5], a[5]] as Array[Vector3]:
+		for corner: int in 4:
+			var side: PackedVector3Array = a if corner in [0, 3] else b
+			var point: Vector3 = side[4 if corner < 2 else 5]
 			verge.add_vertex(
-				point, normal, Vector2(point.x + _origin.x, point.z + _origin.z), Color(0.0, 1.0, 0.0)
+				point, normal,
+				Vector2(point.distance_to(side[4]), run.position.x + (0.0 if corner in [0, 3] else run.size.x)),
+				Color(0.0, 1.0, 0.0)
 			)
 		verge.add_triangle(first, first + 1, first + 2)
 		verge.add_triangle(first, first + 2, first + 3)

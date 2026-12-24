@@ -32,6 +32,8 @@ func add(model: BuildingModel) -> void:
 	_add_walls()
 	_add_gables()
 	_add_roof()
+	for stub: PackedVector2Array in model.plan.stubs:
+		_add_stub(stub)
 	for panel: BuildingModel.WallPanel in model.panels:
 		_add_panel(panel)
 	for chimney: Vector3 in model.chimneys:
@@ -81,6 +83,61 @@ func _add_walls() -> void:
 		along += wall.length
 
 
+## Strebepfeiler: gemauert bis unter die Traufe, oben schräg abgedeckt.
+func _add_stub(stub: PackedVector2Array) -> void:
+	const TALL: float = 0.8
+	const FALL: float = 1.1
+	var outline: PackedVector2Array = stub.duplicate()
+	if Polygons.is_clockwise(outline) != Polygons.is_clockwise(_model.plan.ring):
+		outline.reverse()
+	var bottom: float = _model.building.ground_height - _model.floor_height - _FOUNDATION
+	var tops: PackedVector3Array = []
+	for point: Vector2 in outline:
+		var away: float = INF
+		for index: int in _model.plan.ring.size():
+			away = minf(away, Geometry2D.get_closest_point_to_segment(
+				point, _model.plan.ring[index - 1], _model.plan.ring[index]
+			).distance_to(point))
+		tops.append(Vector3(point.x, _style.eaves * TALL - away * FALL, point.y))
+	var along: float = 0.0
+	for index: int in outline.size():
+		var from: Vector3 = tops[index]
+		var to: Vector3 = tops[(index + 1) % outline.size()]
+		var direction: Vector2 = (outline[(index + 1) % outline.size()] - outline[index]).normalized()
+		var length: float = Vector2(to.x - from.x, to.z - from.z).length()
+		var first: int = solids.vertices.size()
+		for corner: Vector3 in [
+			from, to, Vector3(to.x, bottom, to.z), Vector3(from.x, bottom, from.z)
+		] as Array[Vector3]:
+			var is_far: bool = corner.x == to.x and corner.z == to.z
+			solids.add_vertex(
+				_place(Vector2(corner.x, corner.z), corner.y), Vector3(direction.y, 0.0, -direction.x),
+				Vector2(along + (length if is_far else 0.0), corner.y), _style.wall_color
+			)
+		solids.add_triangle(first, first + 1, first + 2)
+		solids.add_triangle(first, first + 2, first + 3)
+		_finish(_style.wall_layer, _SHELTERED, _style.plinth)
+		along += length
+	var triangles: PackedInt32Array = Polygons.triangulate(outline)
+	for corner: int in range(0, triangles.size(), 3):
+		var a: Vector3 = tops[triangles[corner]]
+		var b: Vector3 = tops[triangles[corner + 1]]
+		var c: Vector3 = tops[triangles[corner + 2]]
+		var normal: Vector3 = (c - a).cross(b - a).normalized()
+		if normal.y < 0.0:
+			var swap: Vector3 = b
+			b = c
+			c = swap
+			normal = -normal
+		var first: int = solids.vertices.size()
+		for point: Vector3 in [a, b, c] as Array[Vector3]:
+			solids.add_vertex(
+				_place(Vector2(point.x, point.z), point.y), normal, Vector2(point.x, point.z), _style.trim_color
+			)
+		solids.add_triangle(first, first + 1, first + 2)
+	_finish(BuildingStyle.Layer.CONCRETE)
+
+
 ## Unter einem Giebel tropft keine Traufe.
 func _has_gable(wall: BuildingModel.Wall) -> bool:
 	for gable: PackedVector3Array in _model.plan.gables:
@@ -118,18 +175,18 @@ func _add_gables() -> void:
 
 
 func _add_roof() -> void:
-	for piece: RoofPlan.Piece in _model.plan.pieces:
+	for piece: RoofPiece in _model.plan.pieces:
 		_add_roof_piece(piece)
-	for wing: RoofPlan.Wing in _model.plan.wings:
+	for wing: RoofWing in _model.plan.wings:
 		_add_ridge(wing)
 	var is_flat: bool = _style.shape == WorldTypes.RoofShape.FLAT
 	for area: PackedVector2Array in _model.plan.flat_areas:
-		_add_flat(area, _style.eaves + (0.0 if is_flat else 0.06), true)
+		_add_flat(area, _style.eaves + (0.0 if is_flat else 0.06), true, not is_flat)
 	if is_flat:
 		_add_parapet()
 
 
-func _add_roof_piece(piece: RoofPlan.Piece) -> void:
+func _add_roof_piece(piece: RoofPiece) -> void:
 	var triangles: PackedInt32Array = Polygons.triangulate(piece.polygon)
 	var count: int = piece.polygon.size()
 	var normal: Vector3 = Vector3(-piece.gradient.x, 1.0, -piece.gradient.y).normalized()
@@ -164,7 +221,7 @@ func _add_roof_piece(piece: RoofPlan.Piece) -> void:
 
 
 ## Stirnbretter rund um das Dachstück, außer am First.
-func _add_fascia(piece: RoofPlan.Piece, top: int) -> void:
+func _add_fascia(piece: RoofPiece, top: int) -> void:
 	var count: int = piece.polygon.size()
 	var turn: float = 0.0
 	for index: int in count:
@@ -185,7 +242,7 @@ func _add_fascia(piece: RoofPlan.Piece, top: int) -> void:
 
 
 ## Anfang und Ende des Firsts, gemessen ab der Flügelmitte.
-static func ridge_span(wing: RoofPlan.Wing, style: BuildingStyle) -> Vector2:
+static func ridge_span(wing: RoofWing, style: BuildingStyle) -> Vector2:
 	if wing.hipped:
 		var half: float = maxf(wing.half_length - wing.half_width, 0.0)
 		return Vector2(-half, half)
@@ -195,7 +252,7 @@ static func ridge_span(wing: RoofPlan.Wing, style: BuildingStyle) -> Vector2:
 	)
 
 
-func _add_ridge(wing: RoofPlan.Wing) -> void:
+func _add_ridge(wing: RoofWing) -> void:
 	if _style.shape == WorldTypes.RoofShape.SHED or not _style.is_tiled():
 		return
 	var span: Vector2 = ridge_span(wing, _style)
@@ -212,14 +269,19 @@ func _add_ridge(wing: RoofPlan.Wing) -> void:
 	)
 
 
-func _add_flat(area: PackedVector2Array, height: float, upward: bool) -> void:
+## Zwischen geneigten Dächern liegt statt Kies ein Zinkblech ([param is_metal]).
+func _add_flat(
+	area: PackedVector2Array, height: float, upward: bool, is_metal: bool = false
+) -> void:
+	const ZINC: Color = Color(0.3, 0.31, 0.33)
 	var first: int = solids.vertices.size()
+	var color: Color = _style.roof_color if upward else _style.trim_color
 	for point: Vector2 in area:
 		solids.add_vertex(
-			_place(point, height), Vector3.UP if upward else Vector3.DOWN, point,
-			_style.roof_color if upward else _style.trim_color
+			_place(point, height), Vector3.UP if upward else Vector3.DOWN, point, ZINC if is_metal else color
 		)
-	_finish(BuildingStyle.Layer.FLAT_ROOF if upward else BuildingStyle.Layer.SHEET_METAL)
+	var is_sheet: bool = is_metal or not upward
+	_finish(BuildingStyle.Layer.SHEET_METAL if is_sheet else BuildingStyle.Layer.FLAT_ROOF)
 	var triangles: PackedInt32Array = Polygons.triangulate(area)
 	for index: int in range(0, triangles.size(), 3):
 		var a: int = triangles[index]
@@ -353,7 +415,7 @@ func _add_dormer(dormer: BuildingModel.Dormer) -> void:
 		_place(right_front, low), _place(right_front, low),
 		Rect2(0.0, 0.0, 1.0, 1.0), _style.roof_layer, _style.roof_color
 	)
-	var piece: RoofPlan.Piece = RoofPlan.Piece.new()
+	var piece: RoofPiece = RoofPiece.new()
 	var front: Vector2 = out * 0.25
 	var wide: Vector2 = right * (half + 0.18)
 	piece.polygon = [

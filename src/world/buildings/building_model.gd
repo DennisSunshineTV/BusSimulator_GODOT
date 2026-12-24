@@ -155,6 +155,30 @@ func _create_walls(index: WorldIndex) -> void:
 		floor_height = ground_at(front.point(front.length * 0.5, 0.6)) + 0.06
 
 
+## Freie Abschnitte einer Wand zwischen ihren Strebepfeilern, jeweils von–bis.
+func gaps_between_stubs(wall: Wall) -> Array[Vector2]:
+	const TOUCHING: float = 0.25
+	var stubs: Array[Vector2] = []
+	for stub: PackedVector2Array in plan.stubs:
+		var span: Vector2 = Vector2(INF, -INF)
+		for point: Vector2 in stub:
+			if absf((point - wall.from).dot(wall.normal)) < TOUCHING:
+				var along: float = (point - wall.from).dot(wall.direction)
+				span = Vector2(minf(span.x, along), maxf(span.y, along))
+		if span.y > 0.0 and span.x < wall.length:
+			stubs.append(span)
+	stubs.sort()
+	var gaps: Array[Vector2] = []
+	var from: float = 0.0
+	for span: Vector2 in stubs:
+		if span.x > from:
+			gaps.append(Vector2(from, span.x))
+		from = maxf(from, span.y)
+	if wall.length > from:
+		gaps.append(Vector2(from, wall.length))
+	return gaps
+
+
 ## Ob an dieser Wandstelle ein Nachbargebäude anschließt.
 func is_blocked(wall: Wall, along: float, height: float) -> bool:
 	var probe: Vector2 = wall.point(along, 0.6)

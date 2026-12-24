@@ -96,7 +96,7 @@ var _library: MaterialLibrary = MaterialLibrary.shared()
 ## Setzt voraus, dass [method MaterialLibrary.build] abgeschlossen ist.
 func create(world: WorldData) -> void:
 	if _ground_arrays.is_empty():
-		_ground_arrays = _library.create_texture_arrays(GROUND_SURFACES)
+		_ground_arrays = _library.create_texture_arrays(_terrain_surfaces())
 		_facade_arrays = _library.create_texture_arrays(_FACADE_SURFACES)
 		for id: StringName in _FACADE_SURFACES:
 			var tone: float = 1.0 if id in _COLORED_SURFACES else 1.0 / _library.mean_luminance(id)
@@ -198,10 +198,17 @@ func _create_terrain(world: WorldData) -> void:
 	terrain.set_shader_parameter(&"map_origin", world.grid_origin)
 	terrain.set_shader_parameter(&"map_step", world.grid_step)
 	var tiles: PackedFloat32Array = []
-	for id: StringName in GROUND_SURFACES:
+	for id: StringName in _terrain_surfaces():
 		tiles.append(_library.tile_size_of(id))
 	terrain.set_shader_parameter(&"tile_sizes", tiles)
 	terrain.set_shader_parameter(&"ground_colors", ground_colors())
+
+
+## Alle Bodenarten, dahinter der Bruchstein für Stützmauern steiler Böschungen.
+static func _terrain_surfaces() -> Array[StringName]:
+	var result: Array[StringName] = GROUND_SURFACES.duplicate()
+	result.append(SurfaceRecipes.STONE_WALL)
+	return result
 
 
 ## Mittlere Farbe je Bodenart, linear.
