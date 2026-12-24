@@ -4,6 +4,8 @@ shader_type spatial;
 #include "res://src/rendering/weather/surface.gdshaderinc"
 
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
+// Farben der Feldfrüchte, siehe CropTable.
+uniform sampler2D crop_table : filter_nearest, repeat_disable;
 
 varying vec3 world_position;
 
@@ -32,16 +34,17 @@ void fragment() {
 		}
 	}
 	float kind = hash2(owner + 7.3).x;
-	vec3 color = vec3(0.13, 0.16, 0.05);
-	if (kind < 0.3) {
-		color = vec3(0.045, 0.07, 0.025);
-	} else if (kind < 0.55) {
-		color = vec3(0.3, 0.24, 0.11);
-	} else if (kind < 0.72) {
-		color = vec3(0.15, 0.1, 0.06);
-	}
 	bool is_forest = kind < 0.3;
-	color = wither(color, season_state.z);
+	bool is_field = kind > 0.48;
+	vec3 color = is_forest ? vec3(0.045, 0.07, 0.025) : vec3(0.075, 0.09, 0.03);
+	if (is_field) {
+		// Untere drei Bit: Frucht 1 bis 7, darüber die Variante.
+		int crop = 1 + int(hash2(owner + 2.9).x * 6.99);
+		vec4 look = texelFetch(crop_table, ivec2(0, crop + int(kind * 40.0) % 4 * 8), 0);
+		color = mix(vec3(0.13, 0.09, 0.057), look.rgb, look.a);
+	} else if (!is_forest) {
+		color = wither(color, season_state.z);
+	}
 	color *= mix(0.75, 1.2, texture(macro_noise, world_position.xz / 700.0).r);
 	color *= mix(1.0, 0.7, ground_weather.x);
 	ALBEDO = mix(color, SNOW_COLOR, ground_weather.z * (is_forest ? 0.25 : 0.92));

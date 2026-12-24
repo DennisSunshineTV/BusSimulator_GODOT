@@ -1,5 +1,5 @@
 // Großflächige Farbunterschiede des Bodens. Gelände und Bodenpflanzen rechnen gleich, damit
-// Halme nicht vor ihrer eigenen Wiese auffallen.
+// Halme nicht vor ihrer eigenen Wiese auffallen. Braucht season_state aus surface.gdshaderinc.
 
 const int GROUND_MEADOW = 0;
 const int GROUND_LAWN = 1;
@@ -21,8 +21,10 @@ vec3 ground_tone(int kind, vec2 broad, vec2 medium) {
 	if (kind == GROUND_MEADOW || kind == GROUND_LAWN) {
 		// Trockene, gelbliche Stellen wechseln mit sattem Grün.
 		float dry = smoothstep(0.4, 0.72, medium.g * 0.6 + broad.g * 0.4);
-		vec3 patchy = mix(vec3(0.86, 0.95, 0.84), vec3(1.5, 1.14, 0.92), dry);
-		tone *= mix(vec3(1.0), patchy, kind == GROUND_MEADOW ? 0.85 : 0.45);
+		vec3 patchy = mix(vec3(0.76, 0.98, 0.74), vec3(1.3, 1.12, 0.86), dry);
+		tone *= mix(vec3(1.0), patchy, kind == GROUND_MEADOW ? 0.9 : 0.5);
+		// Frisches Maigrün.
+		tone *= mix(vec3(1.0), vec3(0.76, 1.1, 0.66), season_state.w);
 	}
 	return tone;
 }

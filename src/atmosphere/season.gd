@@ -33,6 +33,11 @@ static func dormancy(day: int) -> float:
 	return maxf(smoothstep(290.0, 340.0, day), 1.0 - smoothstep(60.0, 105.0, day))
 
 
+## Frisches Grün junger Wiesen im späten Frühjahr.
+static func freshness(day: int) -> float:
+	return smoothstep(92.0, 120.0, day) * (1.0 - smoothstep(140.0, 178.0, day))
+
+
 ## Mittlere Tagestemperatur in Grad Celsius.
 static func mean_temperature(day: int) -> float:
 	return 10.3 - 9.2 * cos(TAU * (day - 18) / DAYS_PER_YEAR)

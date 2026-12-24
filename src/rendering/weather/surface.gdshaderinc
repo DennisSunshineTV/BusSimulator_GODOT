@@ -4,7 +4,7 @@
 global uniform vec4 ground_weather;
 // Regenstärke, Schneefall.
 global uniform vec4 falling_weather;
-// Laubanteil, Herbstfärbung, Winterruhe von Gras und Kraut.
+// Laubanteil, Herbstfärbung, Winterruhe von Gras und Kraut, frisches Grün im Frühjahr.
 global uniform vec4 season_state;
 
 const vec3 SNOW_COLOR = vec3(0.8, 0.84, 0.9);

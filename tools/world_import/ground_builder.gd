@@ -9,9 +9,6 @@ const _SLOPE_WIDTH: float = 12.0
 const _CORE_WEIGHT: float = 1000.0
 const _BRIDGE_CLEARANCE: float = 0.5
 const _STREAM_DEPTH: float = 0.9
-const _FIELD_KINDS: Array[WorldTypes.Ground] = [
-	WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FIELD_SOIL, WorldTypes.Ground.FIELD_STUBBLE
-]
 ## Später Genanntes überdeckt Früheres.
 const _LAYERS: Array[Dictionary] = [
 	{"landuse": ["residential", "farmyard", "cemetery", "religious", "allotments"],
@@ -215,7 +212,7 @@ static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
 		return WorldTypes.Ground.ROCK
 	match area.tag("landuse"):
 		"farmland":
-			return _FIELD_KINDS[posmod(area.id, _FIELD_KINDS.size())]
+			return WorldTypes.Ground.FIELD_CROP
 		"forest":
 			return WorldTypes.Ground.FOREST
 		"industrial", "commercial", "retail", "railway", "construction", "landfill":

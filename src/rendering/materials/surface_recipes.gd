@@ -43,7 +43,8 @@ const SPRIG_THUJA: StringName = &"sprig_thuja"
 ## Bodenpflanzen in der Reihenfolge von [enum HerbPlan.Kind].
 const HERBS: Array[StringName] = [
 	&"herb_meadow", &"herb_lawn", &"herb_wheat", &"herb_daisy", &"herb_dandelion", &"herb_poppy",
-	&"herb_fern",
+	&"herb_fern", &"herb_sprout", &"herb_barley", &"herb_rapeseed", &"herb_pods", &"herb_maize",
+	&"herb_beet", &"herb_potato",
 ]
 ## Endung der unbelaubten Fassung eines Laubzweigs.
 const BARE: String = "_bare"
@@ -259,20 +260,21 @@ static func _sprig(
 
 ## Gräser, Getreide, Blumen und Farn der Bodendecke.
 static func _herbs() -> Array[SurfaceRecipe]:
-	var blossoms: Array[Color] = [
-		Color.WHITE, Color.WHITE, Color.WHITE, Color(0.95, 0.94, 0.9), Color(0.96, 0.8, 0.12),
-		Color(0.8, 0.14, 0.08), Color.WHITE,
-	]
+	var blossoms: Dictionary[HerbPlan.Kind, Color] = {
+		HerbPlan.Kind.DAISY: Color(0.95, 0.94, 0.9), HerbPlan.Kind.DANDELION: Color(0.96, 0.8, 0.12),
+		HerbPlan.Kind.POPPY: Color(0.8, 0.14, 0.08), HerbPlan.Kind.RAPESEED: Color(0.97, 0.84, 0.05),
+	}
 	var list: Array[SurfaceRecipe] = []
-	for kind: int in HERBS.size():
+	for number: int in HERBS.size():
+		var kind: HerbPlan.Kind = number as HerbPlan.Kind
 		var dark: Color = Color(0.2, 0.28, 0.1)
 		var light: Color = Color(0.4, 0.48, 0.2)
 		if kind == HerbPlan.Kind.FERN:
 			dark = Color(0.17, 0.27, 0.08)
 			light = Color(0.34, 0.45, 0.16)
-		var plan: HerbPlan = HerbPlan.new(kind as HerbPlan.Kind)
+		var plan: HerbPlan = HerbPlan.create(kind)
 		var recipe: SurfaceRecipe = _recipe(HERBS[kind], "sprig", plan.size, 0.03).with_colors([
-			dark, light, Color(0.36, 0.3, 0.2), blossoms[kind], Color(0.7, 0.6, 0.36)
+			dark, light, Color(0.36, 0.3, 0.2), blossoms.get(kind, Color.WHITE), Color(0.7, 0.6, 0.36)
 		]).with_resolution(512)
 		recipe.cavity = 0.4
 		list.append(recipe.with_parts(plan.grow(hash(HERBS[kind]))))

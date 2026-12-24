@@ -40,7 +40,8 @@ func build_surface(tile: Vector2i) -> SurfaceBuilder:
 			# Am Rand der Welt enden angeschnittene Kacheln genau auf der Grenze.
 			var place: Vector2 = (origin + Vector2(column, row) * spacing).clamp(bounds.position, bounds.end)
 			var local: Vector2 = place - origin
-			builder.add_vertex(Vector3(local.x, _height(x, y), local.y), normal, place, Color.BLACK)
+			var color: Color = Color(0.0, 0.0, 1.0) if _is_open_field(x, y) else Color.BLACK
+			builder.add_vertex(Vector3(local.x, _height(x, y), local.y), normal, place, color)
 	for row: int in cells:
 		for column: int in cells:
 			var corner: int = row * row_size + column
@@ -64,6 +65,19 @@ func instantiate(data: Variant) -> Node3D:
 	if _stride > 2:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return node
+
+
+## Ob ringsum nur Acker liegt. Dort darf der Shader das Gelände auf Bestandshöhe heben, ohne
+## Straßen zu verschütten.
+func _is_open_field(x: int, y: int) -> bool:
+	if x < _stride or y < _stride or x >= _world.grid_size.x - _stride or y >= _world.grid_size.y - _stride:
+		return false
+	var step: int = maxi(1, floori(_stride * 0.5))
+	for dy: int in range(-_stride, _stride + 1, step):
+		for dx: int in range(-_stride, _stride + 1, step):
+			if _world.ground[(y + dy) * _world.grid_size.x + x + dx] != WorldTypes.Ground.FIELD_CROP:
+				return false
+	return true
 
 
 ## Grobe Stufen nehmen unter Straßen den tiefsten Punkt, damit das Gelände aus der

@@ -246,7 +246,7 @@ func publish() -> void:
 	)
 	_set_global(&"falling_weather", Vector4(weather.rain, weather.snowfall, 0.0, 0.0))
 	_set_global(&"season_state", Vector4(
-		Season.leaf_share(day), Season.autumn_color(day), Season.dormancy(day), 0.0
+		Season.leaf_share(day), Season.autumn_color(day), Season.dormancy(day), Season.freshness(day)
 	))
 	_set_global(&"town_lights", Vector4(lamp_level(), lit_share(), hours, 0.0))
 	_set_global(&"wind", _WIND_DIRECTION * weather.wind)

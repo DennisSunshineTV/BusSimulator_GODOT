@@ -62,10 +62,10 @@ func test_growth_is_deterministic() -> void:
 func test_plant_parts_stay_inside_their_image() -> void:
 	for id: StringName in SurfaceRecipes.HERBS:
 		var kind: HerbPlan.Kind = SurfaceRecipes.HERBS.find(id) as HerbPlan.Kind
-		var plan: HerbPlan = HerbPlan.new(kind)
+		var plan: HerbPlan = HerbPlan.create(kind)
 		var parts: PackedFloat32Array = plan.grow(3)
 		check(parts.size() > 20 * PartPlan.FLOATS_PER_PART, "%s hat genug Teile" % id)
-		check(parts == HerbPlan.new(kind).grow(3), "%s wächst immer gleich" % id)
+		check(parts == HerbPlan.create(kind).grow(3), "%s wächst immer gleich" % id)
 		var frame: Rect2 = Rect2(Vector2.ZERO, Vector2(plan.size, plan.size))
 		for at: int in range(0, parts.size(), PartPlan.FLOATS_PER_PART):
 			var tip: Vector2 = Vector2(parts[at + 2], parts[at + 3])

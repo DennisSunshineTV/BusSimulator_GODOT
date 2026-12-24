@@ -6,9 +6,10 @@ render_mode cull_disabled;
 #include "wind.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/world/terrain/ground_tone.gdshaderinc"
+#include "res://src/world/fields/fields.gdshaderinc"
 
 const int KINDS = 10;
-const int PLANTS = 7;
+const int PLANTS = 14;
 // Reihenfolge wie HerbPlan.Kind.
 const int MEADOW = 0;
 const int LAWN = 1;
@@ -17,6 +18,8 @@ const int DAISY = 3;
 const int DANDELION = 4;
 const int POPPY = 5;
 const int FERN = 6;
+const int RAPESEED = 9;
+const int MAIZE = 11;
 // Werte wie GroundDetail.
 const int COVER_VERGE = 1;
 const int COVER_PAVED = 2;
@@ -40,8 +43,6 @@ uniform vec3 ground_colors[KINDS];
 // Kantenlänge des Bildes in Metern und genutzter Anteil seiner Höhe.
 uniform float plant_sizes[PLANTS];
 uniform float plant_crops[PLANTS];
-uniform vec2 map_origin;
-uniform float map_step = 4.0;
 uniform float spacing = 0.3;
 // Der Ring beginnt bei "inner" und endet bei "reach".
 uniform float inner = 0.0;
@@ -52,6 +53,8 @@ varying flat float plant;
 varying flat vec3 ground_normal;
 varying flat float brightness;
 varying float height_share;
+// Winterruhe; Feldfrüchte folgen stattdessen dem Anbaukalender.
+varying flat float rests;
 
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -109,6 +112,8 @@ void vertex() {
 
 	float growing = (1.0 - season_state.z) * (1.0 - season_state.y);
 	int kind = MEADOW;
+	Crop crop;
+	bool is_field = false;
 	float size = 0.0;
 	float lean = 0.18;
 	float own_color = 0.0;
@@ -130,17 +135,24 @@ void vertex() {
 			size = kind == DAISY ? 0.3 : 0.4;
 		}
 	} else if (ground == GROUND_CROP) {
-		// Im Winter steht nur die junge Saat.
-		kind = season_state.z > 0.5 ? LAWN : WHEAT;
-		size = season_state.z > 0.5 ? 1.3 : mix(0.8, 0.95, medium.r);
-		if (choice < 0.05 * smoothstep(0.55, 0.7, drifts.r) * growing) {
-			kind = POPPY;
-			size = 1.35;
+		Field field = field_at(place);
+		crop = crop_of(field.row);
+		if (field.row > 0) {
+			if (crop.spacing > 0.4) {
+				// Hackfrüchte stehen in Reihen.
+				float to_row = (floor(field.frame.y / crop.spacing) + 0.5) * crop.spacing - field.frame.y;
+				place += vec2(-field.along.y, field.along.x) * to_row;
+			}
+			kind = crop.plant;
+			size = choice < crop.share ? crop.height / (plant_sizes[kind] * plant_crops[kind]) : 0.0;
+			size *= crop.tracks > 0.4 && track_distance(field.frame.y) < 0.24 ? 0.0 : mix(0.92, 1.08, medium.r);
+			lean = kind == LAWN ? 0.02 : 0.1;
+			own_color = kind == RAPESEED ? 1.0 : 0.0;
+			if (second < 0.05 * smoothstep(0.55, 0.7, drifts.r) * growing && kind == WHEAT) {
+				kind = POPPY;
+				size = 1.35;
+			}
 		}
-	} else if (ground == GROUND_STUBBLE) {
-		kind = LAWN;
-		size = choice < 0.75 ? 1.5 : 0.0;
-		lean = 0.02;
 	} else if (ground == GROUND_FOREST) {
 		own_color = 1.0;
 		if (choice < 0.3 * smoothstep(0.48, 0.62, drifts.g)) {
@@ -154,15 +166,27 @@ void vertex() {
 		size = choice < 0.12 ? 0.6 : 0.0;
 	}
 	size = cover == COVER_PAVED ? 0.0 : size;
-	size *= mix(0.75, 1.25, hash(cell + 307.0));
+	is_field = ground == GROUND_CROP && size > 0.0 && kind != POPPY;
+	size *= is_field ? mix(0.9, 1.1, hash(cell + 307.0)) : mix(0.75, 1.25, hash(cell + 307.0));
 	float away = distance(place, CAMERA_POSITION_WORLD.xz);
-	size *= 1.0 - smoothstep(reach * 0.7, reach, away);
-	size *= inner > 0.0 ? smoothstep(inner * 0.7, inner, away) * 1.2 : 1.0;
+	float share = 1.0 - smoothstep(reach * 0.7, reach, away);
+	share *= inner > 0.0 ? smoothstep(inner * 0.7, inner, away) : 1.0;
+	if (is_field) {
+		// Im Bestand wechseln einzelne Büschel, sonst sänke er zwischen den Ringen ein.
+		share = clamp((share * 1.25 - hash(cell + 401.0)) * 5.0, 0.0, 1.0);
+	}
+	size *= share * (inner > 0.0 && !is_field ? 1.2 : 1.0);
 	// Winterruhe und Schnee drücken die Pflanzen nieder.
-	size *= mix(1.0, 0.7, season_state.z) * (1.0 - 0.25 * ground_weather.z);
+	size *= (is_field ? 1.0 : mix(1.0, 0.7, season_state.z)) * (1.0 - 0.25 * ground_weather.z);
 
-	vec3 color = mix(ground_colors[ground] / plant_colors[kind], vec3(1.0), own_color);
-	color *= ground_tone(ground, broad, medium) * mix(0.85, 1.15, second);
+	vec3 wanted = is_field ? crop.color : ground_colors[ground];
+	vec3 color = mix(wanted / plant_colors[kind], vec3(1.0), own_color);
+	if (is_field) {
+		color *= mix(0.84, 1.14, broad.r) * mix(0.9, 1.1, medium.r) * mix(0.85, 1.15, second);
+	} else {
+		color *= ground_tone(ground, broad, medium) * mix(0.85, 1.15, second);
+	}
+	rests = is_field ? 0.0 : season_state.z;
 	if (kind == FERN) {
 		color = mix(color, vec3(1.5, 0.62, 0.3), max(season_state.z, season_state.y * 0.7));
 	}
@@ -204,7 +228,7 @@ void fragment() {
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(plants, 0).xy);
 
 	vec3 color = leaf.rgb * mix(tint, vec3(brightness), clamp(own * 2.0, 0.0, 1.0));
-	color = wither(color, season_state.z);
+	color = wither(color, rests);
 	color = mix(color, SNOW_COLOR, ground_weather.z * mix(0.15, 0.5, height_share));
 	// Zwischen den Halmen dringt wenig Licht zum Boden.
 	float light = mix(0.45, 1.0, smoothstep(0.0, 0.6, height_share));

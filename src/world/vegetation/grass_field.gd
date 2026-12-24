@@ -63,6 +63,7 @@ const _BLEND: float = 0.7
 
 var _near: Ring
 var _far: Ring
+var _terrain: ShaderMaterial
 
 
 func _init(world: WorldData, materials: WorldMaterials, detail: GroundDetailLayer) -> void:
@@ -71,12 +72,11 @@ func _init(world: WorldData, materials: WorldMaterials, detail: GroundDetailLaye
 	var plant_colors: PackedVector3Array = []
 	for id: StringName in SurfaceRecipes.HERBS:
 		plant_colors.append(_light_of(library.average_of(id)))
-	var ground_colors: PackedVector3Array = []
-	for id: StringName in WorldMaterials.GROUND_SURFACES:
-		ground_colors.append(_light_of(library.average_of(id)))
 	var shared: Dictionary[StringName, Variant] = {
 		&"height_map": _create_height_map(world),
 		&"ground_map": materials.ground_map,
+		&"field_map": materials.field_map,
+		&"crop_table": materials.crops.texture,
 		&"detail_map": detail.texture,
 		&"lift_map": detail.texture,
 		&"macro_noise": MacroNoise.shared(),
@@ -86,10 +86,11 @@ func _init(world: WorldData, materials: WorldMaterials, detail: GroundDetailLaye
 		&"plants": WorldMaterials.herb_arrays[0],
 		&"plant_details": WorldMaterials.herb_arrays[2],
 		&"plant_colors": plant_colors,
-		&"ground_colors": ground_colors,
+		&"ground_colors": materials.ground_colors(),
 		&"plant_sizes": HerbPlan.SIZES,
 		&"plant_crops": HerbPlan.CROPS,
 	}
+	_terrain = materials.terrain
 	_near = Ring.new("Nah", shared)
 	_far = Ring.new("Fern", shared)
 	add_child(_near)
@@ -110,6 +111,7 @@ func _process(_delta: float) -> void:
 
 func _apply_profile(profile: GraphicsProfile) -> void:
 	visible = profile.grass_distance > 0.0
+	_terrain.set_shader_parameter(&"plant_reach", maxf(profile.grass_distance, 1.0))
 	if not visible:
 		return
 	var border: float = profile.grass_distance * _NEAR_SHARE

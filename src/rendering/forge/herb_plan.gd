@@ -1,13 +1,23 @@
 class_name HerbPlan
 extends PartPlan
-## Büschel aus Gras, Getreide, Blumen oder Farn für die Bodendecke.
+## Büschel aus Gras, Blumen oder Farn für die Bodendecke. Feldfrüchte wachsen in [CropPlan].
 
-enum Kind { MEADOW, LAWN, WHEAT, DAISY, DANDELION, POPPY, FERN }
+enum Kind {
+	MEADOW, LAWN, WHEAT, DAISY, DANDELION, POPPY, FERN, SPROUT, BARLEY, RAPESEED, PODS, MAIZE, BEET,
+	POTATO
+}
 
 ## Kantenlänge des Bildes je Art.
-const SIZES: PackedFloat32Array = [0.62, 0.3, 0.95, 0.5, 0.36, 0.6, 0.85]
+const SIZES: PackedFloat32Array = [
+	0.62, 0.3, 0.95, 0.5, 0.36, 0.6, 0.85, 0.5, 0.95, 1.4, 1.4, 2.5, 0.6, 0.6
+]
 ## Genutzter Anteil der Bildhöhe je Art.
-const CROPS: PackedFloat32Array = [1.0, 0.36, 1.0, 1.0, 1.0, 1.0, 1.0]
+const CROPS: PackedFloat32Array = [
+	1.0, 0.36, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0
+]
+const _FIELD_KINDS: Array[Kind] = [
+	Kind.WHEAT, Kind.SPROUT, Kind.BARLEY, Kind.RAPESEED, Kind.PODS, Kind.MAIZE, Kind.BEET, Kind.POTATO
+]
 
 var kind: Kind
 
@@ -15,6 +25,10 @@ var kind: Kind
 func _init(p_kind: Kind) -> void:
 	kind = p_kind
 	size = SIZES[kind]
+
+
+static func create(p_kind: Kind) -> HerbPlan:
+	return CropPlan.new(p_kind) if p_kind in _FIELD_KINDS else HerbPlan.new(p_kind)
 
 
 func grow(seed_value: int) -> PackedFloat32Array:
@@ -29,10 +43,6 @@ func grow(seed_value: int) -> PackedFloat32Array:
 			_add_blades(120, Vector2(0.03, 0.095), 0.0013, 0.06)
 			for leaf: int in 9:
 				_add_clover(_random.randf_range(0.02, 0.045))
-		Kind.WHEAT:
-			_add_blades(26, Vector2(0.3, 0.62), 0.0042, 0.5)
-			for stem: int in 17:
-				_add_ear(_random.randf_range(0.66, 0.86))
 		Kind.DAISY:
 			_add_blades(34, Vector2(0.1, 0.3), 0.0019, 0.1)
 			for stem: int in 9:
@@ -113,30 +123,6 @@ func _add_panicle(length: float) -> void:
 				0.05 + _random.randf() * 0.01, Vector2.ZERO, _random.randf_range(0.8, 1.15),
 				DRY if is_ripe else 1.0
 			)
-
-
-## Weizenhalm mit Ähre und kurzen Grannen.
-func _add_ear(length: float) -> void:
-	var tip: Vector2 = _add_stem(length, 0.0017, DRY)
-	if not tip.is_finite():
-		return
-	var heading: float = _UP + _random.randf_range(-0.35, 0.35)
-	var end: Vector2 = tip + Vector2.from_angle(heading) * 0.075
-	if not _is_inside(end):
-		return
-	for grain: int in 16:
-		var share: float = grain / 15.0
-		var side: float = 1.0 if grain % 2 == 0 else -1.0
-		var root: Vector2 = tip.lerp(end, share)
-		var out: Vector2 = Vector2.from_angle(heading + side * 0.42)
-		_add(
-			Shape.OVAL, root, root + out * 0.0135, 0.0034, 0.06 + share * 0.004, Vector2(0.0, side * 0.3),
-			_random.randf_range(0.88, 1.18), DRY
-		)
-		var awn: Vector2 = root + out * 0.012
-		var awn_end: Vector2 = awn + Vector2.from_angle(heading + side * 0.2) * 0.02
-		if _is_inside(awn_end):
-			_add(Shape.BLADE, awn, awn_end, 0.0016, 0.058, Vector2(0.0, 0.0006), 1.1, DRY)
 
 
 func _add_flower(length: float, radius: float, petals: float, center: float) -> void:

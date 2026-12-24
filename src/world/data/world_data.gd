@@ -3,7 +3,7 @@ extends Resource
 ## Vollständige Beschreibung der Spielwelt, erzeugt von [code]tools/world_import[/code].
 
 const PATH: String = "res://data/world/ochtendung_bassenheim.res"
-const FORMAT_VERSION: int = 1
+const FORMAT_VERSION: int = 2
 ## Von den Lizenzen der Quelldaten verlangte Nennung.
 const ATTRIBUTION: String = (
 	"Kartendaten © OpenStreetMap-Mitwirkende (ODbL 1.0, openstreetmap.org/copyright)\n"
@@ -25,6 +25,8 @@ const ATTRIBUTION: String = (
 @export var height_base: float
 ## Bodenart ([enum WorldTypes.Ground]) je Rasterpunkt; Bit 7: überbaut.
 @export var ground: PackedByteArray
+## Reihenrichtung und Frucht der Äcker, zwei Byte je Rasterpunkt, siehe [FieldCode].
+@export var fields: PackedByteArray
 ## Grobes Gelände der weiteren Umgebung für den Horizont.
 @export var horizon_heights: PackedFloat32Array
 @export var horizon_origin: Vector2

@@ -36,6 +36,7 @@ func prepare(progress: LoadProgress) -> void:
 	)
 	await MaterialLibrary.shared().build(surfaces, get_tree())
 	_materials.create(data)
+	_materials.crops.apply(Atmosphere.day)
 	MaterialLibrary.shared().release_images()
 	progress.report(_MATERIAL_SHARE, "Bäume wachsen")
 	_library = await VegetationLibrary.build(get_tree())
@@ -66,6 +67,10 @@ func prepare(progress: LoadProgress) -> void:
 	if drive != null:
 		drive.begin()
 	Atmosphere.is_running = not LaunchOptions.current().is_automated()
+
+
+func _process(_delta: float) -> void:
+	_materials.crops.apply(Atmosphere.day)
 
 
 ## Im Bus regnet und schneit es nicht.

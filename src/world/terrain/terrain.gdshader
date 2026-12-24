@@ -1,9 +1,11 @@
 shader_type spatial;
 // Gelände: mischt Bodenarten aus einer Weltkarte mit unregelmäßigen Rändern.
-// COLOR.r erzwingt Schotter, COLOR.g bewächst das Bankett auch neben Äckern mit Gras.
+// COLOR.r erzwingt Schotter, COLOR.g bewächst das Bankett auch neben Äckern mit Gras,
+// COLOR.b erlaubt, das Gelände in der Ferne auf die Höhe des Getreides zu heben.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "ground_tone.gdshaderinc"
+#include "res://src/world/fields/fields.gdshaderinc"
 
 const int GROUND_COUNT = 10;
 
@@ -12,16 +14,27 @@ uniform sampler2DArray normal_maps : hint_normal, filter_linear_mipmap_anisotrop
 uniform sampler2DArray orm_maps : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ground_map : filter_nearest, repeat_disable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
-uniform vec2 map_origin;
-uniform float map_step = 4.0;
 uniform float tile_sizes[GROUND_COUNT];
+// Mittlere Farbe je Bodenart, linear.
+uniform vec3 ground_colors[GROUND_COUNT];
 
 varying vec3 world_position;
 varying vec3 world_normal;
+// Anteil der Bestandshöhe, um den das Gelände hier angehoben ist.
+varying float raised;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	raised = 0.0;
+	if (COLOR.b > 0.5) {
+		// Auch die Schattenkarte misst ab dem Betrachter, sonst läge das Feld im eigenen Schatten.
+		float away = distance(world_position.xz, MAIN_CAM_INV_VIEW_MATRIX[3].xz);
+		raised = smoothstep(plant_reach * 0.55, plant_reach * 0.85, away);
+		float height = crop_height(world_position.xz) * 0.94;
+		VERTEX.y += height * raised;
+		world_position.y += height * raised;
+	}
 }
 
 int ground_at(ivec2 cell, bool is_verge) {
@@ -69,6 +82,76 @@ void add_ground(
 	}
 	albedo += weight * color * tone;
 	orm += weight * surface;
+}
+
+// Lichtdurchlass zwischen Reihen und Fahrgassen: Anteil des Bodens unter Blättern.
+float crop_cover(Crop crop, vec2 frame, vec2 fine, float blur) {
+	float cover = crop.cover;
+	if (cover > 0.0 && cover < 0.99 || crop.spacing > 0.4) {
+		// Abstand zur Reihe, 0 auf der Reihe und 1 in der Mitte dazwischen.
+		float off = abs(fract(frame.y / crop.spacing) - 0.5) * 2.0;
+		off = 1.0 - off + (fine.r - 0.5) * 0.5;
+		float soft = 0.08 + blur / crop.spacing;
+		float rows = 1.0 - smoothstep(cover - soft, cover + soft, off);
+		cover = mix(rows, cover, smoothstep(0.2, 0.55, soft));
+	}
+	float track = 1.0 - smoothstep(0.16, 0.26 + blur, track_distance(frame.y) + (fine.g - 0.5) * 0.12);
+	return cover * (1.0 - track * crop.tracks * 0.9 / (1.0 + blur * 2.2));
+}
+
+// Acker: bearbeiteter Boden oder Stoppel, darüber der Bestand.
+void add_field(
+	float weight, vec2 position, vec2 step_x, vec2 step_y, vec2 broad, vec2 medium, vec2 fine,
+	float far, float calm, float away, inout vec3 albedo, inout vec2 bump, inout vec3 orm
+) {
+	if (weight < 0.004) {
+		return;
+	}
+	Field field = field_at(position);
+	if (field.row == 0) {
+		add_ground(
+			GROUND_MEADOW, weight, position, step_x, step_y, medium.g, far, calm,
+			ground_tone(GROUND_MEADOW, broad, medium), albedo, bump, orm
+		);
+		return;
+	}
+	Crop crop = crop_of(field.row);
+	// Furchen und Stoppelreihen der Texturen laufen entlang ihrer zweiten Achse.
+	vec2 across = vec2(-field.along.y, field.along.x);
+	mat2 turn = mat2(vec2(across.x, field.along.x), vec2(across.y, field.along.y));
+	vec2 relief = vec2(0.0);
+	vec3 color = vec3(0.0);
+	vec3 surface = vec3(0.0);
+	add_ground(
+		crop.soil, 1.0, field.frame.yx, turn * step_x, turn * step_y, medium.g, far, calm,
+		ground_tone(crop.soil, broad, medium), color, relief, surface
+	);
+	float blur = max(length(vec2(dot(step_x, across), dot(step_y, across))), 0.001);
+	float cover = crop_cover(crop, field.frame, fine, blur);
+	if (cover > 0.002) {
+		vec3 leaves = vec3(0.0);
+		vec3 leaf_surface = vec3(0.0);
+		vec2 leaf_relief = vec2(0.0);
+		add_ground(
+			GROUND_CROP, 1.0, field.frame.yx, turn * step_x, turn * step_y, medium.g, far, calm,
+			vec3(1.0), leaves, leaf_relief, leaf_surface
+		);
+		float texture_tone = dot(leaves, vec3(0.3, 0.6, 0.1)) / dot(ground_colors[GROUND_CROP], vec3(0.3, 0.6, 0.1));
+		leaves = crop.color * mix(1.0, texture_tone, 0.8) * mix(0.84, 1.14, broad.r) * mix(0.9, 1.1, medium.r);
+		// Unter echten Halmen liegt der Boden im Schatten.
+		float standing = 1.0 - smoothstep(plant_reach * 0.5, plant_reach * 0.8, away);
+		leaves *= mix(1.0, 0.5, standing * clamp(crop.height * 1.3, 0.0, 1.0));
+		// Der Rand eines hohen Bestands zeigt Stängel im Schatten.
+		float wall = raised * (1.0 - raised) * 4.0 * clamp(crop.height, 0.0, 1.0);
+		leaves *= 1.0 - 0.45 * wall * (1.0 - standing);
+		color = mix(color, leaves, cover);
+		surface = mix(surface, vec3(1.0, 0.86, 0.0), cover);
+		relief = mix(relief, leaf_relief, cover);
+	}
+	albedo += weight * color;
+	orm += weight * surface;
+	vec2 slope = across * relief.x - field.along * relief.y;
+	bump += weight * vec2(slope.x, -slope.y);
 }
 
 void fragment() {
@@ -129,14 +212,23 @@ void fragment() {
 		weights.w = 0.0;
 	}
 	ivec4 kinds = ivec4(g00, g10, g01, g11);
+	float away = distance(position, CAMERA_POSITION_WORLD.xz);
 	for (int k = 0; k < 4; k++) {
+		if (kinds[k] == GROUND_CROP) {
+			add_field(
+				weights[k], position, step_x, step_y, broad, medium, fine, far, calm, away, albedo, bump, orm
+			);
+			continue;
+		}
 		add_ground(
 			kinds[k], weights[k], position, step_x, step_y, medium.g, far, calm,
 			ground_tone(kinds[k], broad, medium), albedo, bump, orm
 		);
 	}
 
-	vec3 color = wither(albedo, season_state.z * soil);
+	// Äcker folgen dem Anbaukalender, nur Wiesen und Rasen welken im Winter.
+	float grassy = soil * (g00 == GROUND_CROP ? 0.0 : 1.0);
+	vec3 color = wither(albedo, season_state.z * grassy);
 	float roughness = orm.g;
 	float dry_roughness = roughness;
 	float metallic = 0.0;

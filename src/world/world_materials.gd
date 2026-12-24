@@ -61,6 +61,9 @@ var plots: PlotMaterials
 
 ## Bodenarten der Welt als Textur, von Gelände und Gras gelesen.
 var ground_map: ImageTexture
+## Ackerparzellen der Welt und der Stand ihrer Früchte.
+var field_map: ImageTexture
+var crops: CropTable = CropTable.new()
 
 var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
 var _building_kit: BuildingKit
@@ -82,6 +85,7 @@ func create(world: WorldData) -> void:
 	_create_facades()
 	horizon.shader = _HORIZON_SHADER
 	horizon.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	horizon.set_shader_parameter(&"crop_table", crops.texture)
 	for surface: WorldTypes.Surface in _ROAD_SURFACES:
 		_roads[surface] = _create_road(_ROAD_SURFACES[surface], surface == WorldTypes.Surface.ASPHALT)
 	sidewalk = _library.create_weathered(SurfaceRecipes.SIDEWALK)
@@ -123,12 +127,27 @@ func _create_terrain(world: WorldData) -> void:
 	)
 	ground_map = ImageTexture.create_from_image(map)
 	terrain.set_shader_parameter(&"ground_map", ground_map)
+	field_map = ImageTexture.create_from_image(Image.create_from_data(
+		world.grid_size.x, world.grid_size.y, false, Image.FORMAT_RG8, world.fields
+	))
+	terrain.set_shader_parameter(&"field_map", field_map)
+	terrain.set_shader_parameter(&"crop_table", crops.texture)
 	terrain.set_shader_parameter(&"map_origin", world.grid_origin)
 	terrain.set_shader_parameter(&"map_step", world.grid_step)
 	var tiles: PackedFloat32Array = []
 	for id: StringName in GROUND_SURFACES:
 		tiles.append(_library.tile_size_of(id))
 	terrain.set_shader_parameter(&"tile_sizes", tiles)
+	terrain.set_shader_parameter(&"ground_colors", ground_colors())
+
+
+## Mittlere Farbe je Bodenart, linear.
+func ground_colors() -> PackedVector3Array:
+	var result: PackedVector3Array = []
+	for id: StringName in GROUND_SURFACES:
+		var color: Color = _library.average_of(id)
+		result.append(Vector3(color.r, color.g, color.b))
+	return result
 
 
 func _create_facades() -> void:

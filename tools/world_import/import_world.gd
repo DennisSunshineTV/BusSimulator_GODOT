@@ -63,6 +63,9 @@ func _import() -> WorldData:
 	objects.collect_lines(ground)
 	ground.carve_streams(objects.lines.filter(_is_stream))
 	_step("Gelände angepasst")
+	var fields: FieldPlanner = FieldPlanner.new(ground)
+	fields.plan(network.segments, objects.lines.filter(_is_stream))
+	_step("Äcker: %d Blöcke" % fields.blocks.size())
 
 	objects.ground_buildings(ground)
 	objects.index_roads(network.segments)
@@ -79,6 +82,7 @@ func _import() -> WorldData:
 	world.attribution = WorldData.ATTRIBUTION
 	world.origin = Vector2(_LATITUDE, _LONGITUDE)
 	_store_grid(world, ground)
+	world.fields = fields.codes
 	_store_horizon(world, dem, projection)
 	world.roads = network.segments
 	world.junctions = crossroads.junctions

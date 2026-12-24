@@ -57,6 +57,7 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Grundstücke überlappen nicht, Zufahrten bleiben frei, kein Auto parkt auf einer Buslinie | `test_plots.gd` |
 | Linienwege sind lückenlos | `test_plots.gd` |
 | Straßenseiten haben Fenster, Öffnungen überschneiden sich nicht, Läden haben Platz | `test_facades.gd` |
+| Jeder Acker trägt eine Frucht, Blüte und Ernte fallen in die richtige Jahreszeit | `test_fields.gd` |
 
 Was mehrere Ebenen brauchen, aber teuer zu berechnen ist, liegt in einem `TileCache`: Der erste
 Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`) und für
@@ -114,6 +115,22 @@ und zwar unveränderlich je Gebäude.
   deshalb überall beim selben Wert `TextureForge.CUTOUT_THRESHOLD` ab.
 - **Reichweiten** stehen in den Grafikprofilen (`tree_detail`, `grass_distance`, `grass_spacing`).
 
+## Felder
+
+| Teil | Aufgabe |
+|---|---|
+| `FieldPlanner` (Import) | Teilt Ackerland zwischen Straßen, Wegen und Bächen in Schläge mit Reihenrichtung und Vorgewende |
+| `FieldCode` | Zwei Byte je Rasterpunkt: Reihenrichtung, Frucht und Variante |
+| `CropCalendar` | Wuchshöhe, Deckung, Farbe und Pflanze jeder Frucht über das Jahr, von der Saat bis zur Stoppel |
+| `CropTable` | Derselbe Kalender für den aktuellen Tag als Textur; Gelände, Bodenpflanzen und Horizont lesen sie |
+| `fields.gdshaderinc` | Findet Schlag, Reihe und Fahrgasse zu einer Stelle |
+
+Nahe Halme zeichnet `GrassField`. Dahinter hebt der Geländeshader den Boden auf Bestandshöhe an,
+aber nur, wo ringsum Acker liegt (`COLOR.b`); sonst stünde ein Wall an der Straße.
+
+- **Neue Frucht:** Eintrag in `CropCalendar.Crop` (höchstens sieben), Stadien im Kalender, Anteil in
+  `FieldPlanner`, bei Bedarf Pflanze in `CropPlan`; danach die Welt neu importieren.
+
 ## Bus
 
 `BusSpec` beschreibt einen Bus vollständig: Maße, Achsen, Türen, Massen, Antrieb, Farben.
@@ -141,7 +158,7 @@ Längsmaße heißen `station` und zählen in Metern ab der vorderen Stoßstange 
 |---|---|
 | `ground_weather` | Nässe, Pfützen, Schnee, Schnee auf der Fahrbahn |
 | `falling_weather` | Aktueller Niederschlag |
-| `season_state` | Laub und Färbung |
+| `season_state` | Laub, Färbung, Winterruhe, Frühlingsgrün |
 | `town_lights` | Laternen, erleuchtete Fenster, Uhrzeit |
 
 | Teil | Aufgabe |
