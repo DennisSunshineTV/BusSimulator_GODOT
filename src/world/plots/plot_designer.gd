@@ -5,6 +5,7 @@ extends RefCounted
 
 const _DRIVEWAY_WIDTH: float = 3.0
 const _PATH_HALF_WIDTH: float = 0.65
+const _LEAST_GATE_HALF_WIDTH: float = 0.75
 ## Ein Auto samt Platz zum Aussteigen.
 const _CAR_LENGTH: float = 5.0
 ## Bis zu diesem Abstand steht ein Haus noch direkt am Gehweg.
@@ -75,11 +76,17 @@ func _pave_to_gate(building: BuildingData, kind: BuildingModel.Opening, margin: 
 	var gates: Array[PlotSite.Opening] = _site.openings_of(_site.model_of(building), kind)
 	if gates.is_empty():
 		return false
-	var out: Vector2 = gates[0].out
-	var across: Vector2 = Vector2(-out.y, out.x)
-	var left: Vector2 = gates[0].center
-	var right: Vector2 = gates[0].center
+	var main: PlotSite.Opening = gates[0]
 	for gate: PlotSite.Opening in gates:
+		main = gate if gate.half_width > main.half_width else main
+	var out: Vector2 = main.out
+	var across: Vector2 = Vector2(-out.y, out.x)
+	var left: Vector2 = main.center
+	var right: Vector2 = main.center
+	for gate: PlotSite.Opening in gates:
+		# Stalltüren an anderen Wänden brauchen keine Zufahrt.
+		if gate.out.dot(out) < 0.9 or gate.half_width < _LEAST_GATE_HALF_WIDTH:
+			continue
 		var half: Vector2 = across * (gate.half_width + margin)
 		for end: Vector2 in [gate.center - half, gate.center + half] as Array[Vector2]:
 			left = end if (end - left).dot(across) < 0.0 else left

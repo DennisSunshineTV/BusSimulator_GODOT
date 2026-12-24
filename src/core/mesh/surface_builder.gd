@@ -4,6 +4,10 @@ extends RefCounted
 ##
 ## Dreiecke werden von vorn gesehen im Uhrzeigersinn erwartet (Godot-Konvention).
 
+## Seiten eines Quaders, die [method add_box] weglassen kann.
+const BELOW: int = 1 << 3
+const BACK: int = 1 << 5
+
 var vertices: PackedVector3Array = []
 var normals: PackedVector3Array = []
 var uvs: PackedVector2Array = []
@@ -51,15 +55,18 @@ func add_quad(
 	add_triangle(first, first + 2, first + 3)
 
 
-## Quader; [param basis] enthält die halben Kantenlängen als Achsen.
-func add_box(center: Vector3, basis: Basis, color: Color = Color.WHITE) -> void:
+## Quader; [param basis] enthält die halben Kantenlängen als Achsen. [param hidden] nennt
+## unsichtbare Seiten: [constant BELOW] unter -y, [constant BACK] hinter -z.
+func add_box(center: Vector3, basis: Basis, color: Color = Color.WHITE, hidden: int = 0) -> void:
 	for axis: int in 3:
 		var n: Vector3 = basis[axis]
 		var u: Vector3 = basis[(axis + 1) % 3]
 		var v: Vector3 = basis[(axis + 2) % 3]
 		var size: Rect2 = Rect2(0.0, 0.0, u.length() * 2.0, v.length() * 2.0)
-		add_quad(center + n - u + v, center + n + u + v, center + n + u - v, center + n - u - v, size, color)
-		add_quad(center - n + u + v, center - n - u + v, center - n - u - v, center - n + u - v, size, color)
+		if hidden & 1 << axis * 2 == 0:
+			add_quad(center + n - u + v, center + n + u + v, center + n + u - v, center + n - u - v, size, color)
+		if hidden & 2 << axis * 2 == 0:
+			add_quad(center - n + u + v, center - n - u + v, center - n - u - v, center - n + u - v, size, color)
 
 
 func append_to(mesh: ArrayMesh, material: Material, with_tangents: bool = false) -> void:

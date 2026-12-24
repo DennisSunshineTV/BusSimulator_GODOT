@@ -2,10 +2,12 @@ shader_type spatial;
 // Wände und Dächer aller Gebäude.
 // UV: x waagerecht, y aufwärts (Meter, Wände: Höhe über Erdgeschossboden).
 // COLOR: Grundfarbe (sRGB). CUSTOM0: Baustoff, Zufallswert, Oberkante, Sockelhöhe.
+// Die Nachkommastelle des Baustoffs trägt das Alter: -0.4 frisch gestrichen, +0.4 verwittert.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 
 const int LAYER_COUNT = 10;
+const int PLASTER = 0;
 const int ROOF_TILES = 4;
 const int SHEET_METAL = 7;
 const int SLATE = 8;
@@ -19,6 +21,11 @@ uniform float tile_sizes[LAYER_COUNT];
 // Gleicht die mittlere Helligkeit einfärbbarer Texturen aus.
 uniform float gains[LAYER_COUNT];
 
+// Sockelputz: Zementgrau, Anthrazit, Sandstein, Hellgrau.
+const vec3 PLINTHS[4] = {
+	vec3(0.235, 0.23, 0.22), vec3(0.075, 0.077, 0.08), vec3(0.29, 0.235, 0.165), vec3(0.4, 0.395, 0.38)
+};
+
 varying vec3 world_position;
 varying vec3 world_normal;
 varying flat vec4 surface;
@@ -31,6 +38,7 @@ void vertex() {
 
 void fragment() {
 	int layer = int(surface.x + 0.5);
+	float age = clamp((surface.x - float(layer)) / 0.8 + 0.5, 0.0, 1.0);
 	vec3 uv = vec3(vec2(UV.x, -UV.y) / tile_sizes[layer] + surface.y * 7.0, float(layer));
 	vec3 albedo = texture(albedo_maps, uv).rgb * gains[layer];
 	vec3 orm = texture(orm_maps, uv).rgb;
@@ -55,11 +63,11 @@ void fragment() {
 		metallic = 0.25;
 	} else if (layer == ROOF_TILES || layer == PLAIN_TILES || layer == SLATE) {
 		// Moos und Ruß in unregelmäßigen Flecken.
-		float moss = smoothstep(0.52, 0.8, noise.r) * (layer == SLATE ? 0.18 : 0.35);
-		albedo *= mix(0.84, 1.12, noise.g);
+		float moss = smoothstep(0.52, 0.8, noise.r) * (layer == SLATE ? 0.3 : 0.6) * age;
+		albedo *= mix(1.0, mix(0.8, 1.14, noise.g), 0.4 + 0.6 * age);
 		tint = mix(tint, vec3(0.09, 0.1, 0.055), moss);
 	} else {
-		albedo *= mix(0.94, 1.05, noise.r);
+		albedo *= mix(1.0, mix(0.9, 1.07, noise.r), 0.3 + 0.7 * age);
 	}
 	albedo *= tint;
 
@@ -68,11 +76,19 @@ void fragment() {
 		// Regenfahnen unter der Traufe, Spritzwasser am Sockel.
 		float streaks = texture(macro_noise, vec2(UV.x / 2.3, UV.y / 40.0) + surface.y * 3.0).g;
 		float below_eaves = smoothstep(2.2, 0.0, surface.z - UV.y);
-		albedo *= 1.0 - 0.2 * below_eaves * smoothstep(0.45, 0.75, streaks);
+		albedo *= 1.0 - mix(0.04, 0.32, age) * below_eaves * smoothstep(0.45, 0.75, streaks);
 		float splash = smoothstep(0.9, 0.0, UV.y) * noise.g;
-		albedo = mix(albedo, albedo * vec3(0.72, 0.69, 0.62), splash * 0.6);
+		albedo = mix(albedo, albedo * vec3(0.72, 0.69, 0.62), splash * mix(0.2, 0.9, age));
+		if (layer == PLASTER && age > 0.62) {
+			// Ausgebesserter Putz mit etwas anderem Ton.
+			vec2 patches = texture(macro_noise, UV / 9.0 + surface.y * 5.0).rg;
+			float mended = smoothstep(0.655, 0.665, patches.r) * smoothstep(0.62, 0.9, age);
+			albedo = mix(albedo, albedo * mix(0.8, 1.12, step(0.5, fract(surface.y * 23.0))), mended * 0.7);
+		}
 		float plinth = 1.0 - smoothstep(-0.004, 0.004, UV.y - surface.w);
-		albedo = mix(albedo, vec3(0.24, 0.235, 0.225) * mix(0.85, 1.1, noise.r), plinth);
+		vec3 base = PLINTHS[int(fract(surface.y * 37.0) * 4.0)] * mix(0.85, 1.1, noise.r);
+		base *= mix(0.62, 1.0, smoothstep(-1.1, -0.1, UV.y - surface.w + noise.g * 0.5));
+		albedo = mix(albedo, base, plinth);
 	}
 	// Dächer werden ganz nass, Wände nur am Sockel und in Streifen.
 	float exposed = smoothstep(0.05, 0.4, normal.y);

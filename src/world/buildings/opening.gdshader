@@ -1,8 +1,11 @@
 shader_type spatial;
-// Fenster, Türen, Tore und Dachaufbauten auf ebenen Rechtecken. Laibung und Innenraum
+// Fenster, Türen, Tore und Dachaufbauten auf ebenen Rechtecken. Laibung, Rahmen und Zimmer
 // entstehen durch Strahlverfolgung in die Öffnung, ohne zusätzliche Geometrie.
-// UV: Meter ab linker unterer Ecke. COLOR: Wandfarbe (sRGB), a = Rahmenart.
-// CUSTOM0: Breite, Höhe, Art (BuildingModel.Opening), Zufallswert.
+// UV: Meter ab linker unterer Ecke. COLOR: Wandfarbe (sRGB), a = Rahmenfarbe (0 bis 7) / 7.
+// CUSTOM0: Breite, Höhe, Art (BuildingModel.Opening) + 16 * Merkmale, Zufallswert.
+
+#include "res://src/world/buildings/room.gdshaderinc"
+#include "res://src/rendering/weather/surface.gdshaderinc"
 
 const int WINDOW = 0;
 const int DOOR = 1;
@@ -15,17 +18,23 @@ const int SOLAR = 7;
 const int LOUVER = 8;
 const int CLOCK = 9;
 
-#include "res://src/rendering/weather/surface.gdshaderinc"
+// Merkmale eines Fensters; Türen und Tore zählen dort ihre Bauart.
+const int MUNTINS = 1;
+const int ROLLER = 2;
+const int NARROW_SASH = 4;
+
+// Weiß, Braun, Anthrazit, Creme, Eiche, Grün, Grau, Dunkelrot.
+const vec3 FRAMES[8] = {
+	vec3(0.7, 0.7, 0.68), vec3(0.1, 0.05, 0.028), vec3(0.042, 0.045, 0.05), vec3(0.6, 0.55, 0.44),
+	vec3(0.27, 0.145, 0.065), vec3(0.03, 0.075, 0.045), vec3(0.27, 0.28, 0.29), vec3(0.15, 0.025, 0.02)
+};
+
 // Helligkeit der Laternen, Anteil beleuchteter Räume, Uhrzeit in Stunden.
 global uniform vec4 town_lights;
 
 varying vec3 world_position;
 varying vec3 world_normal;
 varying flat vec4 opening;
-
-float hash(float value) {
-	return fract(sin(value * 91.345 + 3.7) * 47453.5453);
-}
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -49,17 +58,86 @@ float inside_arch(vec2 p, vec2 size) {
 	return min(min(p.x, size.x - p.x), p.y);
 }
 
-vec3 door_color(float seed) {
-	if (seed < 0.3) { return vec3(0.62, 0.62, 0.6); }
-	if (seed < 0.55) { return vec3(0.055, 0.06, 0.065); }
-	if (seed < 0.75) { return vec3(0.12, 0.06, 0.03); }
-	if (seed < 0.88) { return vec3(0.03, 0.07, 0.05); }
-	return vec3(0.2, 0.035, 0.03);
+// Schmale Fuge: 1 auf der Linie, in der Ferne verblassend.
+float seam(float d, float width, float soft) {
+	return (1.0 - smoothstep(width, width + max(soft, 0.002), abs(d))) * (1.0 - smoothstep(0.01, 0.05, soft));
+}
+
+// Rahmen, Flügel und Sprossen. Liefert den Glasanteil.
+float window_sash(vec2 p, vec2 size, float sash, float width, bool muntins, float soft, inout vec3 paint, out float pane) {
+	float count = max(1.0, floor(size.x / sash + 0.5));
+	vec2 cell = vec2(size.x / count, size.y);
+	pane = floor(p.x / cell.x);
+	vec2 within = vec2(p.x - pane * cell.x, p.y);
+	float rim = inside_box(within, vec2(0.0), cell);
+	float glass = smoothstep(-soft, soft, rim - width);
+	paint *= 1.0 - 0.55 * seam(rim - width * 0.45, 0.003, soft);
+	paint *= mix(0.8, 1.0, smoothstep(0.0, 0.014, abs(rim - width)));
+	if (muntins) {
+		vec2 parts = max(vec2(1.0), floor((cell - 2.0 * width) / vec2(0.62, 0.4) + 0.4));
+		vec2 step_size = (cell - 2.0 * width) / parts;
+		vec2 to_bar = abs(fract((within - width) / step_size + 0.5) - 0.5) * step_size;
+		float bar = min(to_bar.x, to_bar.y);
+		glass *= smoothstep(-soft, soft, bar - 0.013);
+	}
+	return glass;
+}
+
+vec3 door_leaf(vec2 p, vec2 leaf, int look, vec3 paint, float soft, out float glass) {
+	glass = 0.0;
+	float shade = 1.0;
+	if (look == 0) {
+		// Kassetten wie an alten Holztüren, die oberen verglast.
+		vec2 cell = vec2(leaf.x * 0.5, leaf.y / 3.0);
+		vec2 within = mod(p, cell);
+		float edge = inside_box(within, vec2(0.09), cell - 0.09);
+		shade = mix(0.72, 1.0, smoothstep(0.0, 0.03 + soft, abs(edge)));
+		glass = p.y > cell.y * 2.0 ? smoothstep(-soft, soft, edge) : 0.0;
+	} else if (look == 1) {
+		// Glatte Tür mit senkrechtem Glasstreifen.
+		glass = smoothstep(-soft, soft, inside_box(p, vec2(leaf.x * 0.58, 0.3), vec2(leaf.x * 0.8, leaf.y - 0.2)));
+	} else if (look == 2) {
+		// Drei liegende Glasfelder.
+		float row = mod(p.y - 0.62, 0.48);
+		float edge = min(inside_box(vec2(p.x, row), vec2(leaf.x * 0.25, 0.1), vec2(leaf.x * 0.75, 0.38)), min(p.y - 0.62, 2.04 - p.y));
+		glass = smoothstep(-soft, soft, edge);
+	} else {
+		// Rahmentür mit großem Glasfeld.
+		glass = smoothstep(-soft, soft, inside_box(p, vec2(0.14, 0.3), leaf - vec2(0.14, 0.16)));
+	}
+	return paint * shade * (1.0 - 0.5 * seam(inside_box(p, vec2(0.05), leaf - 0.05), 0.004, soft));
+}
+
+vec3 door_color(int frame, float seed) {
+	if (seed < 0.6) { return FRAMES[frame]; }
+	if (seed < 0.75) { return FRAMES[2]; }
+	return seed < 0.9 ? FRAMES[1] : FRAMES[5];
+}
+
+void clock_face(vec2 p, vec2 size, float hours, inout vec3 albedo) {
+	p = (p - size * 0.5) / (size.x * 0.5);
+	float radius = length(p);
+	float angle = atan(p.x, p.y);
+	albedo = vec3(0.75, 0.74, 0.7);
+	float tick = abs(fract(angle / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * radius;
+	if (radius > 0.72 && radius < 0.88 && tick < 0.035) { albedo = vec3(0.03); }
+	if (radius > 0.93) { albedo = vec3(0.35, 0.25, 0.08); }
+	float hour = hours / 12.0 * TAU;
+	float minute = fract(hours) * TAU;
+	vec2 hour_hand = vec2(sin(hour), cos(hour));
+	vec2 minute_hand = vec2(sin(minute), cos(minute));
+	float along = dot(p, hour_hand);
+	if (along > -0.1 && along < 0.5 && length(p - hour_hand * along) < 0.05) { albedo = vec3(0.03); }
+	along = dot(p, minute_hand);
+	if (along > -0.12 && along < 0.78 && length(p - minute_hand * along) < 0.035) { albedo = vec3(0.03); }
 }
 
 void fragment() {
 	vec2 size = opening.xy;
-	int kind = int(opening.z + 0.5);
+	int code = int(opening.z + 0.5);
+	int kind = code & 15;
+	int traits = code >> 4;
+	int frame_index = int(COLOR.a * 7.0 + 0.5);
 	float seed = opening.w;
 	vec3 normal = normalize(world_normal);
 	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), normal));
@@ -89,6 +167,7 @@ void fragment() {
 	float roughness = 0.9;
 	float metallic = 0.0;
 	float occlusion = 1.0;
+	float specular = 0.5;
 
 	float margin = arched ? inside_arch(hit, size) : inside_box(hit, vec2(0.0), size);
 	if (depth > 0.0 && margin < 0.0) {
@@ -102,35 +181,31 @@ void fragment() {
 		occlusion = 0.75;
 	} else {
 		float glass = 0.0;
-		float frame_width = 0.065;
-		vec3 frame = vec3(0.68, 0.68, 0.66);
-		if (COLOR.a > 0.25) { frame = vec3(0.11, 0.055, 0.03); }
-		if (COLOR.a > 0.75) { frame = vec3(0.045, 0.048, 0.052); }
-		albedo = frame;
+		float pane = 0.0;
+		albedo = FRAMES[frame_index];
 		roughness = 0.4;
 		occlusion = mix(0.55, 1.0, smoothstep(0.0, 0.25, size.y - hit.y));
 
-		if (kind == WINDOW || kind == SHOP || kind == SKYLIGHT) {
-			float pane = kind == SHOP ? 1.2 : 1.25;
-			float panes = kind == SKYLIGHT ? 1.0 : max(1.0, floor(size.x / pane + 0.55));
-			vec2 cell = vec2(size.x / panes, size.y);
-			vec2 within = vec2(mod(hit.x, cell.x), hit.y);
-			if (kind == SKYLIGHT) { albedo = vec3(0.06, 0.062, 0.065); }
-			if (kind == SHOP) { albedo = vec3(0.05, 0.053, 0.058); }
-			glass = smoothstep(-soft, soft, inside_box(within, vec2(frame_width), cell - frame_width));
+		if (kind == WINDOW) {
+			glass = window_sash(hit, size, (traits & NARROW_SASH) != 0 ? 0.62 : 1.25, 0.1, (traits & MUNTINS) != 0, soft, albedo, pane);
 			// Rollladen, teils heruntergelassen.
-			float shutter = 0.0;
-			if (kind == WINDOW) {
-				float mood = hash(seed * 13.0);
-				shutter = mood < 0.05 ? 1.0 : (mood < 0.3 ? hash(seed * 5.0) * 0.45 : 0.0);
-			}
-			if (hit.y > size.y * (1.0 - shutter)) {
-				float slat = fract(hit.y / 0.055);
+			float mood = hash(seed * 13.0);
+			float shutter = mood < 0.05 ? 1.0 : (mood < 0.3 ? hash(seed * 5.0) * 0.45 : 0.0);
+			if ((traits & ROLLER) != 0 && hit.y > size.y * (1.0 - shutter)) {
+				float slat = fract(hit.y / 0.052);
 				float visible = 1.0 - smoothstep(0.01, 0.04, pixel.y);
-				albedo = vec3(0.5, 0.49, 0.46) * mix(1.0, 0.6 + 0.4 * smoothstep(0.0, 0.3, slat), visible);
-				roughness = 0.55;
+				albedo = frame_index == 2 || frame_index == 6 ? vec3(0.2, 0.205, 0.21) : vec3(0.5, 0.49, 0.45);
+				albedo *= mix(0.92, 0.6 + 0.4 * smoothstep(0.0, 0.3, slat), visible);
+				normal = normalize(normal + upward * (slat - 0.5) * 0.5 * visible);
+				roughness = 0.5;
 				glass = 0.0;
 			}
+		} else if (kind == SHOP) {
+			albedo = FRAMES[2];
+			glass = window_sash(hit, size, 1.2, 0.07, false, soft, albedo, pane);
+		} else if (kind == SKYLIGHT) {
+			albedo = vec3(0.06, 0.062, 0.065);
+			glass = window_sash(hit, size, 9.0, 0.09, false, soft, albedo, pane);
 		} else if (kind == ARCHED) {
 			float edge = inside_arch(hit, size);
 			albedo = vec3(0.4, 0.37, 0.32);
@@ -139,32 +214,38 @@ void fragment() {
 			float bars = smoothstep(0.125, 0.135, lead.x) + smoothstep(0.185, 0.195, lead.y);
 			glass *= 1.0 - clamp(bars, 0.0, 1.0) * (1.0 - smoothstep(0.02, 0.08, soft)) * 0.8;
 		} else if (kind == DOOR) {
-			float leaf = size.x > 1.3 ? size.x - 0.5 : size.x;
-			vec3 paint = door_color(hash(seed * 3.0));
-			bool side_pane = hit.x > leaf;
-			float edge = side_pane
-				? inside_box(hit, vec2(leaf + 0.05, 0.08), size - 0.08)
-				: inside_box(hit, vec2(leaf * 0.36, 0.95), vec2(leaf * 0.64, size.y - 0.25));
+			vec2 leaf = vec2(size.x > 1.3 ? size.x - 0.5 : size.x, min(size.y, 2.12));
+			vec3 paint = door_color(frame_index, hash(seed * 3.0));
 			albedo = paint;
-			glass = smoothstep(-soft, soft, edge);
-			float groove = inside_box(hit, vec2(0.06), vec2(leaf - 0.06, size.y - 0.06));
-			albedo *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.012 + soft, abs(groove)));
-			vec2 handle = abs(hit - vec2(leaf - 0.13, 1.05));
-			if (handle.x < 0.012 && handle.y < 0.22) {
-				albedo = vec3(0.6);
-				metallic = 0.9;
-				roughness = 0.3;
+			if (hit.x > leaf.x || hit.y > leaf.y) {
+				// Seitenteil oder Oberlicht.
+				vec2 low = hit.y > leaf.y ? vec2(0.06, leaf.y + 0.05) : vec2(leaf.x + 0.05, 0.08);
+				glass = smoothstep(-soft, soft, inside_box(hit, low, size - 0.07));
+			} else {
+				albedo = door_leaf(hit, leaf, traits & 3, paint, soft, glass);
+				vec2 handle = abs(hit - vec2(leaf.x - 0.1, 1.05));
+				bool is_bar = (traits & 3) == 1;
+				if (handle.x < 0.014 && handle.y < (is_bar ? 0.6 : 0.11)) {
+					albedo = vec3(0.6);
+					metallic = 0.9;
+					roughness = 0.3;
+					glass = 0.0;
+				}
 			}
+			if (hit.y < 0.05) { albedo = vec3(0.2); glass = 0.0; }
 		} else if (kind == GARAGE_DOOR || kind == GATE) {
-			float tone = hash(seed * 7.0);
-			albedo = tone < 0.5 ? vec3(0.6, 0.6, 0.58) : (tone < 0.75 ? vec3(0.16, 0.09, 0.05) : vec3(0.1, 0.11, 0.12));
-			if (kind == GATE) {
-				albedo = tone < 0.4 ? vec3(0.13, 0.08, 0.05) : (tone < 0.7 ? vec3(0.05, 0.1, 0.07) : vec3(0.3, 0.31, 0.32));
+			// Merkmal 0: Bretter, 1: waagerechte Sicken, 2: senkrechte Sicken.
+			float joint = traits == 1 ? abs(fract(hit.y / 0.5) - 0.5) : abs(fract(hit.x / (traits == 0 ? 0.16 : 0.1)) - 0.5);
+			float width = traits == 1 ? 0.475 : 0.42;
+			float detail = 1.0 - smoothstep(0.02, 0.1, soft);
+			albedo *= 1.0 - 0.55 * smoothstep(width, 0.5, joint) * detail;
+			if (traits == 0) {
+				albedo *= mix(1.0, 0.8 + 0.4 * hash(floor(hit.x / 0.16) + seed), detail);
+				// Zwei Flügel mit Querriegeln.
+				float brace = min(abs(hit.y - size.y * 0.18), abs(hit.y - size.y * 0.8));
+				albedo *= 1.0 - 0.35 * seam(brace - 0.07, 0.008, soft);
+				albedo *= 1.0 - 0.7 * seam(hit.x - size.x * 0.5, 0.01, soft);
 			}
-			float board = kind == GATE && tone < 0.7 ? hit.x / 0.16 : hit.y / 0.5;
-			float joint = abs(fract(board) - 0.5);
-			float width = kind == GATE && tone < 0.7 ? 0.42 : 0.475;
-			albedo *= 1.0 - 0.55 * smoothstep(width, 0.5, joint) * (1.0 - smoothstep(0.02, 0.1, soft));
 			roughness = 0.6;
 		} else if (kind == LOUVER) {
 			float slat = fract(hit.y / 0.14);
@@ -180,51 +261,37 @@ void fragment() {
 			roughness = 0.12;
 			occlusion = 1.0;
 		} else if (kind == CLOCK) {
-			vec2 p = (hit - size * 0.5) / (size.x * 0.5);
-			float radius = length(p);
-			float angle = atan(p.x, p.y);
-			albedo = vec3(0.75, 0.74, 0.7);
-			float tick = abs(fract(angle / TAU * 12.0 + 0.5) - 0.5) / 12.0 * TAU * radius;
-			if (radius > 0.72 && radius < 0.88 && tick < 0.035) { albedo = vec3(0.03); }
-			if (radius > 0.93) { albedo = vec3(0.35, 0.25, 0.08); }
-			float hour = town_lights.z / 12.0 * TAU;
-			float minute = fract(town_lights.z) * TAU;
-			vec2 hour_hand = vec2(sin(hour), cos(hour));
-			vec2 minute_hand = vec2(sin(minute), cos(minute));
-			float along = dot(p, hour_hand);
-			if (along > -0.1 && along < 0.5 && length(p - hour_hand * along) < 0.05) { albedo = vec3(0.03); }
-			along = dot(p, minute_hand);
-			if (along > -0.12 && along < 0.78 && length(p - minute_hand * along) < 0.035) { albedo = vec3(0.03); }
+			clock_face(hit, size, town_lights.z, albedo);
 			roughness = 0.6;
 			occlusion = 1.0;
 		}
 
 		if (glass > 0.001) {
-			// Raum hinter der Scheibe: Gardinen nah am Fenster, dahinter Dunkelheit.
-			vec2 behind = UV + local.xy / local.z * (depth + 0.18);
-			vec3 room = vec3(0.022, 0.021, 0.02);
-			room *= mix(0.5, 1.5, smoothstep(0.0, size.y, size.y - behind.y));
-			if (kind == WINDOW) {
-				float drape = hash(seed * 29.0);
-				float side = abs(behind.x / size.x - 0.5) * 2.0;
-				float folds = 0.8 + 0.2 * sin(behind.x * 55.0 + sin(behind.x * 17.0) * 2.0);
-				float cloth = drape < 0.4 ? smoothstep(0.62, 0.68, side) : (drape < 0.62 ? 0.75 : 0.0);
-				if (drape > 0.62 && drape < 0.75) { cloth = step(behind.y, size.y * 0.45) * 0.8; }
-				room = mix(room, vec3(0.26, 0.25, 0.23) * folds, cloth);
-			} else if (kind == SHOP) {
-				room = mix(room, vec3(0.1, 0.09, 0.08), smoothstep(0.55, 0.0, hash(floor(behind.x * 1.6) + seed)));
-			} else if (kind == ARCHED) {
-				room *= 0.8 + 0.8 * vec3(hash(floor(hit.x / 0.28) + seed), hash(floor(hit.y / 0.4) + 5.0), hash(floor(hit.y / 0.4) * 3.0 + floor(hit.x / 0.28)));
-			}
-			albedo = mix(albedo, room, glass);
-			roughness = mix(roughness, kind == ARCHED ? 0.18 : 0.04, glass);
+			vec3 behind;
+			vec3 glow;
 			// Läden bleiben abends länger hell, Kirchenfenster schimmern nur.
-			float share = kind == SHOP ? min(town_lights.y * 1.8, 1.0) : (kind == ARCHED ? town_lights.y * 0.4 : town_lights.y);
+			float share = town_lights.y;
+			if (kind == ARCHED) {
+				vec2 lead = floor(hit / vec2(0.28, 0.4));
+				behind = vec3(0.02) * (0.8 + 0.8 * vec3(hash(lead.x + seed), hash(lead.y + 5.0), hash(lead.y * 3.0 + lead.x)));
+				glow = behind * 9.0;
+				share *= 0.4;
+				roughness = mix(roughness, 0.18, glass);
+			} else {
+				share = kind == SHOP ? min(share * 1.8, 1.0) : share;
+				look_inside(vec3(hit, 0.0), local, size, seed, kind == WINDOW, behind, glow);
+				roughness = mix(roughness, 0.03, glass);
+				specular = mix(specular, 0.62, glass);
+				// Jede Scheibe steht etwas anders im Rahmen, das zerlegt die Spiegelung.
+				vec2 tilt = vec2(hash(seed * 7.0 + pane), hash(seed * 11.0 + pane)) - 0.5;
+				tilt = tilt * 0.022 + 0.004 * sin(hit.yx * vec2(2.1, 2.9) + seed * 40.0);
+				normal = normalize(normal + (right * tilt.x + upward * tilt.y) * glass);
+			}
+			albedo = mix(albedo, behind, glass);
 			float lit = smoothstep(0.0, 0.02, share - hash(seed * 41.0));
 			float tone = hash(seed * 53.0);
 			vec3 lamp = tone < 0.7 ? vec3(1.0, 0.66, 0.34) : (tone < 0.92 ? vec3(1.0, 0.83, 0.62) : vec3(0.45, 0.6, 1.0));
-			float level = mix(0.55, 1.25, hash(seed * 67.0)) * mix(0.75, 1.15, behind.y / size.y);
-			emission = lamp * lit * glass * level * 1.4 * (0.05 + room * 0.95);
+			emission = lamp * glow * lit * glass * mix(0.55, 1.2, hash(seed * 67.0));
 		}
 	}
 	if (normal.y > 0.2) {
@@ -236,6 +303,7 @@ void fragment() {
 	EMISSION = emission;
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
+	SPECULAR = specular;
 	AO = occlusion;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }

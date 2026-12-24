@@ -63,6 +63,8 @@ var plots: PlotMaterials
 var ground_map: ImageTexture
 
 var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
+var _building_kit: BuildingKit
+var _kit_mutex: Mutex = Mutex.new()
 var _library: MaterialLibrary = MaterialLibrary.shared()
 
 
@@ -95,6 +97,15 @@ func create(world: WorldData) -> void:
 	water.shader = _WATER_SHADER
 	water.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	plots = PlotMaterials.create(self)
+
+
+## Vorgefertigte Bauteile; entstehen beim ersten Zugriff, meist in einem Hintergrundthread.
+func building_kit() -> BuildingKit:
+	_kit_mutex.lock()
+	if _building_kit == null:
+		_building_kit = BuildingKit.new(self)
+	_kit_mutex.unlock()
+	return _building_kit
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:

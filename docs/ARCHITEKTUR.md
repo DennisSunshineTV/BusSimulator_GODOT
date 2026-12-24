@@ -56,10 +56,30 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Nahe und ferne Bäume stehen an derselben Stelle | `test_scenery.gd` |
 | Grundstücke überlappen nicht, Zufahrten bleiben frei, kein Auto parkt auf einer Buslinie | `test_plots.gd` |
 | Linienwege sind lückenlos | `test_plots.gd` |
+| Straßenseiten haben Fenster, Öffnungen überschneiden sich nicht, Läden haben Platz | `test_facades.gd` |
 
 Was mehrere Ebenen brauchen, aber teuer zu berechnen ist, liegt in einem `TileCache`: Der erste
 Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`) und für
 `GroundLevel`, die sichtbare Bodenhöhe aus Gehwegen, Böschungen und Gelände.
+
+## Gebäude
+
+OpenStreetMap liefert Grundriss, Art und Geschosse. Alles Übrige leitet `BuildingStyle` daraus ab,
+und zwar unveränderlich je Gebäude.
+
+| Teil | Aufgabe |
+|---|---|
+| `DwellingStyle` | Bauzeit eines Wohnhauses: alt rund um die Kirche, neu am Ortsrand; Baustoffe, Farben, Läden, Fachwerk |
+| `BuildingModel` | Planung ohne Geometrie: Wände, Öffnungen, Gauben, Schornsteine, Turm |
+| `OpeningPlanner`, `RoofDetailPlanner` | Verteilen Fenster, Türen und Tore sowie Dachaufbauten |
+| `BuildingMesher` | Grundkörper für alle Entfernungen |
+| `BuildingDetailMesher`, `TimberFrame` | Gewände, Stufen, Vordächer, Rinnen und Fachwerk in der Nähe |
+| `BuildingKit`, `BuildingFittings` | Vorgefertigte Läden, Geländer, Firstziegel, Schüsseln und ihre Plätze |
+| `PartCanvas`, `PartBatches` | Oberflächen je Material und Exemplarlisten; auch für Grundstücke |
+| `opening.gdshader`, `room.gdshaderinc` | Fenster, Türen und Tore auf einem Rechteck, dahinter ein Zimmer ohne Geometrie |
+
+- **Neue Bauzeit:** Eintrag in `BuildingStyle.Era`, Zweig in `DwellingStyle`.
+- **Neues Fassadenteil:** Eintrag in `BuildingKit.Part`, Form in `_shape()`, Platz in `BuildingFittings`.
 
 ## Grundstücke und Autos
 

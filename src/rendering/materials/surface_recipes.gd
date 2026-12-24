@@ -94,11 +94,11 @@ static func _walls() -> Array[SurfaceRecipe]:
 			Color(0.6, 0.58, 0.54)
 		]).with_values([8.0, 24.0]),
 		_recipe(WOOD, "boards", 2.0, 0.02).with_values([14.0]),
-		# Basaltlava, Grauwacke, Tuff und Sandstein, wie sie in der Pellenz gebrochen werden.
+		# Basaltlava und Grauwacke, dazwischen einzelne Tuffsteine, wie in der Pellenz üblich.
 		_recipe(STONE_WALL, "rubble", 2.8, 0.04).with_colors([
-			Color(0.36, 0.35, 0.35), Color(0.46, 0.44, 0.41), Color(0.56, 0.5, 0.42),
-			Color(0.63, 0.57, 0.46), Color(0.64, 0.61, 0.55)
-		]).with_values([10.0, 17.0]),
+			Color(0.37, 0.37, 0.38), Color(0.44, 0.43, 0.42), Color(0.48, 0.45, 0.41),
+			Color(0.57, 0.52, 0.44), Color(0.66, 0.64, 0.6)
+		]).with_values([15.0, 8.0]),
 	]
 
 

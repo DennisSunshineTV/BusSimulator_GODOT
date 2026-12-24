@@ -29,8 +29,9 @@ func build(tile: Vector2i) -> Variant:
 		var fine: BuildingDetailMesher = BuildingDetailMesher.new(origin, _index)
 		for building: BuildingData in buildings:
 			fine.add(BuildingModel.create(building, _world, _index))
-		fine.stone.append_to(mesh, _materials.concrete, true)
-		fine.metal.append_to(mesh, _materials.zinc)
+		return [
+			fine.canvas.to_mesh(_materials), fine.canvas.parts.to_multimeshes(_materials.building_kit().meshes)
+		]
 	else:
 		var coarse: BuildingMesher = BuildingMesher.new(origin)
 		for building: BuildingData in buildings:
@@ -42,6 +43,12 @@ func build(tile: Vector2i) -> Variant:
 
 func instantiate(data: Variant) -> Node3D:
 	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = data
-	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED if _details else GeometryInstance3D.GI_MODE_STATIC
+	if not _details:
+		node.mesh = data
+		node.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+		return node
+	var content: Array = data
+	node.mesh = content[0]
+	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
 	return node

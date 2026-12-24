@@ -4,6 +4,8 @@ extends RefCounted
 ## und deshalb aus mehreren Threads verwendbar.
 
 const _CACHED_LEVELS: int = 24
+## Kapellen und Bildstöcke zählen nicht als Ortsmitte.
+const _LEAST_CHURCH_AREA: float = 300.0
 
 ## Abschnittsteile je Kachel: (Index in [member geometries], von, bis).
 var roads: Dictionary[Vector2i, Array] = {}
@@ -16,6 +18,8 @@ var water: Dictionary[Vector2i, Array] = {}
 var geometries: Array[RoadGeometry] = []
 ## Straßen, auf denen eine Buslinie verkehrt (Index in [member geometries]).
 var bus_roads: Dictionary[int, bool] = {}
+## Kirchen markieren die alten Ortskerne.
+var _centers: PackedVector2Array = []
 
 var _world: WorldData
 var _levels: TileCache = TileCache.new(
@@ -38,6 +42,8 @@ static func create(world: WorldData) -> WorldIndex:
 	for building: BuildingData in world.buildings:
 		building.update_bounds()
 		var corner: Vector2 = building.footprint[0]
+		if building.kind == WorldTypes.BuildingKind.CHURCH and building.bounds.get_area() > _LEAST_CHURCH_AREA:
+			index._centers.append(building.bounds.get_center())
 		_add(index.buildings, Vector3(corner.x, 0.0, corner.y), building)
 	for point: WorldPoint in world.points:
 		_add(index.points, point.position, point)
@@ -48,6 +54,14 @@ static func create(world: WorldData) -> WorldIndex:
 	for area: PackedVector3Array in world.water_areas:
 		_add(index.water, area[0], area)
 	return index
+
+
+## 1 rund um die Kirche, 0 ab gut 600 m Entfernung.
+func centrality(place: Vector2) -> float:
+	var nearest: float = INF
+	for center: Vector2 in _centers:
+		nearest = minf(nearest, center.distance_to(place))
+	return clampf(1.0 - (nearest - 110.0) / 500.0, 0.0, 1.0)
 
 
 ## Sichtbare Bodenhöhe rund um eine Kachel.

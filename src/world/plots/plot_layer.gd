@@ -40,7 +40,9 @@ func _draw(plot: Plot, canvas: PlotCanvas, ground: GroundLevel) -> void:
 	for patch: Plot.Patch in plot.patches:
 		paving.add(patch)
 	var fences: FenceMesher = FenceMesher.new(canvas, ground)
-	fences.match_house(BuildingStyle.create(plot.house))
+	fences.match_house(
+		BuildingStyle.create(plot.house, _index.centrality(plot.house.footprint[0]))
+	)
 	for border: Plot.Border in plot.borders:
 		fences.add_border(border)
 	for gate: Plot.Gate in plot.gates:
@@ -95,17 +97,14 @@ func _add_wall(
 
 ## Hintergrundteil: Mesh der Kachel, Bauteile und die nahen Heckenzweige nach Teilstücken.
 func _finish(canvas: PlotCanvas) -> Array:
-	var kit: PlotKit = _materials.plots.kit()
-	var instances: Array[MultiMesh] = []
+	var buffers: Dictionary[int, PackedFloat32Array] = canvas.parts.buffers
 	var sprigs: Dictionary[Vector3i, PackedFloat32Array] = {}
-	for part: int in canvas.parts:
+	for part: int in buffers:
 		if PlotKit.is_sprig(part):
-			_split(sprigs, part, canvas.parts[part])
-			continue
-		var batch: MultiMesh = NearInstances.create_multimesh(kit.meshes[part], true)
-		batch.instance_count = floori(canvas.parts[part].size() / float(PlotCanvas.STRIDE))
-		batch.buffer = canvas.parts[part]
-		instances.append(batch)
+			_split(sprigs, part, buffers[part])
+	var instances: Array[MultiMesh] = canvas.parts.to_multimeshes(
+		_materials.plots.kit().meshes, func(part: int) -> bool: return not PlotKit.is_sprig(part)
+	)
 	return [canvas.to_mesh(_materials), instances, sprigs]
 
 
@@ -113,14 +112,14 @@ static func _split(
 	target: Dictionary[Vector3i, PackedFloat32Array], part: int, buffer: PackedFloat32Array
 ) -> void:
 	const CELL: float = WorldStreamer.TILE_SIZE / _SPRIG_PARTS
-	for at: int in range(0, buffer.size(), PlotCanvas.STRIDE):
+	for at: int in range(0, buffer.size(), PartBatches.STRIDE):
 		var key: Vector3i = Vector3i(
 			clampi(floori(buffer[at + 3] / CELL), 0, _SPRIG_PARTS - 1),
 			clampi(floori(buffer[at + 11] / CELL), 0, _SPRIG_PARTS - 1), part
 		)
 		if not target.has(key):
 			target[key] = PackedFloat32Array()
-		target[key].append_array(buffer.slice(at, at + PlotCanvas.STRIDE))
+		target[key].append_array(buffer.slice(at, at + PartBatches.STRIDE))
 
 
 func instantiate(data: Variant) -> Node3D:
@@ -128,11 +127,7 @@ func instantiate(data: Variant) -> Node3D:
 	var node: MeshInstance3D = MeshInstance3D.new()
 	node.mesh = content[0]
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	for batch: MultiMesh in content[1] as Array[MultiMesh]:
-		var parts: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		parts.multimesh = batch
-		parts.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		node.add_child(parts)
+	PartBatches.add_nodes(node, content[1] as Array[MultiMesh])
 	var kit: PlotKit = _materials.plots.kit()
 	var sprigs: Dictionary[Vector3i, PackedFloat32Array] = content[2]
 	node.add_child(NearInstances.new(

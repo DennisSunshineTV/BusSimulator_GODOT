@@ -6,7 +6,8 @@ const _ROOF_THICKNESS: float = 0.18
 const _FOUNDATION: float = 0.7
 const _PARAPET_HEIGHT: float = 0.35
 const _PARAPET_WIDTH: float = 0.24
-const _PLINTH_HEIGHT: float = 0.02
+## Oberkante für Wände, an denen kein Regen herunterläuft.
+const _SHELTERED: float = 90.0
 
 var solids: SurfaceBuilder = SurfaceBuilder.new()
 var openings: SurfaceBuilder = SurfaceBuilder.new()
@@ -57,7 +58,7 @@ func _quad(
 ## Ergänzt CUSTOM0 für alle zuletzt hinzugefügten Eckpunkte.
 func _finish(layer: BuildingStyle.Layer, top: float = 100.0, plinth: float = -100.0) -> void:
 	while solids.custom.size() < solids.vertices.size() * 4:
-		solids.add_custom(Vector4(layer, _seed, top, plinth))
+		solids.add_custom(Vector4(layer + (_style.weathering - 0.5) * 0.8, _seed, top, plinth))
 
 
 func _box(center: Vector3, basis: Basis, layer: BuildingStyle.Layer, color: Color) -> void:
@@ -69,16 +70,25 @@ func _add_walls() -> void:
 	var bottom: float = _model.building.ground_height - _model.floor_height - _FOUNDATION
 	var is_flat: bool = _style.shape == WorldTypes.RoofShape.FLAT
 	var top: float = _style.eaves + (_PARAPET_HEIGHT if is_flat else 0.0)
-	var plinth: float = _PLINTH_HEIGHT if _style.has_plinth else -100.0
 	var along: float = 0.0
 	for wall: BuildingModel.Wall in _model.walls:
 		_quad(
 			_place(wall.from, top), _place(wall.to, top),
 			_place(wall.to, bottom), _place(wall.from, bottom),
 			Rect2(along, top, wall.length, bottom - top),
-			_style.wall_layer, _style.wall_color, top, plinth
+			_style.wall_layer, _style.wall_color, _SHELTERED if _has_gable(wall) else top, _style.plinth
 		)
 		along += wall.length
+
+
+## Unter einem Giebel tropft keine Traufe.
+func _has_gable(wall: BuildingModel.Wall) -> bool:
+	for gable: PackedVector3Array in _model.plan.gables:
+		var from: Vector2 = Vector2(gable[0].x, gable[0].z)
+		var to: Vector2 = Vector2(gable[-1].x, gable[-1].z)
+		if from.distance_to(wall.from) + to.distance_to(wall.to) < 0.4:
+			return true
+	return false
 
 
 func _add_gables() -> void:
@@ -174,15 +184,23 @@ func _add_fascia(piece: RoofPlan.Piece, top: int) -> void:
 		)
 
 
+## Anfang und Ende des Firsts, gemessen ab der Flügelmitte.
+static func ridge_span(wing: RoofPlan.Wing, style: BuildingStyle) -> Vector2:
+	if wing.hipped:
+		var half: float = maxf(wing.half_length - wing.half_width, 0.0)
+		return Vector2(-half, half)
+	return Vector2(
+		-wing.half_length - (0.0 if wing.start_inside else style.verge_reach),
+		wing.half_length + (0.0 if wing.end_inside else style.verge_reach)
+	)
+
+
 func _add_ridge(wing: RoofPlan.Wing) -> void:
 	if _style.shape == WorldTypes.RoofShape.SHED or not _style.is_tiled():
 		return
-	var reach: float = _style.verge_reach
-	var low: float = -wing.half_length - (0.0 if wing.start_inside else reach)
-	var high: float = wing.half_length + (0.0 if wing.end_inside else reach)
-	if wing.hipped:
-		high = maxf(wing.half_length - wing.half_width, 0.0)
-		low = -high
+	var span: Vector2 = ridge_span(wing, _style)
+	var low: float = span.x
+	var high: float = span.y
 	if high - low < 0.3:
 		return
 	var side: Vector3 = Vector3(wing.across().x, 0.0, wing.across().y)
@@ -245,8 +263,7 @@ func _add_parapet() -> void:
 
 func _add_panel(panel: BuildingModel.WallPanel) -> void:
 	const OFFSET: float = 0.012
-	var frame: float = _style.frame * 0.5
-	var color: Color = Color(_style.wall_color, frame)
+	var color: Color = Color(_style.wall_color, _style.frame / 7.0)
 	var first: int = openings.vertices.size()
 	var normal: Vector3 = panel.right.cross(panel.up)
 	for corner: Vector2 in [
@@ -254,7 +271,9 @@ func _add_panel(panel: BuildingModel.WallPanel) -> void:
 	] as Array[Vector2]:
 		var local: Vector2 = corner * panel.size
 		openings.add_vertex(panel.at(local.x, local.y, OFFSET) - _origin, normal, local, color)
-		openings.add_custom(Vector4(panel.size.x, panel.size.y, panel.kind, panel.seed_value))
+		openings.add_custom(Vector4(
+			panel.size.x, panel.size.y, panel.kind + 16 * panel.traits, panel.seed_value
+		))
 	openings.add_triangle(first, first + 1, first + 2)
 	openings.add_triangle(first, first + 2, first + 3)
 	if panel.balcony:
@@ -272,6 +291,8 @@ func _add_balcony(panel: BuildingModel.WallPanel) -> void:
 		Basis(right * half, Vector3.UP * 0.09, out * depth),
 		BuildingStyle.Layer.CONCRETE, Color(0.85, 0.85, 0.83)
 	)
+	if _style.railing != BuildingStyle.Railing.SOLID:
+		return
 	var parapet: Color = _style.wall_color * 0.94
 	_box(
 		middle + out * (depth * 2.0 - 0.05) + Vector3.UP * 0.45,
@@ -290,12 +311,16 @@ func _add_chimney(top: Vector3) -> void:
 	var out: Vector3 = right.cross(Vector3.UP)
 	var half: float = 1.3
 	var center: Vector3 = _place(Vector2(top.x, top.z), _style.eaves + top.y - half)
-	var bricks: bool = _seed < 0.6
-	_box(
-		center, Basis(right * 0.3, Vector3.UP * half, out * 0.24),
-		BuildingStyle.Layer.BRICK if bricks else BuildingStyle.Layer.PLASTER,
-		Color(0.9, 0.88, 0.86) if bricks else _style.wall_color
-	)
+	# In Schiefergegenden sind auch die Schornsteinköpfe verschiefert.
+	var layer: BuildingStyle.Layer = BuildingStyle.Layer.PLASTER
+	var color: Color = _style.wall_color
+	if _seed < 0.35 or _style.roof_layer == BuildingStyle.Layer.SLATE:
+		layer = BuildingStyle.Layer.SLATE
+		color = BuildingStyle.SLATE
+	elif _seed < 0.75:
+		layer = BuildingStyle.Layer.BRICK
+		color = Color(0.86, 0.84, 0.82)
+	_box(center, Basis(right * 0.3, Vector3.UP * half, out * 0.24), layer, color)
 	_box(
 		center + Vector3.UP * (half + 0.04), Basis(right * 0.36, Vector3.UP * 0.04, out * 0.3),
 		BuildingStyle.Layer.CONCRETE, Color(0.8, 0.79, 0.77)
