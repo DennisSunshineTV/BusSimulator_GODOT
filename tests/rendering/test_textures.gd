@@ -22,22 +22,50 @@ func test_all_surfaces_are_plausible() -> void:
 			check_equal(map.get_size(), Vector2i(_SIZE, _SIZE), "Größe %s" % recipe.id)
 			check(map.has_mipmaps(), "Mipmaps %s" % recipe.id)
 		_check_colors(recipe, maps[0])
-		_check_normals(recipe, maps[1])
+		_check_normals(recipe, maps[0], maps[1])
+		if recipe.is_cutout:
+			_check_cover(recipe, maps[0])
 	workshop.close()
+
+
+## Freigestellte Pflanzen behalten auch in kleinen Mipstufen ihre Deckung.
+func _check_cover(recipe: SurfaceRecipe, albedo: Image) -> void:
+	const LEVEL: int = 3
+	var small: Image = albedo.duplicate()
+	small.clear_mipmaps()
+	var shares: PackedFloat32Array = []
+	var levels: Array[Image] = [small, Image.create_from_data(
+		_SIZE >> LEVEL, _SIZE >> LEVEL, false, albedo.get_format(),
+		albedo.get_data().slice(albedo.get_mipmap_offset(LEVEL), albedo.get_mipmap_offset(LEVEL + 1))
+	)]
+	for image: Image in levels:
+		var covered: int = 0
+		for y: int in image.get_height():
+			for x: int in image.get_width():
+				covered += 1 if image.get_pixel(x, y).a > 0.45 else 0
+		shares.append(covered / float(image.get_width() * image.get_height()))
+	check(shares[0] > 0.015 and shares[0] < 0.7, "Deckung %s: %.3f" % [recipe.id, shares[0]])
+	check(
+		shares[1] > shares[0] * 0.5 and shares[1] < shares[0] * 1.8,
+		"Deckung %s in Stufe %d: %.3f statt %.3f" % [recipe.id, LEVEL, shares[1], shares[0]]
+	)
 
 
 ## Natürliche Stoffe werfen zwischen 2 % (Kohle) und 80 % (Schnee) des Lichts zurück.
 func _check_colors(recipe: SurfaceRecipe, albedo: Image) -> void:
 	var sum: float = 0.0
+	var weight: float = 0.0
 	var spread: float = 0.0
 	var before: float = -1.0
-	for y: int in range(0, _SIZE, 4):
-		for x: int in range(0, _SIZE, 4):
-			var light: float = albedo.get_pixel(x, y).srgb_to_linear().get_luminance()
-			sum += light
+	for y: int in range(0, _SIZE, 2):
+		for x: int in range(0, _SIZE, 2):
+			var color: Color = albedo.get_pixel(x, y)
+			var light: float = color.srgb_to_linear().get_luminance()
+			sum += light * color.a
+			weight += color.a
 			spread += absf(light - before) if before >= 0.0 else 0.0
 			before = light
-	var mean: float = sum / (_SIZE * _SIZE / 16.0)
+	var mean: float = sum / weight
 	check(mean > 0.015 and mean < 0.8, "Helligkeit %s: %.3f" % [recipe.id, mean])
 	check(spread > 0.0, "%s ist nicht einfarbig" % recipe.id)
 	var smallest: PackedByteArray = albedo.get_data().slice(-4)
@@ -45,17 +73,21 @@ func _check_colors(recipe: SurfaceRecipe, albedo: Image) -> void:
 	check_near(average, mean, mean * 0.12 + 0.01, "Mittelwert der Mipmaps %s" % recipe.id)
 
 
-func _check_normals(recipe: SurfaceRecipe, normal: Image) -> void:
+## Bei freigestellten Bildern zählen nur die deckenden Stellen.
+func _check_normals(recipe: SurfaceRecipe, albedo: Image, normal: Image) -> void:
 	var sum: Vector3 = Vector3.ZERO
 	var worst: float = 0.0
 	for y: int in range(0, _SIZE, 2):
 		for x: int in range(0, _SIZE, 2):
+			if albedo.get_pixel(x, y).a < 0.99:
+				continue
 			var color: Color = normal.get_pixel(x, y)
 			var direction: Vector3 = Vector3(color.r, color.g, color.b) * 2.0 - Vector3.ONE
 			worst = maxf(worst, absf(direction.length() - 1.0))
 			sum += direction
 	check(worst < 0.02, "Normalen %s: Abweichung %.3f" % [recipe.id, worst])
-	check(sum.normalized().z > 0.99, "Normalen %s im Mittel senkrecht" % recipe.id)
+	var upright: float = 0.8 if recipe.is_cutout else 0.99
+	check(sum.normalized().z > upright, "Normalen %s im Mittel senkrecht" % recipe.id)
 
 
 ## Über die Kachelgrenze ändert sich die Helligkeit nicht stärker als zwischen anderen
@@ -65,7 +97,7 @@ func test_surfaces_tile_without_seam() -> void:
 	const COLUMNS: int = 32
 	var workshop: TextureForge = TextureForge.open()
 	for recipe: SurfaceRecipe in SurfaceRecipes.all():
-		if recipe.id in [
+		if recipe.is_cutout or recipe.id in [
 			SurfaceRecipes.CONCRETE, SurfaceRecipes.ROOF_TILES, SurfaceRecipes.COBBLE,
 			SurfaceRecipes.SIDEWALK, SurfaceRecipes.PAVING, SurfaceRecipes.BRICK
 		]:

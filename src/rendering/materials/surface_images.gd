@@ -17,9 +17,23 @@ static func forge(recipe: SurfaceRecipe, workshop: TextureForge) -> SurfaceImage
 	var raw: Array[Image] = workshop.forge(recipe)
 	var images: SurfaceImages = SurfaceImages.new()
 	images.average = _smallest_mipmap(raw[0]).srgb_to_linear()
-	images.albedo = _compressed(raw[0], Image.COMPRESS_SOURCE_SRGB)
-	images.normal = _compressed(raw[1], Image.COMPRESS_SOURCE_NORMAL)
-	images.orm = _compressed(raw[2], Image.COMPRESS_SOURCE_GENERIC)
+	images.albedo = _compressed(
+		raw[0], Image.USED_CHANNELS_RGBA if recipe.is_cutout else Image.USED_CHANNELS_RGB
+	)
+	images.normal = _compressed(raw[1], Image.USED_CHANNELS_RG)
+	images.orm = _compressed(raw[2], Image.USED_CHANNELS_RGB)
+	return images
+
+
+## Freigestelltes Bild aus der Bildausgabe: Farbe mit Deckung und Normalen, gleich groß.
+static func from_cutout(raw: Array[Image], workshop: TextureForge) -> SurfaceImages:
+	if workshop == null or raw.is_empty():
+		return _plain()
+	var maps_with_levels: Array[Image] = workshop.complete_cutout(raw[0], raw[1])
+	var images: SurfaceImages = _plain()
+	images.average = _smallest_mipmap(maps_with_levels[0]).srgb_to_linear()
+	images.albedo = _compressed(maps_with_levels[0], Image.USED_CHANNELS_RGBA)
+	images.normal = _compressed(maps_with_levels[1], Image.USED_CHANNELS_RGB)
 	return images
 
 
@@ -47,7 +61,8 @@ static func _smallest_mipmap(image: Image) -> Color:
 	return Color8(data[at], data[at + 1], data[at + 2])
 
 
-## Exportierte Spiele können je nach Bauart nicht komprimieren; dann bleibt das Original.
-static func _compressed(image: Image, source: Image.CompressSource) -> Image:
+## Die Kanäle bestimmen das Format; aus dem Inhalt erraten, passten Bilder eines Texturfelds nicht
+## zusammen. Exportierte Spiele können je nach Bauart nicht komprimieren; dann bleibt das Original.
+static func _compressed(image: Image, channels: Image.UsedChannels) -> Image:
 	var copy: Image = image.duplicate()
-	return copy if copy.compress(Image.COMPRESS_S3TC, source) == OK else image
+	return copy if copy.compress_from_channels(Image.COMPRESS_S3TC, channels) == OK else image

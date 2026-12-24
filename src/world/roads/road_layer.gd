@@ -18,7 +18,7 @@ const _WIDEST_PIER_SPACING: float = 45.0
 const _CLASS_DROP: float = 0.004
 const _NO_YIELD: float = 1000.0
 ## Breite der Bankette, die in das tiefer liegende Gelände auslaufen.
-const _ROAD_VERGE: float = 2.8
+const ROAD_VERGE: float = 2.8
 const _PATH_VERGE: float = 1.3
 
 enum _Material { SIDEWALK, CONCRETE, VERGE, METAL }
@@ -160,7 +160,7 @@ func _build_edge(
 		along.append(geometry.distances[index])
 	_extrude_edge(
 		builder, line, outward, widths, along, side < 0.0,
-		_ROAD_VERGE if geometry.segment.is_drivable() else _PATH_VERGE
+		verge_width(geometry.segment)
 	)
 	if sidewalk > 0.0:
 		if from == 0:
@@ -186,34 +186,41 @@ func _build_sidewalk_end(
 		concrete.add_quad(inner_top, outer_top, outer_low, inner_low, area)
 
 
+static func verge_width(segment: RoadSegment) -> float:
+	return ROAD_VERGE if segment.is_drivable() else _PATH_VERGE
+
+
+## Querschnitt neben der Fahrbahn (Abstand, Höhe). Die letzten Punkte bilden das Bankett:
+## zwei hinter einem Gehweg, sonst alle drei.
+static func edge_profile(sidewalk: float, has_sidewalk: bool, verge: float) -> PackedVector2Array:
+	if not has_sidewalk:
+		return [Vector2(-0.06, -0.012), Vector2(verge * 0.4, -0.1), Vector2(verge, -0.75)]
+	var outer: float = maxf(sidewalk, _KERB_WIDTH + 0.02)
+	# Läuft der Gehweg aus, senkt sich der Bordstein auf Fahrbahnhöhe ab.
+	var height: float = KERB_HEIGHT * clampf(sidewalk / _FULL_KERB_WIDTH, 0.0, 1.0)
+	return [
+		Vector2(0.0, -0.04), Vector2(0.0, height), Vector2(_KERB_WIDTH, height),
+		Vector2(outer, height + 0.02 * outer), Vector2(outer + 2.4, -0.55)
+	]
+
+
 ## Zieht das Randprofil entlang einer Linie. [param mirrored] kehrt den Umlaufsinn
 ## um, wenn das Straßeninnere rechts der Linie liegt.
 func _extrude_edge(
 	builder: Builder, line: PackedVector3Array, outward: PackedVector3Array,
 	widths: PackedFloat32Array, along: PackedFloat32Array, mirrored: bool,
-	verge: float = _ROAD_VERGE
+	verge: float = ROAD_VERGE
 ) -> void:
 	var has_sidewalk: bool = false
 	for width: float in widths:
 		has_sidewalk = has_sidewalk or width > 0.0
 	var profiles: Array[PackedVector2Array] = []
 	for width: float in widths:
-		if has_sidewalk:
-			var outer: float = maxf(width, _KERB_WIDTH + 0.02)
-			# Läuft der Gehweg aus, senkt sich der Bordstein auf Fahrbahnhöhe ab.
-			var height: float = KERB_HEIGHT * clampf(width / _FULL_KERB_WIDTH, 0.0, 1.0)
-			profiles.append([
-				Vector2(0.0, -0.04), Vector2(0.0, height), Vector2(_KERB_WIDTH, height),
-				Vector2(outer, height + 0.02 * outer), Vector2(outer + 2.4, -0.55)
-			])
-		else:
-			profiles.append([
-				Vector2(-0.06, -0.012), Vector2(verge * 0.4, -0.1), Vector2(verge, -0.75)
-			])
+		profiles.append(edge_profile(width, has_sidewalk, verge))
 	var kinds: Array[_Material] = [
 		_Material.CONCRETE, _Material.CONCRETE, _Material.SIDEWALK, _Material.VERGE
 	]
-	var gravel: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0, 0.0] if has_sidewalk else [1.0, 0.55, 0.0]
+	var gravel: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0, 0.0] if has_sidewalk else [1.0, 0.3, 0.0]
 	for edge: int in profiles[0].size() - 1:
 		var target: SurfaceBuilder = builder.parts[kinds[edge] if has_sidewalk else _Material.VERGE]
 		var first: int = target.vertices.size()
@@ -224,7 +231,7 @@ func _extrude_edge(
 			var normal: Vector3 = outward[index] * -direction.y + Vector3.UP * direction.x
 			for corner: int in 2:
 				var point: Vector2 = a if corner == 0 else b
-				var color: Color = Color(gravel[edge + corner], 0.0, 0.0)
+				var color: Color = Color(gravel[edge + corner], 1.0, 0.0)
 				var across: float = point.x + absf(point.y) if edge != 2 else point.x
 				target.add_vertex(
 					line[index] - builder.origin + outward[index] * point.x + Vector3.UP * point.y,
@@ -303,18 +310,24 @@ func _build_junction_skirt(
 		target.add_triangle(first + index, skirt + next, skirt + index)
 
 
-func _build_corner(builder: Builder, corner: PackedVector3Array, sidewalks: Vector2) -> void:
-	if corner.size() < 2:
-		return
+## Richtung von der Fahrbahn weg an jedem Punkt einer Bordsteinkurve.
+static func corner_directions(corner: PackedVector3Array) -> PackedVector3Array:
 	var outward: PackedVector3Array = []
-	var along: PackedFloat32Array = [0.0]
 	for index: int in corner.size():
 		var before: Vector3 = corner[maxi(index - 1, 0)]
 		var after: Vector3 = corner[mini(index + 1, corner.size() - 1)]
 		var direction: Vector3 = after - before
 		outward.append(Vector3(-direction.z, 0.0, direction.x).normalized())
-		if index > 0:
-			along.append(along[-1] + corner[index - 1].distance_to(corner[index]))
+	return outward
+
+
+func _build_corner(builder: Builder, corner: PackedVector3Array, sidewalks: Vector2) -> void:
+	if corner.size() < 2:
+		return
+	var outward: PackedVector3Array = corner_directions(corner)
+	var along: PackedFloat32Array = [0.0]
+	for index: int in range(1, corner.size()):
+		along.append(along[-1] + corner[index - 1].distance_to(corner[index]))
 	var widths: PackedFloat32Array = []
 	for distance: float in along:
 		widths.append(lerpf(sidewalks.x, sidewalks.y, distance / maxf(along[-1], 0.001)))

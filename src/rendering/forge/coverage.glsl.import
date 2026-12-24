@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ce1kslgi380by"
+path="res://.godot/imported/coverage.glsl-96d93c995cfdb7d4bcd9285ee374ff2b.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/coverage.glsl"
+dest_files=["res://.godot/imported/coverage.glsl-96d93c995cfdb7d4bcd9285ee374ff2b.res"]
+
+[params]
+

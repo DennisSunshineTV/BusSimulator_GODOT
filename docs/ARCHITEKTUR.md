@@ -55,6 +55,25 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Pflanzen, Schilder und Wege lassen die Fahrbahn frei | `test_scenery.gd` |
 | Nahe und ferne Bäume stehen an derselben Stelle | `test_scenery.gd` |
 
+## Bewuchs und Boden
+
+| Teil | Aufgabe |
+|---|---|
+| `SprigPlan`, `HerbPlan` | Setzen Zweige und Kräuter aus Blättern, Nadeln, Halmen und Blüten zusammen; `sprig.glsl` malt sie |
+| `TreeSpecies`, `TreeSkeleton` | Merkmale einer Art und das daraus gewachsene Astwerk |
+| `TreeMeshBuilder` | Ganze und vereinfachte Pflanze aus demselben Astwerk |
+| `TreeImageBaker` | Fotografiert jede Pflanze aus 16 Richtungen für die Ferne |
+| `NearTrees`, `TreeLayer`, `CanopyLayer` | Ganze Pflanzen um die Kamera, vereinfachte und Bilder je Kachel, Kronendach am Horizont |
+| `GroundDetail` | Raster von 0,5 m um die Kamera: offen, Bankett oder befestigt, dazu die Höhe über dem Gelände |
+| `GrassField` | Zwei Ringe aus Büscheln; der Shader wählt die Pflanze nach Bodenart und Jahreszeit |
+| `ground_tone.gdshaderinc` | Farbflecken, die Gelände und Gras gemeinsam benutzen |
+
+- **Neue Baumart:** Eintrag in `TreeSpecies.Id` und `of()`, Zweig in `SprigPlan`.
+- **Neue Bodenpflanze:** Eintrag in `HerbPlan.Kind` und Auswahl in `grass.gdshader`.
+- **Freigestellte Bilder** behalten in jeder Mipstufe ihre Deckung (`coverage.glsl`). Shader schneiden
+  deshalb überall beim selben Wert `TextureForge.CUTOUT_THRESHOLD` ab.
+- **Reichweiten** stehen in den Grafikprofilen (`tree_detail`, `grass_distance`, `grass_spacing`).
+
 ## Bus
 
 `BusSpec` beschreibt einen Bus vollständig: Maße, Achsen, Türen, Massen, Antrieb, Farben.
@@ -141,7 +160,9 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 | Ursprung | fest, kein Verschieben | Die Welt misst wenige Kilometer; dort reicht einfache Genauigkeit |
 | Texturen | Compute-Shader auf eigenem Rendergerät, komprimiert auf Platte zwischengespeichert | Feine Muster in 1024² je Oberfläche in Millisekunden statt Sekunden; ohne GPU einfarbiger Ersatz |
 | Streaming | höchstens 4 Threads | 12 Threads waren langsamer: Speicherzuteilung bremst |
-| Bewuchs | `MultiMesh`, drei Detailstufen, in der Ferne Kronendach | Zehntausende Bäume bei wenigen Zeichenaufrufen |
+| Bewuchs | `MultiMesh`, ganze Pflanze, vereinfachte und Bild, in der Ferne Kronendach | Zehntausende Bäume bei wenigen Zeichenaufrufen |
+| Stufenwechsel | Pixelraster statt Halbtransparenz | Kein Aufblitzen, keine Sortierung; beide Stufen ergänzen sich genau |
+| Schatten der nahen Bäume | von der vereinfachten Stufe | Kaum sichtbarer Unterschied, halbe Kosten |
 | Himmel | eigener Shader statt `PhysicalSkyMaterial` | Wolken, Mond, Sterne und eine kräftige Sonnenscheibe |
 | Bodenzustand | ein Wert für die ganze Welt | Das Gebiet ist klein; Haftung und Bild stimmen immer überein |
 | Scheinwerfer | ein Kegel mit Lichtverteilung, am Tag gedimmt | Spart eine Schattenkarte; die Nacht ist im Bild stark aufgehellt |

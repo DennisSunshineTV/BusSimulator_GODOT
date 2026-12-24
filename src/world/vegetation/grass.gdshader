@@ -1,28 +1,55 @@
 shader_type spatial;
 render_mode cull_disabled;
-// Halme rund um die Kamera. Jede Instanz steht auf einer festen Weltrasterzelle;
-// Höhe und Bodenart kommen aus den Weltkarten, daher ist kein Nachladen nötig.
+// Büschel rund um die Kamera. Jede Instanz steht auf einer festen Weltrasterzelle; Höhe, Bodenart
+// und befestigte Flächen kommen aus Karten, daher ist je Pflanze kein Nachladen nötig.
 
 #include "wind.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/world/terrain/ground_tone.gdshaderinc"
 
+const int KINDS = 10;
+const int PLANTS = 7;
+// Reihenfolge wie HerbPlan.Kind.
 const int MEADOW = 0;
 const int LAWN = 1;
-const int CROP = 2;
-const int STUBBLE = 4;
-const int FOREST = 5;
-const int ROCK = 8;
+const int WHEAT = 2;
+const int DAISY = 3;
+const int DANDELION = 4;
+const int POPPY = 5;
+const int FERN = 6;
+// Werte wie GroundDetail.
+const int COVER_VERGE = 1;
+const int COVER_PAVED = 2;
+const float DETAIL_STEP = 0.5;
+const float TILE_SIZE = 256.0;
+const float LIFT_SCALE = 2.55;
 
+// Niederes und höheres Byte der Höhe in Zentimetern über "height_base".
 uniform sampler2D height_map : filter_nearest, repeat_disable;
+uniform float height_base = 0.0;
 uniform sampler2D ground_map : filter_nearest, repeat_disable;
+uniform sampler2DArray detail_map : filter_nearest, repeat_disable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray plants : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+// b = eigene Farbe (Blüten).
+uniform sampler2DArray plant_details : filter_linear_mipmap, repeat_disable;
+uniform vec3 plant_colors[PLANTS];
+uniform vec3 ground_colors[KINDS];
+// Kantenlänge des Bildes in Metern und genutzter Anteil seiner Höhe.
+uniform float plant_sizes[PLANTS];
+uniform float plant_crops[PLANTS];
 uniform vec2 map_origin;
 uniform float map_step = 4.0;
 uniform float spacing = 0.3;
+// Der Ring beginnt bei "inner" und endet bei "reach".
+uniform float inner = 0.0;
 uniform float reach = 40.0;
 
-varying vec3 blade_color;
-varying float blade_light;
+varying flat vec3 tint;
+varying flat float plant;
+varying flat vec3 ground_normal;
+varying flat float brightness;
+varying float height_share;
 
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -30,19 +57,33 @@ float hash(vec2 p) {
 	return fract((q.x + q.y) * q.z);
 }
 
-// Höhe auf denselben Dreiecken wie das Geländemesh.
-float ground_height(vec2 place) {
+float height_at(ivec2 cell) {
+	vec2 bytes = texelFetch(height_map, cell, 0).rg * 255.0;
+	return height_base + (bytes.r + bytes.g * 256.0) * 0.01;
+}
+
+// Höhe (w) und Senkrechte auf denselben Dreiecken wie das Geländemesh.
+vec4 ground_plane(vec2 place) {
 	vec2 cell = (place - map_origin) / map_step;
 	ivec2 corner = ivec2(floor(cell));
 	vec2 part = fract(cell);
-	float h00 = texelFetch(height_map, corner, 0).r;
-	float h11 = texelFetch(height_map, corner + ivec2(1, 1), 0).r;
+	float h00 = height_at(corner);
+	float h11 = height_at(corner + ivec2(1, 1));
+	vec2 slope;
 	if (part.x > part.y) {
-		float h10 = texelFetch(height_map, corner + ivec2(1, 0), 0).r;
-		return h00 + (h10 - h00) * part.x + (h11 - h10) * part.y;
+		float h10 = height_at(corner + ivec2(1, 0));
+		slope = vec2(h10 - h00, h11 - h10);
+	} else {
+		float h01 = height_at(corner + ivec2(0, 1));
+		slope = vec2(h11 - h01, h01 - h00);
 	}
-	float h01 = texelFetch(height_map, corner + ivec2(0, 1), 0).r;
-	return h00 + (h01 - h00) * part.y + (h11 - h01) * part.x;
+	return vec4(normalize(vec3(-slope.x, map_step, -slope.y)), h00 + dot(slope, part));
+}
+
+vec2 detail_at(vec2 place) {
+	ivec2 tile = ivec2(floor(place / TILE_SIZE));
+	ivec2 cell = ivec2(floor((place - vec2(tile) * TILE_SIZE) / DETAIL_STEP));
+	return texelFetch(detail_map, ivec3(cell, (tile.x & 3) + (tile.y & 3) * 4), 0).rg;
 }
 
 void vertex() {
@@ -50,62 +91,121 @@ void vertex() {
 	vec2 cell = floor(root.xz / spacing + 0.5);
 	vec2 place = (cell + vec2(hash(cell), hash(cell + 57.0)) - 0.5) * spacing;
 	float choice = hash(cell + 113.0);
-	vec2 patches = textureLod(macro_noise, place / 23.0, 0.0).rg;
-	ivec2 map_cell = ivec2(floor((place + (patches - 0.5) * 5.0 - map_origin) / map_step + 0.5));
-	int ground = int(texelFetch(ground_map, map_cell, 0).r * 255.0 + 0.5);
+	float second = hash(cell + 211.0);
+	vec2 broad = textureLod(macro_noise, place / BROAD_SCALE, 0.0).rg;
+	vec2 medium = textureLod(macro_noise, place / MEDIUM_SCALE, 0.0).rg;
+	vec2 drifts = textureLod(macro_noise, place / 61.0 + 0.37, 0.0).rg;
+	ivec2 map_cell = ivec2(floor((place + (medium - 0.5) * 5.0 - map_origin) / map_step + 0.5));
+	int ground = int(texelFetch(ground_map, map_cell, 0).r * 255.0 + 0.5) & 127;
+	vec2 detail = detail_at(place);
+	int cover = int(detail.r * 255.0 + 0.5);
 
+	float growing = (1.0 - season_state.z) * (1.0 - season_state.y);
+	int kind = MEADOW;
 	float size = 0.0;
-	float width = 1.0;
-	vec3 color = vec3(0.1);
-	if (ground < 128) {
-		if (ground == MEADOW) {
-			size = mix(0.16, 0.42, patches.r);
-			color = mix(vec3(0.085, 0.115, 0.03), vec3(0.19, 0.18, 0.07), smoothstep(0.4, 0.75, patches.g));
-		} else if (ground == LAWN) {
-			size = 0.075;
-			color = vec3(0.075, 0.12, 0.03);
-		} else if (ground == CROP) {
-			// Im Winter steht nur die junge Saat.
-			size = mix(0.62, 0.1, season_state.z);
-			color = mix(vec3(0.2, 0.21, 0.06), vec3(0.09, 0.14, 0.035), season_state.z);
-		} else if (ground == STUBBLE) {
-			size = choice < 0.6 ? 0.13 : 0.0;
-			color = vec3(0.36, 0.28, 0.13);
-		} else if (ground == FOREST) {
-			size = choice < 0.3 ? 0.28 : 0.0;
-			width = 1.6;
-			color = vec3(0.05, 0.085, 0.025);
-		} else if (ground == ROCK) {
-			size = choice < 0.08 ? 0.2 : 0.0;
-			color = vec3(0.16, 0.15, 0.07);
+	float lean = 0.18;
+	float own_color = 0.0;
+	if (cover == COVER_VERGE && ground != GROUND_LAWN && ground != GROUND_PAVED && ground != GROUND_GRAVEL) {
+		// Straßenränder werden gemäht.
+		ground = GROUND_MEADOW;
+		size = choice < 0.85 ? mix(0.35, 0.6, medium.r) : 0.0;
+	} else if (ground == GROUND_MEADOW) {
+		size = mix(0.5, 1.1, smoothstep(0.3, 0.7, medium.r));
+		if (choice < 0.34 * smoothstep(0.5, 0.68, drifts.r) * growing) {
+			kind = second < 0.6 ? DAISY : DANDELION;
+			size = kind == DAISY ? mix(0.85, 1.2, medium.r) : 0.9;
 		}
+	} else if (ground == GROUND_LAWN) {
+		kind = LAWN;
+		size = mix(0.65, 1.0, medium.r);
+		if (choice < 0.05 * smoothstep(0.42, 0.66, drifts.g) * growing) {
+			kind = second < 0.5 ? DAISY : DANDELION;
+			size = kind == DAISY ? 0.3 : 0.4;
+		}
+	} else if (ground == GROUND_CROP) {
+		// Im Winter steht nur die junge Saat.
+		kind = season_state.z > 0.5 ? LAWN : WHEAT;
+		size = season_state.z > 0.5 ? 1.3 : mix(0.8, 0.95, medium.r);
+		if (choice < 0.05 * smoothstep(0.55, 0.7, drifts.r) * growing) {
+			kind = POPPY;
+			size = 1.35;
+		}
+	} else if (ground == GROUND_STUBBLE) {
+		kind = LAWN;
+		size = choice < 0.75 ? 1.5 : 0.0;
+		lean = 0.02;
+	} else if (ground == GROUND_FOREST) {
+		own_color = 1.0;
+		if (choice < 0.3 * smoothstep(0.48, 0.62, drifts.g)) {
+			kind = FERN;
+			size = mix(0.6, 1.1, second);
+			lean = 0.75;
+		} else {
+			size = choice > 0.93 ? 0.6 : 0.0;
+		}
+	} else if (ground == GROUND_ROCK) {
+		size = choice < 0.12 ? 0.6 : 0.0;
 	}
-	float distance_to_eye = distance(place, CAMERA_POSITION_WORLD.xz);
-	size *= mix(0.65, 1.3, hash(cell + 211.0)) * (1.0 - smoothstep(reach * 0.65, reach, distance_to_eye));
+	size = cover == COVER_PAVED ? 0.0 : size;
+	size *= mix(0.75, 1.25, hash(cell + 307.0));
+	float away = distance(place, CAMERA_POSITION_WORLD.xz);
+	size *= 1.0 - smoothstep(reach * 0.7, reach, away);
+	size *= inner > 0.0 ? smoothstep(inner * 0.7, inner, away) * 1.2 : 1.0;
+	// Winterruhe und Schnee drücken die Pflanzen nieder.
+	size *= mix(1.0, 0.7, season_state.z) * (1.0 - 0.25 * ground_weather.z);
 
-	color = wither(color, ground == CROP ? 0.0 : season_state.z * 0.75);
-	// Schnee drückt die Halme nieder, nur lange Spitzen schauen heraus.
-	size = max(size - ground_weather.z * 0.2, 0.0) * (1.0 - 0.45 * ground_weather.z);
-	color = mix(color * mix(1.0, 0.75, ground_weather.x), SNOW_COLOR, ground_weather.z * 0.35);
+	vec3 color = mix(ground_colors[ground] / plant_colors[kind], vec3(1.0), own_color);
+	color *= ground_tone(ground, broad, medium) * mix(0.85, 1.15, second);
+	if (kind == FERN) {
+		color = mix(color, vec3(1.5, 0.62, 0.3), max(season_state.z, season_state.y * 0.7));
+	}
+	tint = color * mix(1.0, 0.75, ground_weather.x);
+	brightness = mix(1.0, 0.75, ground_weather.x);
+	plant = float(kind);
+	height_share = COLOR.r;
 
-	float turn = choice * TAU;
+	float card = plant_sizes[kind] * size;
+	float tall = COLOR.r * plant_crops[kind] * card;
+	float turn = choice * TAU * 7.0;
 	mat2 rotation = mat2(vec2(cos(turn), -sin(turn)), vec2(sin(turn), cos(turn)));
-	vec3 local = VERTEX;
-	local.xz = rotation * local.xz * mix(0.7, 1.0, min(size * 3.0, 1.0)) * width;
-	local.y *= size;
-	vec3 world = vec3(place.x, ground_height(place) - 0.015, place.y);
-	vec3 bend = wind_offset(world, local, 1.0, 0.0, TIME) * COLOR.r * size * 3.2;
+	vec2 outward = rotation * NORMAL.xz;
+	vec2 flat_offset = rotation * VERTEX.xz * card + outward * COLOR.b * spacing * 0.5;
+	flat_offset += outward * lean * mix(0.5, 1.5, COLOR.g) * COLOR.r * COLOR.r * card;
+	UV.y = 1.0 - COLOR.r * plant_crops[kind];
+
+	vec4 plane = ground_plane(place);
+	ground_normal = plane.xyz;
+	// Im Schnee schauen nur lange Spitzen heraus.
+	float sunk = 0.012 + ground_weather.z * 0.13;
+	vec3 world = vec3(place.x, plane.w + detail.g * LIFT_SCALE - sunk, place.y);
+	vec3 local = vec3(flat_offset.x, tall * (1.0 - 0.3 * lean * COLOR.r), flat_offset.y);
+	// Karten stehen auf dem Hang, nicht über ihm.
+	local.y -= dot(flat_offset, plane.xz) / plane.y;
+	vec3 bend = wind_offset(world, local, 1.0, 0.0, TIME) * COLOR.r * tall * 3.2;
 	world += local + vec3(bend.x, -abs(bend.x + bend.z) * 0.3, bend.z);
+	world = size > 0.02 ? world : vec3(place.x, plane.w - 1.0, place.y);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
-	NORMAL = normalize(vec3(0.0, 1.0, 0.0) + vec3(VERTEX - root) * 0.0001);
-	blade_color = color * mix(0.75, 1.25, hash(cell + 307.0));
-	blade_light = COLOR.r;
+	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 
 void fragment() {
-	ALBEDO = blade_color * mix(0.55, 1.5, blade_light);
-	BACKLIGHT = blade_color * 0.5 * blade_light;
+	vec4 leaf = texture(plants, vec3(UV, plant), -0.4);
+	float own = texture(plant_details, vec3(UV, plant)).b;
+	ALPHA = leaf.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	ALPHA_ANTIALIASING_EDGE = 0.3;
+	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(plants, 0).xy);
+
+	vec3 color = leaf.rgb * mix(tint, vec3(brightness), clamp(own * 2.0, 0.0, 1.0));
+	color = wither(color, season_state.z);
+	color = mix(color, SNOW_COLOR, ground_weather.z * mix(0.15, 0.5, height_share));
+	// Zwischen den Halmen dringt wenig Licht zum Boden.
+	float light = mix(0.45, 1.0, smoothstep(0.0, 0.6, height_share));
+	ALBEDO = color * mix(0.75, 1.1, height_share);
+	AO = light;
+	AO_LIGHT_AFFECT = 0.4;
+	BACKLIGHT = color * 0.55 * light;
 	ROUGHNESS = mix(0.75, 0.45, ground_weather.x);
-	SPECULAR = 0.15;
-	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	SPECULAR = 0.2 * light;
+	NORMAL = normalize((VIEW_MATRIX * vec4(ground_normal, 0.0)).xyz);
 }

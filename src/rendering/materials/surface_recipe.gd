@@ -21,6 +21,8 @@ var seed_value: int = 1
 var values: PackedFloat32Array = []
 ## Freigestellte Textur: Deckung bleibt in den Mipmaps erhalten.
 var is_cutout: bool = false
+## Einzelteile für Programme, die nach Plan zeichnen (Zweige).
+var parts: PackedFloat32Array = []
 
 
 func _init(p_id: StringName, program_name: String, p_tile_size: float, p_reach: float) -> void:
@@ -53,6 +55,13 @@ func with_turf(count: float, width: float, reach_cells: float, dry: float) -> Su
 	return self
 
 
+## Teileliste für ein freigestelltes Bild.
+func with_parts(list: PackedFloat32Array) -> SurfaceRecipe:
+	parts = list
+	is_cutout = true
+	return self
+
+
 func with_resolution(pixels: int) -> SurfaceRecipe:
 	resolution = pixels
 	return self
@@ -68,5 +77,5 @@ func padded_values() -> PackedFloat32Array:
 func fingerprint() -> String:
 	return var_to_str([
 		id, TextureForge.fingerprint(program), resolution, tile_size, reach, cavity, seed_value,
-		values, is_cutout
+		values, is_cutout, hash(parts.to_byte_array())
 	])

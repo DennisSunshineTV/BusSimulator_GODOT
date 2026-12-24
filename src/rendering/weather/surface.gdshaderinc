@@ -59,8 +59,8 @@ void lay_snow(inout vec3 albedo, inout float roughness, inout float metallic, fl
 	metallic *= 1.0 - cover;
 }
 
-// Gras und Laub verlieren in der Winterruhe ihr Grün.
+// Gras wird in der Winterruhe stumpf und gelblich, aber nicht braun.
 vec3 wither(vec3 albedo, float amount) {
 	float tone = dot(albedo, vec3(0.35, 0.5, 0.15));
-	return mix(albedo, tone * vec3(1.35, 1.08, 0.66), amount);
+	return mix(albedo, tone * vec3(1.22, 1.1, 0.68), amount * 0.6);
 }

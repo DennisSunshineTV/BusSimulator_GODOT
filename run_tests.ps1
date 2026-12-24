@@ -31,8 +31,9 @@ $runs = foreach ($part in $parts) {
     $log = Join-Path ([IO.Path]::GetTempPath()) "bus-sim-tests-$name.log"
     # Fahrtests brauchen keine Echtzeit: fester Zeitschritt, so schnell wie möglich.
     $pace = if ($suite -eq "driving") { "--fixed-fps 20 " } else { "" }
-    # Texturen und Shader entstehen auf der Grafikkarte, das Fenster liegt neben dem Bildschirm.
-    $output = if ($suite -eq "rendering") { "--position 9000,200 " } else { "--headless " }
+    # Texturen und Shader entstehen auf der Grafikkarte. Der Hauptbildschirm beginnt immer bei (0, 0),
+    # damit liegt das Fenster vollständig auf ihm und nicht über zwei Bildschirmen.
+    $output = if ($suite -eq "rendering") { "--position 160,60 " } else { "--headless " }
     $arguments = "$output$pace--path `"$PSScriptRoot`" res://tests/test_runner.tscn -- --tests --suite=$suite --only=$($part.Only)"
     $process = Start-Process $Godot $arguments -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $null = $process.Handle  # Sonst bleibt ExitCode in PowerShell 5.1 leer.

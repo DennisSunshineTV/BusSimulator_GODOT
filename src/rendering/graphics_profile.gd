@@ -51,10 +51,12 @@ extends Resource
 @export_group("Geometrie")
 ## Größter zulässiger LOD-Fehler in Pixeln. Kleiner heißt feiner.
 @export_range(0.25, 8.0, 0.25) var mesh_lod_threshold: float = 1.0
-## Umkreis der einzelnen Grashalme in Metern; 0 schaltet sie ab.
-@export var grass_distance: float = 30.0
-## Abstand der Grasbüschel in Metern.
-@export var grass_spacing: float = 0.32
+## Entfernung feiner Bäume gegenüber der Grundeinstellung; höchstens 1,5.
+@export_range(0.25, 1.5, 0.05) var tree_detail: float = 1.0
+## Umkreis der Grasbüschel in Metern; 0 schaltet sie ab.
+@export var grass_distance: float = 40.0
+## Abstand der Büschel nahe der Kamera in Metern.
+@export var grass_spacing: float = 0.36
 ## Bildhöhe der Außenspiegel in Pixeln; 0 schaltet ihr Spiegelbild ab.
 @export var mirror_height: int = 256
 ## Sichtweite der Kamera in Metern.

@@ -65,6 +65,22 @@ func height_at(position: Vector2) -> float:
 	)
 
 
+## Höhe auf den Dreiecken des feinsten Geländemeshes; weicht in gewölbtem Gelände etwas von
+## [method height_at] ab.
+func surface_height_at(position: Vector2) -> float:
+	var local: Vector2 = (position - grid_origin) / grid_step
+	var column: int = floori(local.x)
+	var row: int = floori(local.y)
+	var part: Vector2 = local - Vector2(column, row)
+	var near: float = height_at_cell(column, row)
+	var far: float = height_at_cell(column + 1, row + 1)
+	if part.x > part.y:
+		var right: float = height_at_cell(column + 1, row)
+		return near + (right - near) * part.x + (far - right) * part.y
+	var below: float = height_at_cell(column, row + 1)
+	return near + (below - near) * part.y + (far - below) * part.x
+
+
 func _ground_byte(position: Vector2) -> int:
 	var cell: Vector2i = Vector2i(((position - grid_origin) / grid_step).round())
 	cell = cell.clamp(Vector2i.ZERO, grid_size - Vector2i.ONE)

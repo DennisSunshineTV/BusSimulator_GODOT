@@ -1,0 +1,28 @@
+// Großflächige Farbunterschiede des Bodens. Gelände und Bodenpflanzen rechnen gleich, damit
+// Halme nicht vor ihrer eigenen Wiese auffallen.
+
+const int GROUND_MEADOW = 0;
+const int GROUND_LAWN = 1;
+const int GROUND_CROP = 2;
+const int GROUND_SOIL = 3;
+const int GROUND_STUBBLE = 4;
+const int GROUND_FOREST = 5;
+const int GROUND_GRAVEL = 6;
+const int GROUND_PAVED = 7;
+const int GROUND_ROCK = 8;
+
+const float BROAD_SCALE = 190.0;
+const float MEDIUM_SCALE = 23.0;
+
+// broad und medium: Rauschwerte der beiden Maßstäbe an dieser Stelle.
+vec3 ground_tone(int kind, vec2 broad, vec2 medium) {
+	float shade = mix(0.78, 1.18, broad.r) * mix(0.88, 1.12, medium.r);
+	vec3 tone = shade * mix(vec3(1.0), vec3(1.07, 1.0, 0.86), broad.g * 0.7);
+	if (kind == GROUND_MEADOW || kind == GROUND_LAWN) {
+		// Trockene, gelbliche Stellen wechseln mit sattem Grün.
+		float dry = smoothstep(0.4, 0.72, medium.g * 0.6 + broad.g * 0.4);
+		vec3 patchy = mix(vec3(0.86, 0.95, 0.84), vec3(1.5, 1.14, 0.92), dry);
+		tone *= mix(vec3(1.0), patchy, kind == GROUND_MEADOW ? 0.85 : 0.45);
+	}
+	return tone;
+}

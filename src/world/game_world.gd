@@ -18,6 +18,8 @@ var drive: BusDrive
 @onready var environment_rig: EnvironmentRig = $EnvironmentRig
 
 var _materials: WorldMaterials = WorldMaterials.new()
+var _library: VegetationLibrary
+var _ground_detail: GroundDetailLayer
 var _lamp_lights: LampLights = LampLights.new()
 
 
@@ -33,8 +35,8 @@ func prepare(progress: LoadProgress) -> void:
 	await MaterialLibrary.shared().build(surfaces, get_tree())
 	_materials.create(data)
 	MaterialLibrary.shared().release_images()
-
-	var library: VegetationLibrary = await _create_vegetation()
+	progress.report(_MATERIAL_SHARE, "Bäume wachsen")
+	_library = await VegetationLibrary.build(get_tree())
 	if GameSession.is_driving:
 		progress.report(_MATERIAL_SHARE, "Bus wird bereitgestellt")
 		drive = BusDrive.new()
@@ -46,9 +48,10 @@ func prepare(progress: LoadProgress) -> void:
 	else:
 		_place_camera()
 	_add_horizon()
-	add_child(GrassField.new(data, _materials.ground_map, MacroNoise.shared()))
+	_ground_detail = GroundDetailLayer.new(data, index)
+	add_child(GrassField.new(data, _materials, _ground_detail))
 	add_child(_lamp_lights)
-	streamer.setup(data.bounds(), _create_layers(library))
+	streamer.setup(data.bounds(), _create_layers())
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
 	add_child(streamer)
@@ -97,34 +100,23 @@ func _load_data() -> void:
 		await get_tree().process_frame
 
 
-func _create_vegetation() -> VegetationLibrary:
-	var result: Array[VegetationLibrary] = []
-	Jobs.submit(
-		VegetationLibrary.create.bind(MacroNoise.shared()),
-		func(library: VegetationLibrary) -> void: result.append(library)
-	)
-	while result.is_empty():
-		await get_tree().process_frame
-	return result[0]
-
-
-func _create_layers(library: VegetationLibrary) -> Array[TileLayer]:
+func _create_layers() -> Array[TileLayer]:
 	var far: TerrainLayer = TerrainLayer.new(data, _materials.terrain, 8, 12000.0)
 	var middle: TerrainLayer = TerrainLayer.new(data, _materials.terrain, 2, 1500.0)
 	var near: TerrainLayer = TerrainLayer.new(data, _materials.terrain, 1, 450.0)
 	middle.replaces = far
 	near.replaces = middle
-	var canopy: CanopyLayer = CanopyLayer.new(data, library.canopy_material, 12000.0)
-	var far_trees: TreeLayer = TreeLayer.new(data, index, library, false, 1500.0)
-	var near_trees: TreeLayer = TreeLayer.new(data, index, library, true, 300.0)
+	var canopy: CanopyLayer = CanopyLayer.new(data, _library.canopy_material, 12000.0)
+	var far_trees: TreeLayer = TreeLayer.new(data, index, _library, TreeLayer.Stage.IMAGE)
 	far_trees.replaces = canopy
-	near_trees.replaces = far_trees
 	return [
-		far, middle, near,
+		far, middle, near, _ground_detail,
 		RoadLayer.new(data, index, _materials, 2200.0),
 		BuildingLayer.new(data, index, _materials, false, 3500.0),
 		BuildingLayer.new(data, index, _materials, true, 260.0),
-		canopy, far_trees, near_trees,
+		canopy, far_trees,
+		TreeLayer.new(data, index, _library, TreeLayer.Stage.REDUCED),
+		TreeLayer.new(data, index, _library, TreeLayer.Stage.FULL),
 		PropLayer.new(data, index, _materials, 420.0, _lamp_lights),
 		PowerLayer.new(data, index, _materials, 3000.0),
 		WaterLayer.new(data, index, _materials.water, 1200.0),
@@ -134,6 +126,7 @@ func _create_layers(library: VegetationLibrary) -> Array[TileLayer]:
 ## Sichtweiten der Inhalte folgen der Qualitätsstufe.
 func _apply_profile(profile: GraphicsProfile) -> void:
 	streamer.set_distance_scale(clampf(profile.view_distance / _REFERENCE_VIEW, 0.5, 1.5))
+	_library.set_detail(profile.tree_detail)
 
 
 func _add_horizon() -> void:
@@ -253,14 +246,23 @@ func _view_at_bridge(id: String) -> TestView:
 	return TestView.new(id, middle + side * 38.0 + along * 30.0 + Vector3.UP * 7.0, middle, 200.0)
 
 
+## Bach in offener Wiese; im Wald verdecken Sträucher die Sicht.
 func _view_at_stream(id: String, near: Vector2) -> TestView:
+	const OPEN_REACH: float = 14.0
 	var best: Vector3 = Vector3.INF
 	for line: LinearFeature in data.linear_features:
 		if line.kind != WorldTypes.LineKind.STREAM:
 			continue
 		for point: Vector3 in line.points:
 			var place: Vector2 = Vector2(point.x, point.z)
-			if place.distance_to(near) < Vector2(best.x, best.z).distance_to(near):
+			if place.distance_to(near) >= Vector2(best.x, best.z).distance_to(near):
+				continue
+			var is_open: bool = true
+			for corner: Vector2 in [Vector2.ZERO, Vector2.ONE, -Vector2.ONE] as Array[Vector2]:
+				is_open = is_open and (
+					data.ground_at(place + corner * OPEN_REACH) == WorldTypes.Ground.MEADOW
+				)
+			if is_open:
 				best = point
 	var center: Vector2 = Vector2(best.x, best.z)
 	return _view(id, center + Vector2(7.0, 5.0), 1.8, center, 0.0, 200.0)

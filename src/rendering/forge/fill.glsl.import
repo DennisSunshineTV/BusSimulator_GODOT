@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dasxau8xxo335"
+path="res://.godot/imported/fill.glsl-7deba82e95f61370a770205a05d208b9.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/fill.glsl"
+dest_files=["res://.godot/imported/fill.glsl-7deba82e95f61370a770205a05d208b9.res"]
+
+[params]
+

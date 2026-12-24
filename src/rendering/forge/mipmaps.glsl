@@ -12,7 +12,7 @@ layout(push_constant, std430) uniform Settings {
 	uint from_offset;
 	uint to_offset;
 	uint stride;
-	uint keep_cover;    // 1: Deckung freigestellter Blätter erhalten
+	uint is_cutout;    // 1: leere Bildpunkte zählen nicht mit
 	uint pad0;
 	uint pad1;
 	uint pad2;
@@ -28,6 +28,7 @@ void main() {
 	vec4 loose = vec4(0.0);
 	vec3 normal = vec3(0.0);
 	vec4 orm = vec4(0.0);
+	float total = 0.0;
 	for (uint k = 0u; k < 4u; k++) {
 		uvec2 q = min(p * 2u + uvec2(k & 1u, k >> 1u), uvec2(settings.from_size - 1u));
 		uint index = settings.from_offset + q.y * settings.from_size + q.x;
@@ -35,16 +36,17 @@ void main() {
 		c.rgb = pow(c.rgb, vec3(2.2));
 		color += 0.25 * vec4(c.rgb * c.a, c.a);
 		loose += 0.25 * c;
-		normal += 0.25 * (unpackUnorm4x8(pixels[settings.stride + index]).rgb * 2.0 - 1.0);
-		orm += 0.25 * unpackUnorm4x8(pixels[settings.stride * 2u + index]);
+		// Leere Bildpunkte freigestellter Bilder haben keine gültige Richtung.
+		float share = settings.is_cutout == 1u ? c.a : 1.0;
+		normal += share * (unpackUnorm4x8(pixels[settings.stride + index]).rgb * 2.0 - 1.0);
+		orm += share * unpackUnorm4x8(pixels[settings.stride * 2u + index]);
+		total += share;
 	}
-	vec3 light = color.a > 0.01 ? color.rgb / color.a : loose.rgb;
-	float cover = color.a;
-	if (settings.keep_cover == 1u) {
-		cover = clamp((cover - 0.5) * 1.12 + 0.53, 0.0, 1.0) * step(0.02, cover);
-	}
+	normal = total > 0.001 ? normal / total : vec3(0.0, 0.0, 1.0);
+	orm = total > 0.001 ? orm / total : vec4(1.0, 0.8, 0.0, 1.0);
+	vec3 light = color.a > 0.0005 ? color.rgb / color.a : loose.rgb;
 	uint index = settings.to_offset + p.y * half_size + p.x;
-	pixels[index] = packUnorm4x8(vec4(pow(light, vec3(1.0 / 2.2)), cover));
+	pixels[index] = packUnorm4x8(vec4(pow(light, vec3(1.0 / 2.2)), color.a));
 	float span = clamp(length(normal), 0.05, 1.0);
 	float spread = min((1.0 - span) / span, 0.25);
 	orm.g = sqrt(clamp(orm.g * orm.g + spread, 0.0, 1.0));

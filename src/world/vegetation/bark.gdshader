@@ -1,31 +1,50 @@
 shader_type spatial;
 // Rinde; schwingt mit derselben Windfunktion wie das Laub.
+// COLOR: g = Schwingung, b = Kronenlicht. UV in Metern.
 
 #include "wind.gdshaderinc"
+#include "tree_fade.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
 
+uniform sampler2D albedo_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
-uniform vec3 color : source_color = vec3(0.3, 0.26, 0.22);
-// Birkenrinde: dunkle Querstreifen auf Weiß.
-uniform float bands = 0.0;
+
+varying float height;
+varying flat vec2 presence;
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
+	presence = tree_presence(
+		root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow_view(INV_VIEW_MATRIX, MAIN_CAM_INV_VIEW_MATRIX)
+	);
 	vec3 moved = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	height = moved.y - root.y;
 	moved += wind_offset(root, VERTEX, COLOR.g, 0.0, TIME);
+	moved = min(presence.x, presence.y) > 0.0 ? moved : root;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(moved, 1.0)).xyz;
 }
 
 void fragment() {
-	float furrow = texture(macro_noise, vec2(UV.x * 0.9, UV.y * 0.09)).r;
-	float band = texture(macro_noise, vec2(UV.x * 0.12, UV.y * 1.3)).g;
-	vec3 albedo = color * mix(0.55, 1.35, smoothstep(0.3, 0.7, furrow));
-	albedo = mix(albedo, color * mix(1.0, 0.12, smoothstep(0.58, 0.66, band)), bands);
-	float roughness = 0.95;
-	soak(albedo, roughness, 0.7, ground_weather.x * 0.8);
+	if (min(presence.x, presence.y) < 1.0 && is_faded_out(presence, FRAGCOORD.xy)) {
+		discard;
+	}
+	vec3 albedo = texture(albedo_map, UV).rgb;
+	vec3 orm = texture(orm_map, UV).rgb;
+	vec2 patches = texture(macro_noise, UV * vec2(0.5, 0.22)).rg;
+	albedo *= mix(0.78, 1.18, patches.r);
+	// Algen und Moos am Fuß und auf der Nordseite.
 	vec3 up = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	float cover = smoothstep(0.35, 0.7, up.y + (furrow - 0.5) * 0.4) * smoothstep(0.2, 0.7, ground_weather.z);
-	ALBEDO = mix(albedo * mix(0.6, 1.0, COLOR.b), SNOW_COLOR, cover);
+	float moss = smoothstep(1.6, 0.0, height + patches.g * 1.2) * 0.55 + smoothstep(0.2, 0.9, -up.z) * 0.25;
+	albedo = mix(albedo, vec3(0.09, 0.105, 0.045), moss * smoothstep(0.35, 0.65, patches.g));
+	float roughness = orm.g;
+	soak(albedo, roughness, 0.7, ground_weather.x * 0.8);
+	float cover = smoothstep(0.35, 0.7, up.y + (patches.r - 0.5) * 0.4) * smoothstep(0.2, 0.7, ground_weather.z);
+	ALBEDO = mix(albedo * mix(0.5, 1.0, COLOR.b), SNOW_COLOR, cover);
 	ROUGHNESS = roughness;
-	SPECULAR = 0.2;
+	AO = orm.r * mix(0.4, 1.0, COLOR.b);
+	SPECULAR = 0.25;
+	NORMAL_MAP = texture(normal_map, UV).rgb;
+	NORMAL_MAP_DEPTH = 1.2;
 }

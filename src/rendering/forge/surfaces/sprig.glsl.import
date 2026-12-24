@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://nch65b2oanof"
+path="res://.godot/imported/sprig.glsl-2cbe8611fb9e0475ec618cce2a35995b.res"
+
+[deps]
+
+source_file="res://src/rendering/forge/surfaces/sprig.glsl"
+dest_files=["res://.godot/imported/sprig.glsl-2cbe8611fb9e0475ec618cce2a35995b.res"]
+
+[params]
+

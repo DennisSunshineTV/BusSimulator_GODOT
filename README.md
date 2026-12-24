@@ -101,7 +101,7 @@ $env:GODOT = "C:\Pfad\zu\Godot_v4.8-stable_win64_console.exe"
 ```
 
 Die Testgruppe `rendering` prüft Texturen und Shader auf der Grafikkarte und öffnet dafür kurz ein
-Fenster neben dem Bildschirm. Alle anderen Gruppen laufen ohne Bildausgabe.
+Fenster auf dem ersten Bildschirm. Alle anderen Gruppen laufen ohne Bildausgabe.
 
 Weitere Argumente nach `--`: `--views=street,stop` nimmt nur einzelne Ansichten auf,
 `--scene=lookdev` startet den Render-Prüfstand für Material, Licht und Schatten.

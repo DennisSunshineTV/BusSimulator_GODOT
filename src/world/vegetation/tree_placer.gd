@@ -10,14 +10,15 @@ class Batch:
 	const STRIDE: int = 16
 	var buffer: PackedFloat32Array = []
 
-	func add(place: Vector3, turn: float, size: Vector3, tint: Color) -> void:
+	## [param kind] steht im vierten Farbwert und wählt das Fernbild.
+	func add(place: Vector3, turn: float, size: Vector3, tint: Color, kind: int) -> void:
 		var c: float = cos(turn)
 		var s: float = sin(turn)
 		buffer.append_array([
 			c * size.x, 0.0, s * size.z, place.x,
 			0.0, size.y, 0.0, place.y,
 			-s * size.x, 0.0, c * size.z, place.z,
-			tint.r, tint.g, tint.b, 1.0,
+			tint.r, tint.g, tint.b, kind,
 		])
 
 	func count() -> int:
@@ -40,8 +41,8 @@ func _init(world: WorldData, index: WorldIndex) -> void:
 	_stands.frequency = 1.0 / 260.0
 
 
-## Pflanzen je Teilstück und Art; Schlüssel (Spalte, Zeile, Art), Koordinaten relativ
-## zur Kachel. [param parts] teilt die Kachel in so viele Stücke je Achse.
+## Pflanzen je Teilstück und Exemplar; Schlüssel (Spalte, Zeile, [method TreeSpecies.kind_of]),
+## Koordinaten relativ zur Kachel. [param parts] teilt sie in so viele Stücke je Achse.
 func place(tile: Vector2i, parts: int) -> Dictionary[Vector3i, Batch]:
 	var random: RandomNumberGenerator = RandomNumberGenerator.new()
 	random.seed = hash(tile)
@@ -50,9 +51,10 @@ func place(tile: Vector2i, parts: int) -> Dictionary[Vector3i, Batch]:
 	_plant_open_land(plan)
 	for point: WorldPoint in WorldIndex.items(_index.points, tile):
 		if point.kind == WorldTypes.PointKind.TREE:
-			var species: TreeSpecies.Id = (
-				TreeSpecies.Id.OAK if random.randf() < 0.7 else TreeSpecies.Id.BIRCH
-			)
+			var choice: float = random.randf()
+			var species: TreeSpecies.Id = TreeSpecies.Id.LINDEN
+			if choice > 0.6:
+				species = TreeSpecies.Id.OAK if choice < 0.85 else TreeSpecies.Id.BIRCH
 			plan.add(species, Vector2(point.position.x, point.position.z), random.randf_range(0.5, 0.85))
 	for entry: Array in WorldIndex.items(_index.lines, tile):
 		var line: LinearFeature = entry[0]
@@ -82,15 +84,17 @@ class Plan:
 		var part: Vector2i = Vector2i(local / area.size * _parts).clamp(
 			Vector2i.ZERO, Vector2i(_parts - 1, _parts - 1)
 		)
-		var key: Vector3i = Vector3i(part.x, part.y, species)
+		var kind: int = TreeSpecies.kind_of(species, random.randi() % TreeSpecies.VARIANTS)
+		var key: Vector3i = Vector3i(part.x, part.y, kind)
 		if not batches.has(key):
 			batches[key] = Batch.new()
 		var width: float = size * random.randf_range(0.88, 1.12)
-		var shade: float = random.randf_range(0.78, 1.18)
+		var shade: float = random.randf_range(0.84, 1.14)
 		batches[key].add(
 			Vector3(local.x, _world.height_at(at) - 0.08, local.y), random.randf_range(0.0, TAU),
 			Vector3(width, size, width),
-			Color(shade * random.randf_range(0.9, 1.15), shade, shade * random.randf_range(0.8, 1.1))
+			Color(shade * random.randf_range(0.92, 1.12), shade, shade * random.randf_range(0.85, 1.1)),
+			kind
 		)
 
 
@@ -163,11 +167,17 @@ func _plant_garden(plan: Plan, at: Vector2, choice: float, size: float) -> void:
 	if choice < 0.09:
 		if _is_clear(at, 4.0):
 			plan.add(TreeSpecies.Id.FRUIT, at, size * 0.9)
-	elif choice < 0.12:
+	elif choice < 0.13:
 		if _is_clear(at, 6.0):
-			plan.add(TreeSpecies.Id.BIRCH if choice < 0.105 else TreeSpecies.Id.SPRUCE, at, size * 0.55)
+			var tall: TreeSpecies.Id = TreeSpecies.Id.LINDEN
+			if choice > 0.105:
+				tall = TreeSpecies.Id.BIRCH if choice < 0.12 else TreeSpecies.Id.SPRUCE
+			plan.add(tall, at, size * 0.55)
 	elif choice < 0.34 and _is_clear(at, 1.5):
-		plan.add(TreeSpecies.Id.BUSH, at, size * 0.75)
+		var low: TreeSpecies.Id = TreeSpecies.Id.BUSH
+		if choice > 0.22:
+			low = TreeSpecies.Id.FLOWERING if choice < 0.3 else TreeSpecies.Id.THUJA
+		plan.add(low, at, size * 0.8)
 
 
 ## Ufergehölze an Bächen und geschnittene Hecken.

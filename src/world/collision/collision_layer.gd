@@ -110,12 +110,12 @@ func _add_buildings(target: SurfaceBuilder, tile: Vector2i, origin: Vector3) -> 
 
 
 func _add_trunks(target: SurfaceBuilder, tile: Vector2i) -> void:
-	var species: Array[TreeSpecies] = TreeSpecies.all()
 	var batches: Dictionary[Vector3i, TreePlacer.Batch] = _trees.place(tile, 1)
 	for key: Vector3i in batches:
-		if key.z == TreeSpecies.Id.BUSH:
+		var species: TreeSpecies = TreeSpecies.of(TreeSpecies.species_of(key.z))
+		if species.habit in [TreeSpecies.Habit.SHRUB, TreeSpecies.Habit.COLUMN]:
 			continue
-		var trunk: float = species[key.z].trunk_radius
+		var trunk: float = species.trunk_radius
 		var buffer: PackedFloat32Array = batches[key].buffer
 		for at: int in range(0, buffer.size(), TreePlacer.Batch.STRIDE):
 			var foot: Vector3 = Vector3(buffer[at + 3], buffer[at + 7], buffer[at + 11])

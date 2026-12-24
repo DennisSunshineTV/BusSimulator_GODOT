@@ -7,19 +7,36 @@ extends RefCounted
 
 const DIRECTORY: String = "user://cache/surfaces"
 ## Bei Änderungen am Dateiaufbau oder an der Nachbearbeitung erhöhen.
-const _VERSION: int = 3
+const _VERSION: int = 5
 const _MAGIC: int = 0x46525553
 
 
 static func path_for(recipe: SurfaceRecipe, directory: String = DIRECTORY) -> String:
-	var fingerprint: String = "%d|%s" % [_VERSION, recipe.fingerprint()]
-	return directory.path_join("%s-%s.surface" % [recipe.id, fingerprint.md5_text()])
+	return _path(recipe.id, recipe.fingerprint(), directory)
 
 
 ## Liest eine abgelegte Oberfläche; [code]null[/code], wenn sie fehlt oder beschädigt ist.
 static func read(recipe: SurfaceRecipe, directory: String = DIRECTORY) -> SurfaceImages:
+	return read_entry(recipe.id, recipe.fingerprint(), directory)
+
+
+static func write(
+	recipe: SurfaceRecipe, images: SurfaceImages, directory: String = DIRECTORY
+) -> void:
+	write_entry(recipe.id, recipe.fingerprint(), images, directory)
+
+
+static func _path(id: StringName, fingerprint: String, directory: String) -> String:
+	var key: String = "%d|%s" % [_VERSION, fingerprint]
+	return directory.path_join("%s-%s.surface" % [id, key.md5_text()])
+
+
+## Wie [method read] für Bilder ohne Rezept; [param fingerprint] beschreibt ihre Herkunft.
+static func read_entry(
+	id: StringName, fingerprint: String, directory: String = DIRECTORY
+) -> SurfaceImages:
 	var file: FileAccess = FileAccess.open_compressed(
-		path_for(recipe, directory), FileAccess.READ, FileAccess.COMPRESSION_ZSTD
+		_path(id, fingerprint, directory), FileAccess.READ, FileAccess.COMPRESSION_ZSTD
 	)
 	if file == null or file.get_32() != _MAGIC:
 		return null
@@ -31,14 +48,14 @@ static func read(recipe: SurfaceRecipe, directory: String = DIRECTORY) -> Surfac
 	return images if images.maps().all(_is_intact) else null
 
 
-static func write(
-	recipe: SurfaceRecipe, images: SurfaceImages, directory: String = DIRECTORY
+static func write_entry(
+	id: StringName, fingerprint: String, images: SurfaceImages, directory: String = DIRECTORY
 ) -> void:
 	DirAccess.make_dir_recursive_absolute(directory)
-	_remove_outdated(recipe, directory)
+	_remove_outdated(id, directory)
 	# Erst vollständig schreiben, dann umbenennen: Abbrüche hinterlassen keine
 	# halbe Cache-Datei. Die Prozessnummer trennt gleichzeitig laufende Instanzen.
-	var path: String = path_for(recipe, directory)
+	var path: String = _path(id, fingerprint, directory)
 	var temporary: String = "%s.%d.tmp" % [path, OS.get_process_id()]
 	var file: FileAccess = FileAccess.open_compressed(
 		temporary, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD
@@ -74,7 +91,7 @@ static func _is_intact(image: Image) -> bool:
 	return image != null and not image.is_empty()
 
 
-static func _remove_outdated(recipe: SurfaceRecipe, directory: String) -> void:
+static func _remove_outdated(id: StringName, directory: String) -> void:
 	for file_name: String in DirAccess.get_files_at(directory):
-		if file_name.begins_with(recipe.id + "-") and file_name.ends_with(".surface"):
+		if file_name.begins_with(id + "-") and file_name.ends_with(".surface"):
 			DirAccess.remove_absolute(directory.path_join(file_name))

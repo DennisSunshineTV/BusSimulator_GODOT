@@ -31,6 +31,22 @@ const BARK_OAK: StringName = &"bark_oak"
 const BARK_SPRUCE: StringName = &"bark_spruce"
 const BARK_BEECH: StringName = &"bark_beech"
 const BARK_BIRCH: StringName = &"bark_birch"
+const SPRIG_OAK: StringName = &"sprig_oak"
+const SPRIG_BEECH: StringName = &"sprig_beech"
+const SPRIG_BIRCH: StringName = &"sprig_birch"
+const SPRIG_LINDEN: StringName = &"sprig_linden"
+const SPRIG_FRUIT: StringName = &"sprig_fruit"
+const SPRIG_BUSH: StringName = &"sprig_bush"
+const SPRIG_FLOWERING: StringName = &"sprig_flowering"
+const SPRIG_SPRUCE: StringName = &"sprig_spruce"
+const SPRIG_THUJA: StringName = &"sprig_thuja"
+## Bodenpflanzen in der Reihenfolge von [enum HerbPlan.Kind].
+const HERBS: Array[StringName] = [
+	&"herb_meadow", &"herb_lawn", &"herb_wheat", &"herb_daisy", &"herb_dandelion", &"herb_poppy",
+	&"herb_fern",
+]
+## Endung der unbelaubten Fassung eines Laubzweigs.
+const BARE: String = "_bare"
 
 
 static func all() -> Array[SurfaceRecipe]:
@@ -40,6 +56,8 @@ static func all() -> Array[SurfaceRecipe]:
 	list.append_array(_roofs())
 	list.append_array(_ground())
 	list.append_array(_plants())
+	list.append_array(_sprigs())
+	list.append_array(_herbs())
 	list.append(_recipe(FABRIC, "fabric", 0.4, 0.002).with_colors([
 		Color(0.07, 0.11, 0.24), Color(0.17, 0.25, 0.46)
 	]).with_resolution(512))
@@ -97,13 +115,13 @@ static func _roofs() -> Array[SurfaceRecipe]:
 static func _ground() -> Array[SurfaceRecipe]:
 	return [
 		_recipe(GRASS, "turf", 2.4, 0.02).with_colors([
-			Color(0.2, 0.2, 0.11), Color(0.25, 0.32, 0.14), Color(0.35, 0.43, 0.19),
-			Color(0.49, 0.54, 0.27), Color(0, 0, 0), Color(0.64, 0.58, 0.38)
+			Color(0.2, 0.19, 0.12), Color(0.26, 0.3, 0.15), Color(0.35, 0.39, 0.2),
+			Color(0.47, 0.5, 0.28), Color(0, 0, 0), Color(0.64, 0.58, 0.39)
 		]).with_turf(19.0, 0.0095, 1.0, 0.1),
 		_recipe(LAWN, "turf", 1.6, 0.015).with_colors([
-			Color(0.2, 0.22, 0.11), Color(0.25, 0.35, 0.14), Color(0.34, 0.45, 0.18),
-			Color(0.45, 0.55, 0.25), Color(0, 0, 0), Color(0.61, 0.57, 0.36)
-		]).with_turf(26.0, 0.0055, 0.95, 0.04),
+			Color(0.2, 0.2, 0.12), Color(0.25, 0.31, 0.15), Color(0.33, 0.39, 0.2),
+			Color(0.43, 0.48, 0.27), Color(0, 0, 0), Color(0.6, 0.55, 0.36)
+		]).with_turf(26.0, 0.0055, 0.95, 0.06),
 		_recipe(CROP, "turf", 2.4, 0.03).with_colors([
 			Color(0.38, 0.33, 0.18), Color(0.52, 0.47, 0.25), Color(0.66, 0.59, 0.33),
 			Color(0.79, 0.72, 0.45), Color(0, 0, 0), Color(0.5, 0.54, 0.27)
@@ -138,6 +156,127 @@ static func _plants() -> Array[SurfaceRecipe]:
 		_bark(BARK_BEECH, Color(0.47, 0.46, 0.43), Color(0.55, 0.57, 0.5), 2.0, 0.004),
 		_bark(BARK_BIRCH, Color(0.83, 0.81, 0.77), Color(0.13, 0.12, 0.11), 3.0, 0.004),
 	]
+
+
+## Zweige für Bäume und Sträucher; Laubgehölze zusätzlich im Winterzustand.
+static func _sprigs() -> Array[SurfaceRecipe]:
+	var oak: SprigPlan = SprigPlan.new()
+	oak.leaf_shape = SprigPlan.Shape.LOBED
+	oak.leaf_length = 0.125
+	oak.leaf_slimness = 0.3
+	oak.leaf_spacing = 0.05
+	var beech: SprigPlan = SprigPlan.new()
+	beech.leaf_length = 0.092
+	beech.leaf_slimness = 0.3
+	beech.leaf_spacing = 0.04
+	beech.twig_angle = 0.72
+	var birch: SprigPlan = SprigPlan.new()
+	birch.size = 1.0
+	birch.leaf_shape = SprigPlan.Shape.SERRATED
+	birch.leaf_length = 0.062
+	birch.leaf_slimness = 0.36
+	birch.leaf_spacing = 0.027
+	# Dünne Ruten hängen nebeneinander vom Ast herab.
+	birch.stems = 7
+	birch.spread = 0.1
+	birch.foot_spread = 0.82
+	birch.orders = 0
+	birch.twig_angle = 0.45
+	birch.twig_share = 0.62
+	var linden: SprigPlan = SprigPlan.new()
+	linden.leaf_shape = SprigPlan.Shape.HEART
+	linden.leaf_length = 0.098
+	linden.leaf_slimness = 0.4
+	linden.leaf_spacing = 0.068
+	var fruit: SprigPlan = SprigPlan.new()
+	fruit.size = 0.9
+	fruit.leaf_length = 0.08
+	fruit.leaf_slimness = 0.27
+	fruit.leaf_spacing = 0.034
+	fruit.twig_spacing = 0.08
+	var bush: SprigPlan = SprigPlan.new()
+	bush.size = 0.8
+	bush.stems = 3
+	bush.leaf_length = 0.062
+	bush.leaf_slimness = 0.31
+	bush.leaf_spacing = 0.046
+	var flowering: SprigPlan = SprigPlan.new()
+	flowering.size = 0.7
+	flowering.stems = 3
+	flowering.leaf_length = 0.05
+	flowering.leaf_slimness = 0.33
+	flowering.leaf_spacing = 0.03
+	flowering.blossoms = 0.2
+	flowering.blossom_radius = 0.018
+	var spruce: SprigPlan = SprigPlan.new()
+	spruce.size = 1.1
+	spruce.leaf_shape = SprigPlan.Shape.NEEDLES
+	var thuja: SprigPlan = SprigPlan.new()
+	thuja.size = 0.45
+	thuja.leaf_shape = SprigPlan.Shape.SCALES
+	var twig: Color = Color(0.36, 0.3, 0.24)
+	var list: Array[SurfaceRecipe] = []
+	list.append_array(_leafy(SPRIG_OAK, oak, Color(0.2, 0.27, 0.1), Color(0.35, 0.42, 0.17), twig))
+	list.append_array(_leafy(SPRIG_BEECH, beech, Color(0.18, 0.28, 0.1), Color(0.33, 0.44, 0.17), twig))
+	list.append_array(_leafy(
+		SPRIG_BIRCH, birch, Color(0.25, 0.33, 0.13), Color(0.44, 0.52, 0.23), Color(0.3, 0.22, 0.18)
+	))
+	list.append_array(_leafy(SPRIG_LINDEN, linden, Color(0.21, 0.31, 0.11), Color(0.38, 0.49, 0.2), twig))
+	list.append_array(_leafy(SPRIG_FRUIT, fruit, Color(0.22, 0.31, 0.12), Color(0.37, 0.46, 0.2), twig))
+	list.append_array(_leafy(SPRIG_BUSH, bush, Color(0.2, 0.28, 0.1), Color(0.36, 0.43, 0.17), twig))
+	list.append_array(_leafy(
+		SPRIG_FLOWERING, flowering, Color(0.2, 0.29, 0.12), Color(0.34, 0.42, 0.18), twig
+	))
+	list.append(_sprig(
+		SPRIG_SPRUCE, spruce, Color(0.13, 0.19, 0.1), Color(0.25, 0.33, 0.15), Color(0.33, 0.24, 0.18)
+	))
+	list.append(_sprig(
+		SPRIG_THUJA, thuja, Color(0.15, 0.22, 0.09), Color(0.32, 0.4, 0.17), Color(0.36, 0.26, 0.17)
+	))
+	return list
+
+
+static func _leafy(
+	id: StringName, plan: SprigPlan, dark: Color, light: Color, twig: Color
+) -> Array[SurfaceRecipe]:
+	var green: SurfaceRecipe = _sprig(id, plan, dark, light, twig)
+	plan.is_bare = true
+	var bare: SurfaceRecipe = _sprig(StringName(id + BARE), plan, dark, light, twig)
+	# Gleicher Wuchs in beiden Fassungen, damit sich im Herbst nur das Laub ändert.
+	bare.seed_value = green.seed_value
+	return [green, bare]
+
+
+static func _sprig(
+	id: StringName, plan: SprigPlan, dark: Color, light: Color, twig: Color
+) -> SurfaceRecipe:
+	var recipe: SurfaceRecipe = _recipe(id, "sprig", plan.size, 0.05).with_colors([
+		dark, light, twig, Color(0.93, 0.9, 0.88)
+	])
+	recipe.cavity = 0.55
+	return recipe.with_parts(plan.grow(hash(String(id).trim_suffix(BARE))))
+
+
+## Gräser, Getreide, Blumen und Farn der Bodendecke.
+static func _herbs() -> Array[SurfaceRecipe]:
+	var blossoms: Array[Color] = [
+		Color.WHITE, Color.WHITE, Color.WHITE, Color(0.95, 0.94, 0.9), Color(0.96, 0.8, 0.12),
+		Color(0.8, 0.14, 0.08), Color.WHITE,
+	]
+	var list: Array[SurfaceRecipe] = []
+	for kind: int in HERBS.size():
+		var dark: Color = Color(0.2, 0.28, 0.1)
+		var light: Color = Color(0.4, 0.48, 0.2)
+		if kind == HerbPlan.Kind.FERN:
+			dark = Color(0.17, 0.27, 0.08)
+			light = Color(0.34, 0.45, 0.16)
+		var plan: HerbPlan = HerbPlan.new(kind as HerbPlan.Kind)
+		var recipe: SurfaceRecipe = _recipe(HERBS[kind], "sprig", plan.size, 0.03).with_colors([
+			dark, light, Color(0.36, 0.3, 0.2), blossoms[kind], Color(0.7, 0.6, 0.36)
+		]).with_resolution(512)
+		recipe.cavity = 0.4
+		list.append(recipe.with_parts(plan.grow(hash(HERBS[kind]))))
+	return list
 
 
 static func _bark(

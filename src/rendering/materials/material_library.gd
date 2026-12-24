@@ -25,6 +25,7 @@ var _tile_sizes: Dictionary[StringName, float] = {}
 ## Bilddaten bleiben erhalten, bis die Texturfelder des Geländes gebaut sind.
 var _images: Dictionary[StringName, SurfaceImages] = {}
 var _averages: Dictionary[StringName, Color] = {}
+var _fingerprints: Dictionary[StringName, String] = {}
 var _progress: LoadProgress
 var _open_jobs: int = 0
 var _open_reads: int = 0
@@ -147,6 +148,7 @@ func _add_surface(images: SurfaceImages, recipe: SurfaceRecipe) -> void:
 	_images[recipe.id] = images
 	_averages[recipe.id] = images.average
 	_tile_sizes[recipe.id] = recipe.tile_size
+	_fingerprints[recipe.id] = recipe.fingerprint()
 
 	_open_jobs -= 1
 	if _progress != null:
@@ -218,6 +220,11 @@ func mean_luminance(id: StringName) -> float:
 ## Kachelgröße einer Oberfläche in Metern.
 func tile_size_of(id: StringName) -> float:
 	return _tile_sizes[id]
+
+
+## Beschreibt Shader und Werte einer Oberfläche; ändert sich mit jeder Änderung daran.
+func fingerprint_of(id: StringName) -> String:
+	return _fingerprints[id]
 
 
 ## Gibt die nur für Texturfelder benötigten Bilddaten frei.

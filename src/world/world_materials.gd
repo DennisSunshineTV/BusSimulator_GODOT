@@ -6,7 +6,7 @@ const _TERRAIN_SHADER: Shader = preload("res://src/world/terrain/terrain.gdshade
 const _HORIZON_SHADER: Shader = preload("res://src/world/terrain/horizon.gdshader")
 const _ROAD_SHADER: Shader = preload("res://src/world/roads/road.gdshader")
 ## Reihenfolge entspricht WorldTypes.Ground.
-const _GROUND_SURFACES: Array[StringName] = [
+const GROUND_SURFACES: Array[StringName] = [
 	SurfaceRecipes.GRASS, SurfaceRecipes.LAWN, SurfaceRecipes.CROP, SurfaceRecipes.SOIL,
 	SurfaceRecipes.STUBBLE, SurfaceRecipes.FOREST_FLOOR, SurfaceRecipes.GRAVEL,
 	SurfaceRecipes.ASPHALT, SurfaceRecipes.ROCK, SurfaceRecipes.SOIL,
@@ -39,6 +39,8 @@ static var _ground_arrays: Array[Texture2DArray] = []
 static var _facade_arrays: Array[Texture2DArray] = []
 static var _facade_gains: PackedFloat32Array = []
 static var _crack_map: ImageTexture
+## Bilder der Bodenpflanzen in der Reihenfolge von [enum HerbPlan.Kind]: Farbe, Normalen, ORM.
+static var herb_arrays: Array[Texture2DArray] = []
 
 var terrain: ShaderMaterial = ShaderMaterial.new()
 var horizon: ShaderMaterial = ShaderMaterial.new()
@@ -66,12 +68,13 @@ var _library: MaterialLibrary = MaterialLibrary.shared()
 ## Setzt voraus, dass [method MaterialLibrary.build] abgeschlossen ist.
 func create(world: WorldData) -> void:
 	if _ground_arrays.is_empty():
-		_ground_arrays = _library.create_texture_arrays(_GROUND_SURFACES)
+		_ground_arrays = _library.create_texture_arrays(GROUND_SURFACES)
 		_facade_arrays = _library.create_texture_arrays(_FACADE_SURFACES)
 		for id: StringName in _FACADE_SURFACES:
 			var tone: float = 1.0 if id in _COLORED_SURFACES else 1.0 / _library.mean_luminance(id)
 			_facade_gains.append(tone)
 		_crack_map = _create_crack_map()
+		herb_arrays = _library.create_texture_arrays(SurfaceRecipes.HERBS)
 	_create_terrain(world)
 	_create_facades()
 	horizon.shader = _HORIZON_SHADER
@@ -110,7 +113,7 @@ func _create_terrain(world: WorldData) -> void:
 	terrain.set_shader_parameter(&"map_origin", world.grid_origin)
 	terrain.set_shader_parameter(&"map_step", world.grid_step)
 	var tiles: PackedFloat32Array = []
-	for id: StringName in _GROUND_SURFACES:
+	for id: StringName in GROUND_SURFACES:
 		tiles.append(_library.tile_size_of(id))
 	terrain.set_shader_parameter(&"tile_sizes", tiles)
 

@@ -1,11 +1,11 @@
 shader_type spatial;
 // Gelände: mischt Bodenarten aus einer Weltkarte mit unregelmäßigen Rändern.
-// COLOR.r erzwingt Schotter (Bankette am Straßenrand).
+// COLOR.r erzwingt Schotter, COLOR.g bewächst das Bankett auch neben Äckern mit Gras.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "ground_tone.gdshaderinc"
 
 const int GROUND_COUNT = 10;
-const int GRAVEL = 6;
 
 uniform sampler2DArray albedo_maps : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normal_maps : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,17 +24,18 @@ void vertex() {
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
-int ground_at(ivec2 cell) {
+int ground_at(ivec2 cell, bool is_verge) {
 	ivec2 size = textureSize(ground_map, 0);
 	float value = texelFetch(ground_map, clamp(cell, ivec2(0), size - 1), 0).r;
-	return min(int(value * 255.0 + 0.5) & 127, GROUND_COUNT - 1);
+	int kind = min(int(value * 255.0 + 0.5) & 127, GROUND_COUNT - 1);
+	return is_verge && kind >= GROUND_CROP && kind <= GROUND_FOREST ? GROUND_MEADOW : kind;
 }
 
 // Die Ableitungen kommen von außen: Benachbarte Bildpunkte können verschiedene Böden zeigen,
 // aus der Kachelgröße abgeleitete Mipstufen würden an der Grenze springen.
 void add_ground(
 	int kind, float weight, vec2 position, vec2 step_x, vec2 step_y, float mix_noise, float far,
-	float calm, inout vec3 albedo, inout vec2 bump, inout vec3 orm
+	float calm, vec3 tone, inout vec3 albedo, inout vec2 bump, inout vec3 orm
 ) {
 	if (weight < 0.004) {
 		return;
@@ -42,7 +43,9 @@ void add_ground(
 	// Zwei verschieden große, gedrehte Kacheln verbergen die Wiederholung.
 	float tile = tile_sizes[kind];
 	vec3 uv_a = vec3(position / tile, float(kind));
-	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) / (tile * 3.3);
+	// Bei Schotter bliebe die Steingröße sonst nicht glaubhaft.
+	float coarser = kind == GROUND_GRAVEL ? 1.3 : 3.3;
+	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) / (tile * coarser);
 	vec3 uv_b = vec3(turn * position, float(kind));
 	vec2 a_x = step_x / tile;
 	vec2 a_y = step_y / tile;
@@ -64,7 +67,7 @@ void add_ground(
 	if (calm > 0.0) {
 		color = mix(color, textureLod(albedo_maps, uv_b, 7.0).rgb, calm);
 	}
-	albedo += weight * color;
+	albedo += weight * color * tone;
 	orm += weight * surface;
 }
 
@@ -72,8 +75,8 @@ void fragment() {
 	vec2 position = world_position.xz;
 	vec2 step_x = dFdx(position);
 	vec2 step_y = dFdy(position);
-	vec2 broad = texture(macro_noise, position / 190.0).rg;
-	vec2 medium = texture(macro_noise, position / 23.0).rg;
+	vec2 broad = texture(macro_noise, position / BROAD_SCALE).rg;
+	vec2 medium = texture(macro_noise, position / MEDIUM_SCALE).rg;
 	vec2 fine = texture(macro_noise, position / 3.1).rg;
 	float far = smoothstep(40.0, 220.0, length(VERTEX));
 	// Weit weg zählt nur noch der mittlere Farbton, sonst wird die Kachelung sichtbar.
@@ -83,16 +86,23 @@ void fragment() {
 	vec2 cell = (position + jitter - map_origin) / map_step;
 	ivec2 corner = ivec2(floor(cell));
 	vec2 part = smoothstep(0.25, 0.75, fract(cell));
-	int g00 = ground_at(corner);
-	int g10 = ground_at(corner + ivec2(1, 0));
-	int g01 = ground_at(corner + ivec2(0, 1));
-	int g11 = ground_at(corner + ivec2(1, 1));
+	bool is_verge = COLOR.g > 0.5;
+	int g00 = ground_at(corner, is_verge);
+	int g10 = ground_at(corner + ivec2(1, 0), is_verge);
+	int g01 = ground_at(corner + ivec2(0, 1), is_verge);
+	int g11 = ground_at(corner + ivec2(1, 1), is_verge);
 
 	vec3 albedo = vec3(0.0);
 	vec3 orm = vec3(0.0);
 	vec2 bump = vec2(0.0);
-	float soil = 1.0 - COLOR.r;
-	add_ground(GRAVEL, COLOR.r, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
+	// Schotter und Gras greifen unregelmäßig ineinander.
+	float stones = smoothstep(0.35, 0.65, COLOR.r + (fine.r - 0.5) * 0.7 + (medium.g - 0.5) * 0.5);
+	stones *= step(0.001, COLOR.r);
+	float soil = 1.0 - stones;
+	add_ground(
+		GROUND_GRAVEL, stones, position, step_x, step_y, medium.g, far, calm,
+		ground_tone(GROUND_GRAVEL, broad, medium), albedo, bump, orm
+	);
 	// Gleiche Böden zusammenfassen: Fast überall genügt dann ein einziger.
 	vec4 weights = soil * vec4(
 		(1.0 - part.x) * (1.0 - part.y), part.x * (1.0 - part.y), (1.0 - part.x) * part.y, part.x * part.y
@@ -118,14 +128,15 @@ void fragment() {
 		weights.z += weights.w;
 		weights.w = 0.0;
 	}
-	add_ground(g00, weights.x, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
-	add_ground(g10, weights.y, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
-	add_ground(g01, weights.z, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
-	add_ground(g11, weights.w, position, step_x, step_y, medium.g, far, calm, albedo, bump, orm);
+	ivec4 kinds = ivec4(g00, g10, g01, g11);
+	for (int k = 0; k < 4; k++) {
+		add_ground(
+			kinds[k], weights[k], position, step_x, step_y, medium.g, far, calm,
+			ground_tone(kinds[k], broad, medium), albedo, bump, orm
+		);
+	}
 
-	float shade = mix(0.78, 1.18, broad.r) * mix(0.88, 1.12, medium.r);
-	vec3 color = albedo * shade * mix(vec3(1.0), vec3(1.07, 1.0, 0.86), broad.g * 0.7);
-	color = wither(color, season_state.z * 0.75 * (1.0 - COLOR.r));
+	vec3 color = wither(albedo, season_state.z * soil);
 	float roughness = orm.g;
 	float dry_roughness = roughness;
 	float metallic = 0.0;

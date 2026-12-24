@@ -41,7 +41,7 @@ void fragment() {
 		color = vec3(0.15, 0.1, 0.06);
 	}
 	bool is_forest = kind < 0.3;
-	color = wither(color, season_state.z * 0.75);
+	color = wither(color, season_state.z);
 	color *= mix(0.75, 1.2, texture(macro_noise, world_position.xz / 700.0).r);
 	color *= mix(1.0, 0.7, ground_weather.x);
 	ALBEDO = mix(color, SNOW_COLOR, ground_weather.z * (is_forest ? 0.25 : 0.92));
