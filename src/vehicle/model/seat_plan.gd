@@ -114,7 +114,7 @@ func _add_back_row() -> void:
 	var rise: float = 0.0 if _is_coach() else 0.3
 	if rise > 0.0:
 		for side: float in [-1.0, 1.0] as Array[float]:
-			_add_riser(index, side, station - 0.6, _spec.length - 0.1, rise, 1.2)
+			_add_riser(index, side, station - 0.6, _spec.length - 0.23, rise, 1.2)
 	_add_pair(index, -1.0, station, _spec.floor_height + rise)
 	_add_pair(index, 1.0, station, _spec.floor_height + rise)
 	_add_seat(index, Vector3(0.0, _spec.floor_height + rise, station), false)

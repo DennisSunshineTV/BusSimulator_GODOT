@@ -10,6 +10,8 @@ const _GLASS_SHADER: Shader = preload("res://src/vehicle/model/bus_glass.gdshade
 ## Leuchtenfarbe: Scheibe, Licht.
 const _LAMPS: Dictionary[StringName, Array] = {
 	PartSet.HEADLIGHT: [Color(0.75, 0.78, 0.82), Color(1.0, 0.95, 0.88)],
+	PartSet.HIGH_BEAM: [Color(0.75, 0.78, 0.82), Color(1.0, 0.97, 0.92)],
+	PartSet.FOG_LIGHT: [Color(0.72, 0.75, 0.78), Color(1.0, 0.95, 0.88)],
 	PartSet.DAYLIGHT: [Color(0.8, 0.82, 0.85), Color(0.92, 0.96, 1.0)],
 	PartSet.TAIL: [Color(0.45, 0.012, 0.012), Color(1.0, 0.03, 0.02)],
 	PartSet.BRAKE: [Color(0.42, 0.012, 0.012), Color(1.0, 0.04, 0.02)],
@@ -20,7 +22,16 @@ const _LAMPS: Dictionary[StringName, Array] = {
 	PartSet.BUTTON: [Color(0.7, 0.03, 0.03), Color(1.0, 0.1, 0.05)],
 }
 
+## Kontrollleuchten im Fahrerplatz in der Reihenfolge ihrer Nummern im Shader.
+enum Pilot {
+	DOOR_1, DOOR_2, DOOR_3, DOOR_4, DOOR_5, ALL_DOORS, LOW_BEAM, CABIN_LIGHT, HAZARD, WIPER,
+	KNEEL, PARKING, STOP_BRAKE, DRIVE, NEUTRAL, REVERSE, STOP_REQUEST, READY,
+}
+
 static var _noise: NoiseTexture2D
+
+## Helligkeit je Kontrollleuchte.
+var pilots: PackedFloat32Array = []
 
 var display_content: Texture2D:
 	set(value):
@@ -32,6 +43,7 @@ var _materials: Dictionary[StringName, Material] = {}
 
 static func create(spec: BusSpec) -> BusMaterials:
 	var materials: BusMaterials = BusMaterials.new()
+	materials.pilots.resize(24)
 	materials._create(spec)
 	return materials
 
@@ -48,10 +60,19 @@ func set_glow(id: StringName, glow: float) -> void:
 ## Helligkeit der Innenbeleuchtung, 0 bis 1.
 func set_cabin_light(level: float) -> void:
 	for id: StringName in [
-		PartSet.PLASTIC, PartSet.FLOOR, PartSet.RAIL, PartSet.FABRIC
+		PartSet.PLASTIC, PartSet.SOFT, PartSet.FLOOR, PartSet.RAIL, PartSet.FABRIC
 	] as Array[StringName]:
 		(of(id) as ShaderMaterial).set_shader_parameter(&"cabin_light", level * 0.16)
 	set_glow(PartSet.CEILING_LIGHT, level * 2.4)
+
+
+## Schaltet eine Kontrollleuchte; wirksam nach [method apply_pilots].
+func set_pilot(which: Pilot, is_lit: bool, level: float = 1.0) -> void:
+	pilots[which] = 2.6 * level if is_lit else 0.0
+
+
+func apply_pilots() -> void:
+	(of(PartSet.PILOT) as ShaderMaterial).set_shader_parameter(&"levels", pilots)
 
 
 ## Wasser auf allen Scheiben und Stellung der Wischer.
@@ -70,6 +91,8 @@ func show_wipers(wipers: WiperDrive, rate: float, speed: float) -> void:
 func set_screen_level(level: float) -> void:
 	(of(PartSet.CLUSTER) as StandardMaterial3D).emission_energy_multiplier = 1.1 * level
 	(of(PartSet.DISPLAY) as ShaderMaterial).set_shader_parameter(&"glow", 2.6 * level)
+	# Bei Dunkelheit leuchten die Schaltersymbole.
+	(of(PartSet.SYMBOL_LIT) as ShaderMaterial).set_shader_parameter(&"glow", 0.12 * (1.0 - level))
 
 
 static func _shared_noise() -> NoiseTexture2D:
@@ -93,6 +116,9 @@ func _create(spec: BusSpec) -> void:
 	paint.set_shader_parameter(&"bus_length", spec.length)
 	paint.set_shader_parameter(&"roof", BodyShape.new(spec).roof)
 	paint.set_shader_parameter(&"window_band", Vector2(spec.window_bottom, spec.window_top))
+	if spec.id == BusSpec.Id.COACH:
+		# Große Klappen vor den Kofferräumen.
+		paint.set_shader_parameter(&"flaps", Vector2(1.22, 1.3))
 	paint.set_shader_parameter(&"grime", _shared_noise())
 
 	_shader(PartSet.GLASS, _GLASS_SHADER).set_shader_parameter(&"opacity", 0.5)
@@ -110,11 +136,25 @@ func _create(spec: BusSpec) -> void:
 	)
 
 	_plain(PartSet.TRIM, 0.42, 0.0)
+	var gloss: StandardMaterial3D = _plain(PartSet.GLOSS, 0.08, 0.0)
+	gloss.metallic_specular = 0.6
+	_plain(PartSet.CHROME, 0.16, 1.0)
+	_shader(PartSet.LENS, preload("res://src/vehicle/model/lens.gdshader"))
+	for id: StringName in [PartSet.SYMBOL, PartSet.SYMBOL_LIT] as Array[StringName]:
+		_shader(id, preload("res://src/vehicle/symbols/symbol.gdshader")).set_shader_parameter(
+			&"sheet", SymbolSheet.texture()
+		)
+	(of(PartSet.SYMBOL_LIT) as ShaderMaterial).set_shader_parameter(&"openness", 0.6)
+	_shader(PartSet.PILOT, preload("res://src/vehicle/symbols/pilot.gdshader"))
+	apply_pilots()
 	_plain(PartSet.STEEL, 0.36, 0.45)
 	_plain(PartSet.RUBBER, 0.88, 0.0)
 	_plain(PartSet.REFLECTOR, 0.15, 0.0)
 
-	_interior(PartSet.PLASTIC, 0.62, 0.0, 0.035, 0.0)
+	_interior(PartSet.PLASTIC, 0.58, 0.0, 0.035, 0.0)
+	_interior(PartSet.SOFT, 0.72, 0.0, 0.022, 0.0)
+	(of(PartSet.PLASTIC) as ShaderMaterial).set_shader_parameter(&"relief", 0.00025)
+	(of(PartSet.SOFT) as ShaderMaterial).set_shader_parameter(&"relief", 0.0004)
 	_interior(PartSet.FLOOR, 0.7, 0.0, 0.0, 1.0)
 	_interior(PartSet.RAIL, 0.3, 0.0, 0.0, 0.0)
 	var fabric: ShaderMaterial = _shader(PartSet.FABRIC, preload("res://src/vehicle/model/moquette.gdshader"))

@@ -108,7 +108,11 @@ func _sample(source: PackedVector2Array, u: float) -> Vector2:
 func point(u: float, y: float, offset: float = 0.0) -> Vector3:
 	var plan: Vector2 = _sample(_plan, u)
 	var normal: Vector2 = _sample(_normals, u).normalized()
-	plan += normal * (offset - _shape.inset(y))
+	var inset: float = _shape.inset(y)
+	if face >= Face.FRONT:
+		plan = _shrunk(plan, inset) + normal * offset
+	else:
+		plan += normal * (offset - inset)
 	if face == Face.FRONT:
 		plan.y += _shape.lean(y, true) * maxf(0.0, -normal.y)
 	elif face == Face.REAR:
@@ -116,17 +120,30 @@ func point(u: float, y: float, offset: float = 0.0) -> Vector3:
 	return Vector3(plan.x, y, plan.y - _middle)
 
 
+## Zieht den Grundriss von Front oder Heck zum Dach hin zusammen. Ein Versatz entlang der Normalen
+## würde sich an den Ecken falten, weil sie enger gerundet sind als die Dachkante.
+func _shrunk(plan: Vector2, inset: float) -> Vector2:
+	const DEEPEST: float = 0.85
+	var base: float = _plan[0].y
+	var depth: float = absf(_plan[floori(_plan.size() * 0.5)].y - base)
+	return Vector2(
+		plan.x * (1.0 - inset / BodyShape.HALF_WIDTH),
+		base + (plan.y - base) * (1.0 - minf(inset, depth * DEEPEST) / depth)
+	)
+
+
 func normal_at(u: float, y: float) -> Vector3:
-	var plan: Vector2 = _sample(_normals, u).normalized()
 	const STEP: float = 0.002
 	var high: float = minf(y + STEP, _shape.roof)
 	var low: float = y - STEP
-	var slope: float = (_shape.inset(high) - _shape.inset(low)) / (high - low)
 	if face >= Face.FRONT:
-		var is_front: bool = face == Face.FRONT
-		slope += (
-			(_shape.lean(high, is_front) - _shape.lean(low, is_front)) / (high - low) * absf(plan.y)
-		)
+		var left: float = maxf(u - STEP * 2.0, 0.0)
+		var right: float = minf(u + STEP * 2.0, length)
+		var along: Vector3 = point(right, y) - point(left, y)
+		var upward: Vector3 = point(u, high) - point(u, low)
+		return along.cross(upward).normalized()
+	var plan: Vector2 = _sample(_normals, u).normalized()
+	var slope: float = (_shape.inset(high) - _shape.inset(low)) / (high - low)
 	return Vector3(plan.x, minf(slope, 40.0), plan.y).normalized()
 
 
@@ -146,7 +163,7 @@ func add_arch(station: float, radius: float, center_y: float) -> void:
 
 
 ## Füllt die Fläche und spart Öffnungen aus. [param inside] erzeugt die nach innen
-## gewandte Verkleidung, [param top] begrenzt die Höhe.
+## gewandte Verkleidung, [param top] begrenzt die Höhe. [param tint] liefert die Farbe zu (u, y).
 func fill(
 	target: SurfaceBuilder, tint: Callable, offset: float = 0.0, inside: bool = false,
 	top: float = INF
@@ -178,7 +195,7 @@ func fill(
 				Vector2(left, ys[row + 1]), Vector2(right, ys[row + 1]),
 				Vector2(right, low_right), Vector2(left, low_left),
 			]
-			_add_cell(target, corners, offset, inside, tint.call(center.y) as Color)
+			_add_cell(target, corners, offset, inside, tint.call(center) as Color)
 
 
 func _add_cell(

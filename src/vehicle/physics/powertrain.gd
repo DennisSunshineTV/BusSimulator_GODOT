@@ -15,12 +15,19 @@ const _REVERSE_TOP_SPEED: float = 4.2
 ## Die Elektronik begrenzt die Anfahrbeschleunigung, damit Stehende Halt finden.
 const _COMFORT_ACCELERATION: float = 1.45
 const _TO_RPM: float = 60.0 / TAU
+## Verbrauch von Leerlauf und Nebenaggregaten in kW, bezogen auf den Vorrat.
+const _DIESEL_BASE: float = 18.0
+const _ELECTRIC_BASE: float = 7.0
+const _DIESEL_YIELD: float = 0.4
+const _ELECTRIC_YIELD: float = 0.88
 
 var selector: Selector = Selector.NEUTRAL
 var gear: int = 1
 var rpm: float = IDLE_RPM
 ## Abgerufene Leistung von -1 (Rückgewinnung) bis 1, für die Anzeige.
 var load_share: float = 0.0
+## Vorrat an Kraftstoff oder Ladung von 0 bis 1.
+var energy: float = 0.92
 
 var _spec: BusSpec
 var _throttle: float = 0.0
@@ -56,6 +63,7 @@ func update(
 		gear = 1
 		rpm = lerpf(rpm, IDLE_RPM + _throttle * (_MAX_RPM - IDLE_RPM), 1.0 - exp(-4.0 * delta))
 		load_share = 0.0
+		_use_energy(delta)
 		return 0.0
 	var direction: float = float(selector)
 	var speed: float = wheel_speed * direction * _spec.wheel_radius
@@ -70,7 +78,18 @@ func update(
 		var comfort: float = _COMFORT_ACCELERATION + 9.81 * maxf(grade * direction, 0.0)
 		torque = minf(torque, _spec.total_mass() * comfort * _spec.wheel_radius)
 		torque *= clampf(top_speed - speed, 0.0, 1.0)
+	_use_energy(delta)
 	return torque * direction
+
+
+## Zehrt vom Vorrat; Rekuperation lädt den Akku wieder auf.
+func _use_energy(delta: float) -> void:
+	var power: float = load_share * _spec.power_kw
+	if is_electric():
+		power = _ELECTRIC_BASE + (power / _ELECTRIC_YIELD if power > 0.0 else power * _ELECTRIC_YIELD)
+	else:
+		power = _DIESEL_BASE + maxf(power, 0.0) / _DIESEL_YIELD
+	energy = clampf(energy - power * delta / 3600.0 / _spec.energy_kwh, 0.0, 1.0)
 
 
 func _diesel_torque(wheel_speed: float, is_held: bool, delta: float) -> float:

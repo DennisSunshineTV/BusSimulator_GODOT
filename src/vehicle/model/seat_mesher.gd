@@ -10,27 +10,29 @@ const _STEEL: Color = Color(0.55, 0.56, 0.57)
 static func build_city(is_aisle: bool) -> PartSet:
 	var parts: PartSet = PartSet.new()
 	var shell: SurfaceBuilder = parts.on(PartSet.PLASTIC)
-	var tilt: Basis = Basis(Vector3.RIGHT, deg_to_rad(9.0))
-	ShapeKit.rounded_box(shell, _at(0.0, 0.42, 0.0), Vector3(0.44, 0.045, 0.45), 0.02, _SHELL)
-	ShapeKit.rounded_box(
-		shell, Transform3D(tilt, Vector3(0.0, 0.72, 0.245)), Vector3(0.44, 0.64, 0.035), 0.017, _SHELL, 3
-	)
 	var cover: SurfaceBuilder = parts.on(PartSet.FABRIC)
-	ShapeKit.rounded_box(cover, _at(0.0, 0.455, -0.005), Vector3(0.41, 0.05, 0.41), 0.022, Color.WHITE)
-	ShapeKit.rounded_box(
-		cover, Transform3D(tilt, Vector3(0.0, 0.73, 0.216)), Vector3(0.39, 0.55, 0.045), 0.02, Color.WHITE, 3
-	)
+	var tilt: Basis = Basis(Vector3.RIGHT, deg_to_rad(10.0))
+	var lying: Basis = Basis(Vector3.RIGHT, PI * 0.5 + 0.07)
+	# Schale aus einem Guss: Sitzwanne und Lehne, mit weicher Kehle dazwischen.
+	SurfaceKit.pebble(shell, _at(0.0, 0.415, 0.0), Vector3(0.45, 0.06, 0.47), 5.0, _SHELL, 20, 8)
+	SurfaceKit.pebble(shell, Transform3D(tilt, Vector3(0.0, 0.73, 0.262)), Vector3(0.45, 0.68, 0.05), 5.0, _SHELL, 20, 10)
+	SurfaceKit.pebble(shell, _at(0.0, 0.445, 0.215), Vector3(0.43, 0.1, 0.09), 3.0, _SHELL, 16, 6)
+	cushion(cover, Transform3D(lying, Vector3(0.0, 0.452, -0.012)), Vector3(0.42, 0.42, 0.06), 0.012, 0.05)
+	cushion(cover, Transform3D(tilt, Vector3(0.0, 0.745, 0.226)), Vector3(0.405, 0.56, 0.055), 0.018, 0.08)
 	# Kragarm zur Seitenwand beziehungsweise Fuß am Gang.
 	parts.on(PartSet.STEEL).add_tube(
-		Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.41, 0.05), 0.022, 0.022, 10, _STEEL
+		Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.4, 0.05), 0.026, 0.022, 12, _STEEL
 	)
-	ShapeKit.rounded_box(parts.on(PartSet.STEEL), _at(0.0, 0.01, 0.05), Vector3(0.16, 0.02, 0.16), 0.008, _STEEL)
+	ShapeKit.lathe(
+		parts.on(PartSet.STEEL), _at(0.0, 0.0, 0.05),
+		[Vector2(0.024, 0.03), Vector2(0.034, 0.022), Vector2(0.08, 0.014), Vector2(0.085, 0.0)], 18, _STEEL
+	)
 	if is_aisle:
 		var grip: PackedVector3Array = [
-			Vector3(-0.19, 0.99, 0.3), Vector3(-0.19, 1.1, 0.325), Vector3(0.19, 1.1, 0.325),
-			Vector3(0.19, 0.99, 0.3),
+			Vector3(-0.195, 0.95, 0.31), Vector3(-0.195, 1.1, 0.34), Vector3(0.195, 1.1, 0.34),
+			Vector3(0.195, 0.95, 0.31),
 		]
-		ShapeKit.pipe(parts.on(PartSet.RAIL), ShapeKit.rounded_path(grip, 0.06), 0.014, 8, _RAIL)
+		ShapeKit.pipe(parts.on(PartSet.RAIL), ShapeKit.rounded_path(grip, 0.07), 0.0145, 10, _RAIL)
 	return parts
 
 
@@ -39,33 +41,53 @@ static func build_coach(is_aisle: bool) -> PartSet:
 	var shell: SurfaceBuilder = parts.on(PartSet.PLASTIC)
 	var cover: SurfaceBuilder = parts.on(PartSet.FABRIC)
 	var tilt: Basis = Basis(Vector3.RIGHT, deg_to_rad(14.0))
-	ShapeKit.rounded_box(shell, _at(0.0, 0.33, 0.02), Vector3(0.43, 0.08, 0.44), 0.03, _SHELL)
-	ShapeKit.rounded_box(cover, _at(0.0, 0.42, -0.01), Vector3(0.44, 0.13, 0.48), 0.05, Color.WHITE, 3)
-	ShapeKit.rounded_box(
-		shell, Transform3D(tilt, Vector3(0.0, 0.8, 0.31)), Vector3(0.43, 0.78, 0.04), 0.02, _SHELL, 3
-	)
-	ShapeKit.rounded_box(
-		cover, Transform3D(tilt, Vector3(0.0, 0.72, 0.235)), Vector3(0.44, 0.58, 0.1), 0.045, Color.WHITE, 3
-	)
-	# Seitenwangen und Kopfstütze.
-	for side: float in [-1.0, 1.0] as Array[float]:
-		ShapeKit.rounded_box(
-			cover, Transform3D(tilt, Vector3(side * 0.19, 0.72, 0.195)), Vector3(0.06, 0.5, 0.09), 0.028,
-			Color.WHITE
-		)
-	ShapeKit.rounded_box(
-		cover, Transform3D(tilt, Vector3(0.0, 1.12, 0.335)), Vector3(0.34, 0.24, 0.1), 0.045, Color.WHITE, 3
-	)
+	var lying: Basis = Basis(Vector3.RIGHT, PI * 0.5 + 0.09)
+	SurfaceKit.pebble(shell, _at(0.0, 0.33, 0.03), Vector3(0.44, 0.1, 0.46), 4.0, _SHELL, 20, 8)
+	cushion(cover, Transform3D(lying, Vector3(0.0, 0.415, -0.01)), Vector3(0.45, 0.49, 0.14), 0.03, 0.05)
+	SurfaceKit.pebble(shell, Transform3D(tilt, Vector3(0.0, 0.8, 0.325)), Vector3(0.43, 0.8, 0.06), 5.0, _SHELL, 20, 10)
+	cushion(cover, Transform3D(tilt, Vector3(0.0, 0.73, 0.235)), Vector3(0.45, 0.62, 0.12), 0.055, 0.1)
+	cushion(cover, Transform3D(tilt, Vector3(0.0, 1.125, 0.325)), Vector3(0.36, 0.25, 0.11), 0.035, 0.12)
 	parts.on(PartSet.STEEL).add_box(
 		Vector3(0.0, 0.15, 0.05), Basis.from_scale(Vector3(0.03, 0.15, 0.14)), _STEEL
 	)
+	# Netz und Klapptisch auf der Rückseite.
+	var back: Transform3D = Transform3D(tilt, Vector3(0.0, 0.86, 0.375))
+	ShapeKit.rounded_box(shell, back, Vector3(0.36, 0.2, 0.018), 0.008, Color(0.15, 0.155, 0.17))
+	ShapeKit.rounded_box(
+		parts.on(PartSet.RUBBER), back.translated_local(Vector3(0.0, -0.28, -0.012)), Vector3(0.34, 0.2, 0.014), 0.006,
+		Color(0.05, 0.05, 0.055)
+	)
 	if is_aisle:
 		for side: float in [-1.0, 1.0] as Array[float]:
-			ShapeKit.rounded_box(
-				shell, _at(side * 0.232, 0.64, 0.02), Vector3(0.045, 0.045, 0.36), 0.02, _SHELL
+			SurfaceKit.pebble(
+				parts.on(PartSet.SOFT), _at(side * 0.232, 0.64, 0.02), Vector3(0.05, 0.05, 0.38), 4.0, _SHELL, 14, 6
 			)
 	return parts
 
 
 static func _at(x: float, y: float, z: float) -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Vector3(x, y, z))
+
+
+## Polster in der xy-Ebene von [param place]. Die Vorderseite (-z) ist gemuldet, ihre Wangen stehen
+## um [param wing] vor; nach oben wird es um den Anteil [param taper] schmaler.
+static func cushion(
+	target: SurfaceBuilder, place: Transform3D, size: Vector3, wing: float, taper: float,
+	columns: int = 24, rows: int = 10
+) -> void:
+	var half: Vector3 = size * 0.5
+	SurfaceKit.grid(
+		target, SurfaceKit.steps(columns), SurfaceKit.steps(rows),
+		func(column: float, row: float) -> Vector3:
+			var height: Vector2 = SurfaceKit.superellipse((row - 0.5) * PI, Vector2.ONE, 5.0)
+			var ring: Vector2 = SurfaceKit.superellipse(column * TAU, Vector2.ONE, 3.6)
+			var width: float = half.x * (1.0 - taper * smoothstep(0.1, 1.0, height.y))
+			var spot: Vector3 = Vector3(
+				ring.x * height.x * width, height.y * half.y, -ring.y * height.x * half.z
+			)
+			if spot.z < 0.0:
+				spot.z -= wing * smoothstep(0.45, 0.95, absf(ring.x)) * height.x
+				spot.z += wing * 0.35 * (1.0 - absf(ring.x)) * height.x
+			return place * spot,
+		Color.WHITE
+	)

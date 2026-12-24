@@ -51,6 +51,7 @@ func test_models_are_complete() -> void:
 	for sheet: BusModel.Blueprint in sheets:
 		if sheet == null:
 			continue
+		_check_facing(sheet)
 		var model: BusModel = BusModel.create(sheet)
 		add_child(model)
 		var spec: BusSpec = model.spec
@@ -64,6 +65,25 @@ func test_models_are_complete() -> void:
 		model.free()
 
 
+## Kein Bauteil darf nach innen gewendet sein; einzelne entartete Dreiecke an Polen zählen nicht.
+func _check_facing(sheet: BusModel.Blueprint) -> void:
+	var sets: Array[PartSet] = [sheet.steering_wheel, sheet.single_wheel, sheet.twin_wheel]
+	sets.append_array(sheet.exteriors)
+	sets.append_array(sheet.interiors)
+	sets.append_array(sheet.seat_parts)
+	for door: BusDoor.Draft in sheet.doors:
+		sets.append_array(door.leaves)
+	var worst: float = 0.0
+	var where: String = ""
+	for number: int in sets.size():
+		for material: StringName in sets[number].surface_ids():
+			var share: float = MeshCheck.flipped_share(sets[number].on(material))
+			if share > worst:
+				worst = share
+				where = "Bauteil %d, %s" % [number, material]
+	check(worst < 0.01, "%s: %.1f %% gewendete Flächen (%s)" % [sheet.spec.display_name, worst * 100.0, where])
+
+
 func _bounds(root: Node3D) -> AABB:
 	var result: AABB = AABB()
 	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
@@ -73,6 +93,22 @@ func _bounds(root: Node3D) -> AABB:
 		var box: AABB = part.global_transform * part.get_aabb()
 		result = box if result.size == Vector3.ZERO else result.merge(box)
 	return result
+
+
+func test_driving_uses_energy_and_braking_recovers_it() -> void:
+	for spec: BusSpec in BusSpec.all():
+		var train: Powertrain = Powertrain.new(spec)
+		train.selector = Powertrain.Selector.DRIVE
+		var speed: float = 12.0 / spec.wheel_radius
+		var full: float = train.energy
+		for _step: int in 600:
+			train.update(1.0, speed, 0.0, false, _STEP)
+		var used: float = (full - train.energy) * spec.energy_kwh
+		check(used > 1.0 and used < 12.0, "%s: %.1f kWh in 30 s Volllast" % [spec.display_name, used])
+		var before: float = train.energy
+		for _step: int in 200:
+			train.update(0.0, speed, 0.0, false, _STEP)
+		check_equal(train.energy > before, train.is_electric(), "%s: Rückgewinnung" % spec.display_name)
 
 
 func test_doors_only_open_at_standstill() -> void:

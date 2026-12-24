@@ -128,8 +128,8 @@ static func pipe(
 	for ring: int in rings - 1:
 		for step: int in sides:
 			var at: int = first + ring * (sides + 1) + step
-			target.add_triangle(at, at + 1, at + sides + 2)
-			target.add_triangle(at, at + sides + 2, at + sides + 1)
+			target.add_triangle(at, at + sides + 2, at + 1)
+			target.add_triangle(at, at + sides + 1, at + sides + 2)
 	if not closed:
 		_cap(target, path[0], path[0] - path[1], radius, sides, color)
 		_cap(target, path[-1], path[-1] - path[-2], radius, sides, color)

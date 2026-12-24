@@ -12,6 +12,8 @@ uniform vec2 window_band = vec2(1.02, 2.46);
 uniform float swoosh = 0.62;
 uniform sampler2D grime : filter_linear_mipmap, repeat_enable;
 uniform float dirt = 0.25;
+// Oberkante und Breite der Klappen unter den Fenstern.
+uniform vec2 flaps = vec2(0.6, 1.45);
 
 float covered(float distance_to_edge) {
 	float blur = max(fwidth(distance_to_edge), 0.0005);
@@ -40,12 +42,11 @@ void fragment() {
 		float band = covered(y - window_band.x + 0.055) * covered(window_band.y + 0.055 - y);
 		color = mix(color, vec3(0.012), band);
 		float below = 1.0 - band;
-		// Klappen und Beplankung unterhalb der Fenster.
-		float seams = groove(y - 0.6, 0.0035);
-		float skirt = step(y, 0.6);
-		seams = max(seams, groove(abs(fract(station / 1.45) - 0.5) * 1.45, 0.0035) * skirt);
+		// Klappen und Beplankung unterhalb der Fenster, nur an den Seitenwänden (COLOR.r).
+		float seams = groove(y - flaps.x, 0.003);
+		seams = max(seams, groove(abs(fract(station / flaps.y) - 0.5) * flaps.y, 0.003) * step(y, flaps.x));
 		seams = max(seams, groove(y - window_band.x + 0.09, 0.002));
-		color *= 1.0 - 0.85 * seams * below;
+		color *= 1.0 - 0.85 * seams * below * step(0.5, COLOR.r);
 	}
 	float noise = texture(grime, vec2(station * 0.21, y * 0.35)).r;
 	float spray = dirt * (1.0 + ground_weather.x * 0.9) * smoothstep(1.3, 0.3, y) * smoothstep(0.25, 0.8, noise + 0.25 * (1.0 - rise));

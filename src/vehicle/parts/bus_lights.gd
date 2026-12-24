@@ -76,6 +76,32 @@ func show_parked(low_beam: bool, cabin_light: bool) -> void:
 		lamp.visible = cabin_light
 
 
+## Kontrollleuchten der Schalter; nachts gedimmt.
+func _show_pilots(bus: Bus) -> void:
+	var equipment: BusEquipment = bus.equipment
+	var level: float = Atmosphere.screen_level()
+	for door: int in equipment.door_opening.size():
+		_materials.set_pilot(
+			(BusMaterials.Pilot.DOOR_1 + door) as BusMaterials.Pilot, equipment.door_opening[door] > 0.0, level
+		)
+	var gear: Powertrain.Selector = bus.powertrain.selector
+	_materials.set_pilot(BusMaterials.Pilot.ALL_DOORS, not equipment.are_doors_closed(), level)
+	_materials.set_pilot(BusMaterials.Pilot.LOW_BEAM, equipment.low_beam, level)
+	_materials.set_pilot(BusMaterials.Pilot.CABIN_LIGHT, equipment.cabin_light, level)
+	_materials.set_pilot(BusMaterials.Pilot.WIPER, equipment.wipers.mode != WiperDrive.Mode.OFF, level)
+	_materials.set_pilot(BusMaterials.Pilot.KNEEL, equipment.kneel_wanted, level)
+	_materials.set_pilot(BusMaterials.Pilot.PARKING, bus.controls.parking_brake, level)
+	_materials.set_pilot(BusMaterials.Pilot.STOP_BRAKE, bus.is_held_at_stop, level)
+	_materials.set_pilot(BusMaterials.Pilot.DRIVE, gear == Powertrain.Selector.DRIVE, level)
+	_materials.set_pilot(BusMaterials.Pilot.NEUTRAL, gear == Powertrain.Selector.NEUTRAL, level)
+	_materials.set_pilot(BusMaterials.Pilot.REVERSE, gear == Powertrain.Selector.REVERSE, level)
+	_materials.set_pilot(
+		BusMaterials.Pilot.HAZARD,
+		equipment.indicator == BusEquipment.Indicator.HAZARD and equipment.is_left_lit(), level
+	)
+	_materials.apply_pilots()
+
+
 func _adapt_beam() -> void:
 	_beam.light_energy = lerpf(
 		_BEAM_ENERGY, _BEAM_ENERGY_AT_DAY, smoothstep(0.1, 0.5, Atmosphere.daylight())
@@ -94,6 +120,7 @@ func show_state(bus: Bus) -> void:
 	_materials.set_glow(PartSet.INDICATOR_LEFT, 5.0 if equipment.is_left_lit() else 0.0)
 	_materials.set_glow(PartSet.INDICATOR_RIGHT, 5.0 if equipment.is_right_lit() else 0.0)
 	_materials.set_glow(PartSet.BUTTON, 0.4)
+	_show_pilots(bus)
 	_materials.set_cabin_light(1.0 if equipment.cabin_light else 0.0)
 	_beam.visible = equipment.low_beam
 	_adapt_beam()

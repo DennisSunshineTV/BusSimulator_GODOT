@@ -8,14 +8,28 @@ const GLASS: StringName = &"glass"
 const WINDSCREEN: StringName = &"windscreen"
 const WIPED_GLASS: StringName = &"wiped_glass"
 const TRIM: StringName = &"trim"
+## Hochglanzschwarz und verchromte Teile.
+const GLOSS: StringName = &"gloss"
+const CHROME: StringName = &"chrome"
+## Klarglas über Leuchten und Instrumenten.
+const LENS: StringName = &"lens"
+## Zeichen aus dem [SymbolSheet]: aufgeklebt oder hinterleuchtet.
+const SYMBOL: StringName = &"symbol"
+const SYMBOL_LIT: StringName = &"symbol_lit"
+## Kontrollleuchten des Fahrerplatzes, siehe [BusMaterials.Pilot].
+const PILOT: StringName = &"pilot"
 const STEEL: StringName = &"steel"
 const RUBBER: StringName = &"rubber"
 const PLASTIC: StringName = &"plastic"
+## Genarbter, weicher Kunststoff: Lenkrad, Armlehnen.
+const SOFT: StringName = &"soft"
 const FLOOR: StringName = &"floor"
 const FABRIC: StringName = &"fabric"
 const RAIL: StringName = &"rail"
 const REFLECTOR: StringName = &"reflector"
 const HEADLIGHT: StringName = &"headlight"
+const HIGH_BEAM: StringName = &"high_beam"
+const FOG_LIGHT: StringName = &"fog_light"
 const DAYLIGHT: StringName = &"daylight"
 const TAIL: StringName = &"tail"
 const BRAKE: StringName = &"brake"
@@ -31,7 +45,9 @@ const BUTTON: StringName = &"button"
 ## schienen sie durch das Dach.
 const INTERIOR_LAYER: int = 2
 
-const _TRANSPARENT: Array[StringName] = [GLASS, WINDSCREEN, WIPED_GLASS]
+const _TRANSPARENT: Array[StringName] = [
+	GLASS, WINDSCREEN, WIPED_GLASS, LENS, SYMBOL, SYMBOL_LIT
+]
 
 var _surfaces: Dictionary[StringName, SurfaceBuilder] = {}
 
@@ -40,6 +56,10 @@ func on(material: StringName) -> SurfaceBuilder:
 	if not _surfaces.has(material):
 		_surfaces[material] = SurfaceBuilder.new()
 	return _surfaces[material]
+
+
+func surface_ids() -> Array[StringName]:
+	return _surfaces.keys()
 
 
 func is_empty() -> bool:

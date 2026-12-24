@@ -63,10 +63,10 @@ static func draft(which: BusSpec.Id) -> Blueprint:
 		result.exteriors.append(BodyMesher.build(plan))
 		result.interiors.append(InteriorMesher.build(plan, result.seats))
 		if index == 0:
-			result.interiors.append(CockpitMesher.build(plan))
+			result.interiors.append(CabMesher.build(plan))
 		for door: BusSpec.Door in plan.doors():
 			result.doors.append(BusDoor.draft(plan, door))
-	result.steering_wheel = CockpitMesher.build_steering_wheel()
+	result.steering_wheel = SteeringWheelMesher.build()
 	result.wipers = WiperMesher.build(result.plans[0])
 	for is_aisle: bool in [false, true] as Array[bool]:
 		result.seat_parts.append(
@@ -113,7 +113,7 @@ func _add_body(blueprint: Blueprint, index: int) -> void:
 		_steering_wheel = blueprint.steering_wheel.instantiate(
 			materials, true, PartSet.INTERIOR_LAYER
 		)
-		_steering_wheel.transform = CockpitMesher.wheel_place(plan)
+		_steering_wheel.transform = SteeringWheelMesher.place(plan)
 		_steering_rest = _steering_wheel.basis
 		body.add_child(_steering_wheel)
 		_add_wipers(blueprint, body)
@@ -227,8 +227,11 @@ func _add_plates(plan: BodyPlan, body: Node3D) -> void:
 	for panel: BodyPanel in [plan.front, plan.rear] as Array[BodyPanel]:
 		if panel == null:
 			continue
-		var height: float = 0.616 if panel == plan.front else 0.716
-		var place: Transform3D = panel.frame(panel.length * 0.5 + 0.02, height, 0.019)
+		var place: Transform3D = FittingKit.plate_place(
+			panel, FrontMesher.style_of(plan).plate_y, FrontMesher.PLATE_LIFT
+		) if panel == plan.front else FittingKit.plate_place(
+			panel, RearMesher.plate_y(spec), RearMesher.PLATE_LIFT
+		)
 		var text: String = "MYK BS %d" % (12 * (spec.id + 1))
 		var label: Label3D = LabelSpec.create(text, place.origin, place.basis, 0.072, 0.42).instantiate()
 		label.visibility_range_end = 60.0

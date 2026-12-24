@@ -236,6 +236,24 @@ Eintrag in `Id`, `KEYS` und `all()`.
 Längsmaße heißen `station` und zählen in Metern ab der vorderen Stoßstange nach hinten.
 `SeatPlan` liefert die Sitzplätze auch für spätere Fahrgäste.
 
+Das Modell entsteht aus Formeln, nicht aus gespeicherten Meshes:
+
+| Teil | Aufgabe |
+|---|---|
+| `BodyShape`, `BodyPanel` | Außenhaut als Funktion von Umfang `u` und Höhe `y`; Seiten, Front und Heck teilen sie |
+| `BodyPlan` | Ausschnitte eines Wagenteils: Fenster, Türen, Radläufe, Anzeigen |
+| `ReliefMesher` | Setzt Platten, Leisten, Wülste und Drehkörper auf die gewölbte Haut |
+| `FrontMesher`, `RearMesher`, `SideMesher`, `RoofMesher` | Leuchten, Stoßfänger, Klappen, Zierleisten, Dachhauben |
+| `InteriorMesher`, `InteriorFittings`, `CoachInterior` | Verkleidung, Böden, Stangen, Schilder, Entwerter, Treppen |
+| `src/vehicle/cab` | Fahrerplatz: Armaturenbrett, Schalter, Lenkrad, Fahrersitz, Kasse. `CabKit` hält die Maße |
+| `SymbolSheet`, `SymbolPainter` | Alle Schaltersymbole und Piktogramme, einmal gezeichnet, von allen Bussen geteilt |
+| `SurfaceKit` | Freie glatte Flächen aus einem Punktraster, Kurven und weiche Körper |
+| `PartSet` | Sammelt Flächen je Material; daraus werden die Meshes |
+
+Kontrollleuchten der Schalter heißen `BusMaterials.Pilot`; `BusLights` schaltet sie nach dem
+Zustand des Busses. Jedes Dreieck muss zu seiner Normalen gewickelt sein – `MeshCheck` prüft das in
+`test_shapes.gd` und `test_bus.gd` für alle Bauteile.
+
 ## Zeit und Wetter
 
 `Atmosphere` führt die Spielzeit und mischt beim Wetterwechsel zwei `Weather`-Zustände.

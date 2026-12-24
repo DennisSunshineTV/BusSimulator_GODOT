@@ -14,7 +14,8 @@ var roof_radius: float
 var front_depth: float
 var front_power: float
 var front_lean: float
-var rear_depth: float = 0.2
+## Tief genug, damit die Dachkante um die Ecke passt.
+var rear_depth: float = 0.28
 var rear_power: float = 3.0
 var rear_lean: float = 0.02
 
@@ -22,6 +23,7 @@ var rear_lean: float = 0.02
 func _init(spec: BusSpec) -> void:
 	if spec.id == BusSpec.Id.COACH:
 		roof = spec.height - 0.15
+		rear_depth = 0.36
 		roof_radius = 0.34
 		front_depth = 0.62
 		front_power = 3.0

@@ -40,15 +40,45 @@ static func build(plan: BodyPlan, parts: PartSet) -> void:
 	var target: SurfaceBuilder = parts.on(PartSet.TRIM)
 	for side: float in [-1.0, 1.0] as Array[float]:
 		var glass: Transform3D = place(plan, side)
-		ShapeKit.rounded_box(
-			target, glass * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.055)),
-			Vector3(SIZE.x + 0.04, SIZE.y + 0.04, 0.1), 0.045, _BLACK, 3
-		)
-		var head: Vector3 = glass * Vector3(0.0, SIZE.y * 0.5 - 0.02, -0.05)
+		_add_housing(target, glass)
+		var head: Vector3 = glass * Vector3(0.0, SIZE.y * 0.5 - 0.03, -0.06)
 		var front: BodyPanel = plan.front
 		var u: float = front.at_x(side * 1.2)
 		var root_height: float = plan.windscreen_area().end.y - 0.06
 		var root: Vector3 = front.point(u, root_height, -0.01)
-		var elbow: Vector3 = Vector3(head.x, root.y + 0.04, head.z - 0.02)
-		var path: PackedVector3Array = [root, root.lerp(elbow, 0.5) + Vector3.UP * 0.03, elbow, head]
-		ShapeKit.pipe(target, ShapeKit.rounded_path(path, 0.12, 6), 0.026, 10, _BLACK)
+		var elbow: Vector3 = Vector3(head.x, root.y + 0.02, head.z - 0.01)
+		var stations: PackedVector3Array = [
+			root, root.lerp(elbow, 0.45) + Vector3.UP * 0.05, elbow + Vector3.UP * 0.015, head.lerp(elbow, 0.45), head,
+		]
+		var path: PackedVector3Array = []
+		for step: int in 25:
+			path.append(SurfaceKit.path_at(stations, step / 24.0))
+		ShapeKit.pipe(target, path, 0.023, 12, _BLACK)
+		SurfaceKit.pebble(
+			target, Transform3D(Basis.IDENTITY, root), Vector3(0.1, 0.11, 0.11), 3.0, _BLACK, 18, 10
+		)
+		SurfaceKit.pebble(
+			target, Transform3D(glass.basis, head), Vector3(0.075, 0.1, 0.075), 3.0, _BLACK, 16, 8
+		)
+
+
+## Stromlinienförmige Schale, die den Spiegel mit schmalem Rand einfasst.
+static func _add_housing(target: SurfaceBuilder, glass: Transform3D) -> void:
+	const DEPTH: float = 0.125
+	var half: Vector2 = SIZE * 0.5 + Vector2.ONE * 0.016
+	SurfaceKit.grid(
+		target, SurfaceKit.steps(36), SurfaceKit.steps(12),
+		func(column: float, row: float) -> Vector3:
+			var bulge: Vector2 = SurfaceKit.superellipse(row * PI * 0.5, Vector2.ONE, 2.7)
+			var spot: Vector2 = SurfaceKit.superellipse(-column * TAU, half * bulge.x, 5.0)
+			return glass * Vector3(spot.x, spot.y, 0.006 - bulge.y * DEPTH),
+		_BLACK
+	)
+	# Rand vor dem Glas.
+	SurfaceKit.grid(
+		target, SurfaceKit.steps(36), SurfaceKit.steps(1),
+		func(column: float, row: float) -> Vector3:
+			var spot: Vector2 = SurfaceKit.superellipse(column * TAU, half * (1.0 - row * 0.1), 5.0)
+			return glass * Vector3(spot.x, spot.y, 0.006 - row * 0.008),
+		_BLACK
+	)

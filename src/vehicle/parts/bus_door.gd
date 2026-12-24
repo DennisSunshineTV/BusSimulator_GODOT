@@ -42,13 +42,14 @@ static func draft(plan: BodyPlan, door: BusSpec.Door) -> Draft:
 		result.pivots.append(pivot)
 		result.turns.append(-1.0 if is_hinged_at_end else 1.0)
 		var gap: Rect2 = part.grow_individual(-0.003, -0.006, -0.003, -0.002)
-		result.leaves.append(_build_leaf(plan.right, gap, pivot, is_hinged_at_end))
+		var leaf_parts: PartSet = _build_leaf(plan.right, gap, is_hinged_at_end)
+		_add_signs(plan, leaf_parts, gap, leaf, plan.spec.doors.find(door))
+		leaf_parts.move(-pivot)
+		result.leaves.append(leaf_parts)
 	return result
 
 
-static func _build_leaf(
-	panel: BodyPanel, area: Rect2, pivot: Vector3, is_hinged_at_end: bool
-) -> PartSet:
+static func _build_leaf(panel: BodyPanel, area: Rect2, is_hinged_at_end: bool) -> PartSet:
 	var parts: PartSet = PartSet.new()
 	var trim: SurfaceBuilder = parts.on(PartSet.TRIM)
 	var frame: Array[Rect2] = [
@@ -73,8 +74,38 @@ static func _build_leaf(
 		panel.point(u, 1.55, -_THICKNESS - 0.07), panel.point(u, 1.55, -_THICKNESS),
 	]
 	ShapeKit.pipe(parts.on(PartSet.RAIL), ShapeKit.rounded_path(handle, 0.05), 0.014, 8, _RAIL)
-	parts.move(-pivot)
+	# Gummilippe an der Schließkante.
+	var lip: float = area.position.x if is_hinged_at_end else area.end.x
+	ShapeKit.pipe(
+		parts.on(PartSet.RUBBER),
+		[panel.point(lip, area.position.y, -0.01), panel.point(lip, 1.4, -0.01), panel.point(lip, area.end.y, -0.01)], 0.008,
+		6, _BLACK
+	)
 	return parts
+
+
+## Öffnungstaster und Piktogramme außen auf dem Glas.
+static func _add_signs(plan: BodyPlan, parts: PartSet, area: Rect2, leaf: int, number: int) -> void:
+	var panel: BodyPanel = plan.right
+	var middle: float = area.get_center().x
+	var symbols: Array[SymbolSheet.Symbol] = [SymbolSheet.Symbol.NO_SMOKING, SymbolSheet.Symbol.NO_FOOD]
+	if number == 1 and plan.spec.id != BusSpec.Id.COACH:
+		symbols = [SymbolSheet.Symbol.PRAM, SymbolSheet.Symbol.WHEELCHAIR]
+		SymbolSheet.add(parts.on(PartSet.SYMBOL), panel.frame(middle, 1.62, -0.012), 0.2, symbols[leaf % 2])
+	elif leaf == 0:
+		for index: int in symbols.size():
+			SymbolSheet.add(
+				parts.on(PartSet.SYMBOL), panel.frame(middle - 0.065 + index * 0.13, 1.62, -0.012), 0.1, symbols[index]
+			)
+	if leaf == plan.spec.doors[number].leaves - 1:
+		var spot: Transform3D = panel.frame(area.position.x + 0.115, 1.18, -0.02)
+		ShapeKit.lathe(
+			parts.on(PartSet.TRIM), spot * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO),
+			[Vector2(0.0, 0.022), Vector2(0.036, 0.021), Vector2(0.042, 0.012), Vector2(0.044, -0.01)], 24, _BLACK
+		)
+		SymbolSheet.add(
+			parts.on(PartSet.SYMBOL), spot.translated_local(Vector3(0.0, 0.0, 0.0235)), 0.072, SymbolSheet.Symbol.OPEN_DOOR
+		)
 
 
 static func _add_rim(panel: BodyPanel, target: SurfaceBuilder, area: Rect2, inward: bool) -> void:

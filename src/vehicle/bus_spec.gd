@@ -55,6 +55,8 @@ var height: float = 3.12
 var seats: int
 var standing: int
 var power_kw: float
+## Energieinhalt von Tank (300 Liter Diesel) oder Akku.
+var energy_kwh: float = 2940.0
 var top_speed_kmh: float
 var drive: Drive = Drive.DIESEL
 var drive_label: String
@@ -233,6 +235,7 @@ static func _double_articulated() -> BusSpec:
 	spec.power_kw = 320.0
 	spec.top_speed_kmh = 80.0
 	spec.drive = Drive.ELECTRIC
+	spec.energy_kwh = 560.0
 	spec.max_steer_degrees = 34.0
 	spec.drive_label = "Elektrisch, zwei Antriebsachsen"
 	var front: Segment = spec._add_segment(0.0, 8.9, 9000.0, 5.3)
@@ -258,6 +261,7 @@ static func _coach() -> BusSpec:
 	spec.seats = 45
 	spec.standing = 0
 	spec.power_kw = 335.0
+	spec.energy_kwh = 4700.0
 	spec.top_speed_kmh = 100.0
 	spec.drive_label = "Diesel, Automatik, Retarder"
 	spec.peak_torque = 2100.0
