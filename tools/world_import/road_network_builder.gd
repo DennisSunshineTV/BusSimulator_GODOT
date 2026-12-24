@@ -193,16 +193,29 @@ func _split_at_nodes(ways: Array[OsmExtract.Way]) -> void:
 		var segment: RoadSegment = RoadAttributes.create_segment(way)
 		var uses: Dictionary[int, int] = road_uses if segment.is_drivable() else all_uses
 		var current: PackedInt64Array = []
-		for node: int in way.nodes:
+		for index: int in way.nodes.size():
+			var node: int = way.nodes[index]
 			if not _extract.positions.has(node) or not _bounds.has_point(_extract.positions[node]):
 				_add_piece(way, current)
 				current = []
 				continue
 			current.append(node)
-			if uses[node] > 2 and current.size() > 1:
+			var is_corner: bool = (
+				segment.is_drivable() and index > 0 and index < way.nodes.size() - 1
+				and _is_corner(way.nodes[index - 1], node, way.nodes[index + 1])
+			)
+			if (uses[node] > 2 or is_corner) and current.size() > 1:
 				_add_piece(way, current)
 				current = [node]
 		_add_piece(way, current)
+
+
+## Ob eine Linie an [param node] so scharf abknickt, dass die Kreuzungen sie ausrunden müssen.
+func _is_corner(before: int, node: int, after: int) -> bool:
+	var places: Dictionary[int, Vector2] = _extract.positions
+	if not (places.has(before) and places.has(node) and places.has(after)):
+		return false
+	return absf((places[node] - places[before]).angle_to(places[after] - places[node])) > _CORNER_ANGLE
 
 
 func _add_piece(way: OsmExtract.Way, nodes: PackedInt64Array) -> void:
@@ -243,6 +256,10 @@ func _merge_pieces() -> void:
 		var first: Piece = list[0]
 		var second: Piece = list[1]
 		if first.key != second.key:
+			continue
+		var before: int = first.nodes[-2] if first.nodes[-1] == node else first.nodes[1]
+		var after: int = second.nodes[1] if second.nodes[0] == node else second.nodes[-2]
+		if first.segment.is_drivable() and _is_corner(before, node, after):
 			continue
 		if first.nodes[-1] != node:
 			if second.nodes[-1] == node:

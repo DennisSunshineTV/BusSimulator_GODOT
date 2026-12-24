@@ -77,7 +77,7 @@ static func _paved() -> Array[SurfaceRecipe]:
 		_recipe(ASPHALT, "asphalt", 2.0, 0.008).with_colors([Color(0.265, 0.265, 0.27, 0.72)]),
 		_recipe(CONCRETE, "concrete", 2.0, 0.01).with_colors([Color(0.58, 0.57, 0.55)]),
 		_recipe(SIDEWALK, "slabs", 2.4, 0.012).with_colors([
-			Color(0.55, 0.545, 0.53)
+			Color(0.5, 0.495, 0.48)
 		]).with_values([8.0, 8.0, 0.006]),
 		_recipe(PAVING, "pavers", 1.6, 0.014).with_colors([
 			Color(0.47, 0.44, 0.42), Color(0.55, 0.51, 0.48)

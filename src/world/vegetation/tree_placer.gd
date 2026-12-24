@@ -26,6 +26,7 @@ class Batch:
 
 
 const _FOREST_SPACING: float = 6.2
+const _SCRUB_SPACING: float = 3.2
 const _OPEN_SPACING: float = 9.0
 const _STREAM_SPACING: float = 6.0
 
@@ -53,6 +54,7 @@ func place(tile: Vector2i, parts: int, on_banks: bool = false) -> Dictionary[Vec
 	var plan: Plan = Plan.new(_world, tile, parts, random)
 	plan.gardens = _plots.around(tile)
 	_plant_forest(plan)
+	_plant_scrub(plan)
 	_plant_open_land(plan)
 	for plot: Plot in _plots.of(tile):
 		for plant: Plot.Plant in plot.plants:
@@ -158,6 +160,30 @@ func _plant_forest(plan: Plan) -> void:
 				plan.add(TreeSpecies.Id.OAK, at, random.randf_range(0.85, 1.2))
 			elif choice < 0.93:
 				plan.add(TreeSpecies.Id.BIRCH, at, random.randf_range(0.8, 1.15))
+
+
+## Dichtes Gebüsch auf Böschungen und Brachen, bis dicht an die Wege.
+func _plant_scrub(plan: Plan) -> void:
+	var random: RandomNumberGenerator = plan.random
+	var steps: int = int(WorldStreamer.TILE_SIZE / _SCRUB_SPACING)
+	var spacing: float = WorldStreamer.TILE_SIZE / steps
+	for column: int in steps:
+		for row: int in steps:
+			var middle: Vector2 = plan.area.position + Vector2(column + 0.5, row + 0.5) * spacing
+			if _world.ground_at(middle) != WorldTypes.Ground.SCRUB:
+				continue
+			var at: Vector2 = middle + Vector2(
+				random.randf_range(-0.4, 0.4), random.randf_range(-0.4, 0.4)
+			) * spacing
+			var choice: float = random.randf()
+			if not _is_clear(at, 1.2) or plan.is_in_garden(at):
+				continue
+			if choice < 0.62:
+				plan.add(TreeSpecies.Id.BUSH, at, random.randf_range(0.7, 1.7))
+			elif choice < 0.82:
+				plan.add(TreeSpecies.Id.FLOWERING, at, random.randf_range(0.8, 1.6))
+			elif choice < 0.88 and _is_clear(at, 3.5):
+				plan.add(TreeSpecies.Id.OAK if choice < 0.85 else TreeSpecies.Id.BIRCH, at, random.randf_range(0.3, 0.55))
 
 
 func _plant_open_land(plan: Plan) -> void:

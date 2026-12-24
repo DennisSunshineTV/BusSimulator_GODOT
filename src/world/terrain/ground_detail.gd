@@ -39,6 +39,7 @@ static func create(
 	var parts: Dictionary[Vector3i, bool] = {}
 	var junctions: Array[RoadJunction] = []
 	var buildings: Array[BuildingData] = []
+	var platforms: Array[StopPlatform] = []
 	for x: int in range(-1, 2):
 		for y: int in range(-1, 2):
 			var near: Vector2i = p_tile + Vector2i(x, y)
@@ -46,6 +47,7 @@ static func create(
 				parts[part] = true
 			junctions.append_array(WorldIndex.items(index.junctions, near))
 			buildings.append_array(WorldIndex.items(index.buildings, near))
+			platforms.append_array(WorldIndex.items(index.platforms, near))
 	# Erst die Bankette, dann alles Befestigte: Es hat Vorrang.
 	var level: GroundLevel = index.ground_level(p_tile)
 	var tops: PackedFloat32Array = []
@@ -62,6 +64,9 @@ static func create(
 		detail._pave_road(index.geometries[part.x], part.y, part.z)
 	for junction: RoadJunction in junctions:
 		detail._pave_junction(junction)
+	for platform: StopPlatform in platforms:
+		for outline: PackedVector2Array in platform.areas(_WALK_GAP):
+			detail.fill(outline, Cover.PAVED)
 	for building: BuildingData in buildings:
 		for outline: PackedVector2Array in Geometry2D.offset_polygon(building.footprint, _WALL_GAP):
 			detail.fill(outline, Cover.PAVED)
@@ -143,14 +148,14 @@ func _pave_junction(junction: RoadJunction) -> void:
 		var walks: Vector2 = junction.corner_sidewalks[number]
 		if corner.size() < 2 or maxf(walks.x, walks.y) <= 0.0:
 			continue
-		var outward: PackedVector3Array = RoadLayer.corner_directions(corner)
+		var outward: PackedVector3Array = RoadEdge.corner_directions(corner)
+		var widths: PackedFloat32Array = RoadEdge.corner_widths(corner, walks)
 		for step: int in corner.size() - 1:
 			var strip: PackedVector2Array = []
 			for index: int in [step, step + 1] as Array[int]:
 				strip.append(Vector2(corner[index].x, corner[index].z))
 			for index: int in [step + 1, step] as Array[int]:
-				var width: float = lerpf(walks.x, walks.y, index / (corner.size() - 1.0)) + _WALK_GAP
-				var place: Vector3 = corner[index] + outward[index] * width
+				var place: Vector3 = corner[index] + outward[index] * (widths[index] + _WALK_GAP)
 				strip.append(Vector2(place.x, place.z))
 			fill(strip, Cover.PAVED)
 

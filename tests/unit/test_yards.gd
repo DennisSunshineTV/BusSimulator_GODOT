@@ -68,11 +68,12 @@ func test_bays_lie_inside_and_apart() -> void:
 			total += row.count
 			for bay: int in row.count:
 				var center: Vector2 = row.center_of(bay)
-				outside += 0 if yard.contains(center) else 1
+				# Fahrgassen teilen einen Platz in mehrere Höfe; eine Reihe darf darüber hinweggehen.
+				outside += 0 if yard.contains(center) or _index.yard_at(center) != null else 1
 				for other: int in number:
 					doubled += 1 if Geometry2D.is_point_in_polygon(center, yard.rows[other].outline()) else 0
 	check(total > 2500, "%d Stellplätze" % total)
-	check(outside < total * 0.02, "%d von %d Stellplätzen liegen nicht auf ihrem Hof" % [outside, total])
+	check(outside < total * 0.005, "%d von %d Stellplätzen liegen auf keinem Hof" % [outside, total])
 	check_equal(doubled, 0, "Doppelt belegte Stellplätze")
 
 

@@ -107,6 +107,7 @@ void vertex() {
 	vec2 drifts = textureLod(macro_noise, place / 61.0 + 0.37, 0.0).rg;
 	ivec2 map_cell = ivec2(floor((place + (medium - 0.5) * 5.0 - map_origin) / map_step + 0.5));
 	int ground = int(texelFetch(ground_map, map_cell, 0).r * 255.0 + 0.5) & 127;
+	ground = ground == GROUND_SCRUB ? GROUND_MEADOW : ground;
 	vec2 detail = detail_at(place);
 	int cover = int(detail.r * 255.0 + 0.5);
 

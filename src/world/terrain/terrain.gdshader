@@ -40,7 +40,8 @@ void vertex() {
 int ground_at(ivec2 cell, bool is_verge) {
 	ivec2 size = textureSize(ground_map, 0);
 	float value = texelFetch(ground_map, clamp(cell, ivec2(0), size - 1), 0).r;
-	int kind = min(int(value * 255.0 + 0.5) & 127, GROUND_COUNT - 1);
+	int kind = int(value * 255.0 + 0.5) & 127;
+	kind = kind == GROUND_SCRUB ? GROUND_MEADOW : min(kind, GROUND_COUNT - 1);
 	return is_verge && kind >= GROUND_CROP && kind <= GROUND_FOREST ? GROUND_MEADOW : kind;
 }
 

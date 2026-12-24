@@ -27,6 +27,9 @@ var _world: WorldData
 var _ground: GroundLevel
 var _origin: Vector3
 var _area: Rect2
+## Alter (b) und Zufallsbasis (a) der Decke sowie die Richtung ihrer Ausbesserungen.
+var _look: Color
+var _axis: Vector2
 
 
 func _init(world: WorldData, ground: GroundLevel, area: Rect2) -> void:
@@ -37,6 +40,7 @@ func _init(world: WorldData, ground: GroundLevel, area: Rect2) -> void:
 
 
 func add(yard: YardData) -> void:
+	_choose_look(yard)
 	_add_deck(yard)
 	_add_joints(yard)
 	add_verge(yard)
@@ -87,6 +91,22 @@ func loose_faces() -> PackedVector3Array:
 		if surface in _LOOSE:
 			result.append_array(decks[surface].faces())
 	return result
+
+
+## Ausbesserungen folgen den Stellplätzen, sonst der längsten Kante.
+func _choose_look(yard: YardData) -> void:
+	var random: RandomNumberGenerator = RandomNumberGenerator.new()
+	random.seed = hash(yard.outline[0])
+	_look = Color(1.0, 1.0, random.randf_range(0.1, 0.95), random.randf())
+	_axis = Vector2.RIGHT
+	var longest: float = 0.0
+	for index: int in yard.outline.size():
+		var edge: Vector2 = yard.outline[index] - yard.outline[index - 1]
+		if edge.length() > longest:
+			longest = edge.length()
+			_axis = edge / longest
+	if not yard.rows.is_empty():
+		_axis = yard.rows[0].along
 
 
 func _surface(yard: YardData) -> SurfaceBuilder:
@@ -191,7 +211,7 @@ func _with_joint_points(piece: PackedVector2Array) -> PackedVector2Array:
 
 func _add_point(target: SurfaceBuilder, place: Vector2) -> int:
 	target.add_custom(Vector4(0.0, 0.0, _NO_YIELD, _NO_YIELD))
-	return target.add_vertex(_ground.deck_at(place) - _origin, _normal_at(place), Vector2.ONE)
+	return target.add_vertex(_ground.deck_at(place) - _origin, _normal_at(place), _axis, _look)
 
 
 func _normal_at(place: Vector2) -> Vector3:
@@ -216,9 +236,9 @@ func _add_row(row: BayRow, target: SurfaceBuilder) -> void:
 			var place: Vector2 = row.origin + row.along * along + row.inward * half * side
 			target.add_vertex(
 				_ground.deck_at(place) + Vector3.UP * _MARKING_LIFT - _origin, _normal_at(place),
-				Vector2((side - 1) * half, along)
+				Vector2((side - 1) * half, along), _look
 			)
-			target.add_custom(Vector4(half, _BAY_STYLE, row.bay.x, _NO_YIELD))
+			target.add_custom(Vector4(half, _BAY_STYLE, row.bay.x, _axis.angle()))
 	var is_flipped: bool = row.along.cross(row.inward) < 0.0
 	for step: int in steps:
 		for side: int in 2:

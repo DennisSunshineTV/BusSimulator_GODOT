@@ -4,6 +4,7 @@ extends RefCounted
 ## und deshalb aus mehreren Threads verwendbar.
 
 const _CACHED_LEVELS: int = 24
+const _CACHED_ROADS: int = 64
 ## Kapellen und Bildstöcke zählen nicht als Ortsmitte.
 const _LEAST_CHURCH_AREA: float = 300.0
 
@@ -13,6 +14,8 @@ var junctions: Dictionary[Vector2i, Array] = {}
 var buildings: Dictionary[Vector2i, Array] = {}
 var points: Dictionary[Vector2i, Array] = {}
 var bus_stops: Dictionary[Vector2i, Array] = {}
+## Warteplätze der Haltestellen.
+var platforms: Dictionary[Vector2i, Array] = {}
 var lines: Dictionary[Vector2i, Array] = {}
 var water: Dictionary[Vector2i, Array] = {}
 ## Höfe in jeder Kachel, die sie samt Rand berühren.
@@ -23,6 +26,8 @@ var courts: Dictionary[Vector2i, Array] = {}
 var geometries: Array[RoadGeometry] = []
 ## Straßen, auf denen eine Buslinie verkehrt (Index in [member geometries]).
 var bus_roads: Dictionary[int, bool] = {}
+## Gestaltete Grundstücke je Kachel.
+var plots: PlotIndex
 ## Kirchen markieren die alten Ortskerne.
 var _centers: PackedVector2Array = []
 
@@ -30,6 +35,13 @@ var _world: WorldData
 var _levels: TileCache = TileCache.new(
 	func(tile: Vector2i) -> GroundLevel: return GroundLevel.create(_world, self, tile), _CACHED_LEVELS
 )
+var _surfaces: TileCache = TileCache.new(
+	func(tile: Vector2i) -> RoadSurfaces: return RoadMesher.build(_world, self, tile), _CACHED_ROADS
+)
+var _kerbs: TileCache = TileCache.new(
+	func(tile: Vector2i) -> KerbPlan: return KerbPlan.create(self, tile), _CACHED_ROADS * 2
+)
+var _arms: Dictionary[RoadJunction, JunctionArms] = {}
 ## Umgrenzung der Mittellinie je Eintrag in [member roads].
 var _part_bounds: Dictionary[Vector3i, Rect2] = {}
 
@@ -37,6 +49,7 @@ var _part_bounds: Dictionary[Vector3i, Rect2] = {}
 static func create(world: WorldData) -> WorldIndex:
 	var index: WorldIndex = WorldIndex.new()
 	index._world = world
+	index.plots = PlotIndex.new(world, index)
 	for segment: RoadSegment in world.roads:
 		index._add_road(RoadGeometry.create(segment))
 	for route: BusRoute in world.bus_routes:
@@ -44,6 +57,7 @@ static func create(world: WorldData) -> WorldIndex:
 			index.bus_roads[number] = true
 	for junction: RoadJunction in world.junctions:
 		_add(index.junctions, junction.center, junction)
+	index._arms = JunctionArms.collect(world.junctions, index.geometries)
 	for building: BuildingData in world.buildings:
 		building.update_bounds()
 		var corner: Vector2 = building.footprint[0]
@@ -54,6 +68,9 @@ static func create(world: WorldData) -> WorldIndex:
 		_add(index.points, point.position, point)
 	for stop: BusStop in world.bus_stops:
 		_add(index.bus_stops, stop.position, stop)
+		var platform: StopPlatform = StopPlatform.create(stop, index)
+		if platform != null:
+			_add(index.platforms, stop.position, platform)
 	for line: LinearFeature in world.linear_features:
 		index._add_line(line)
 	for area: PackedVector3Array in world.water_areas:
@@ -81,6 +98,26 @@ func centrality(place: Vector2) -> float:
 ## Sichtbare Bodenhöhe rund um eine Kachel.
 func ground_level(tile: Vector2i) -> GroundLevel:
 	return _levels.fetch(tile)
+
+
+## Fahrbahnen, Gehwege und Böschungen einer Kachel.
+func road_surfaces(tile: Vector2i) -> RoadSurfaces:
+	return _surfaces.fetch(tile)
+
+
+## Absenkungen und Haltestellenborde rund um eine Kachel.
+func kerb_plan(tile: Vector2i) -> KerbPlan:
+	return _kerbs.fetch(tile)
+
+
+func arms_of(junction: RoadJunction) -> JunctionArms:
+	return _arms[junction]
+
+
+## Merkmale der wichtigsten Straße an einer Kreuzung.
+func character_of(junction: RoadJunction) -> StreetCharacter:
+	var main: RoadGeometry = _arms[junction].main()
+	return main.character if main != null else geometries[0].character
 
 
 static func items(source: Dictionary[Vector2i, Array], tile: Vector2i) -> Array:
@@ -128,7 +165,7 @@ func is_trimmed(hedge: LinearFeature) -> bool:
 func standing_height(place: Vector2) -> float:
 	var spot: RoadSpot = road_spot(place, 9.0)
 	if spot != null:
-		var height: float = spot.standing_height()
+		var height: float = spot.standing_height(kerb_plan(WorldStreamer.tile_of(place)))
 		if not is_nan(height):
 			return height
 	if yard_at(place) != null:
@@ -238,6 +275,7 @@ func road_spot(
 					if spot == null:
 						spot = RoadSpot.new()
 					spot.geometry = geometry
+					spot.number = part.x
 					spot.distance = lerpf(
 						geometry.distances[index - 1], geometry.distances[index],
 						a.distance_to(closest) / maxf(a.distance_to(b), 0.001)

@@ -3,6 +3,8 @@ extends RefCounted
 ## Stelle auf einer Straße: Strecke entlang der Achse und Abstand zur Seite.
 
 var geometry: RoadGeometry
+## Nummer in [member WorldIndex.geometries].
+var number: int
 var distance: float
 ## Nach rechts positiv.
 var offset: float
@@ -29,13 +31,16 @@ func walk_edge() -> Vector2:
 
 ## Höhe zum Aufstellen von Gegenständen am Straßenrand oder NAN, wenn die Stelle
 ## weder auf der Fahrbahn noch auf dem Gehweg liegt.
-func standing_height() -> float:
+func standing_height(kerbs: KerbPlan) -> float:
 	var segment: RoadSegment = geometry.segment
 	var beyond: float = absf(offset) - segment.width * 0.5
 	var surface: float = at(0.0, 0.0).y
 	if beyond <= 0.0:
 		return surface
-	var walk: float = segment.sidewalk_right if offset > 0.0 else segment.sidewalk_left
+	var is_right: bool = offset > 0.0
+	var usual: float = segment.sidewalk_right if is_right else segment.sidewalk_left
+	var walk: float = kerbs.walk_at(number, is_right, distance, usual)
 	if beyond <= walk + 0.05:
-		return surface + RoadLayer.KERB_HEIGHT + 0.02 * beyond
+		var kerb: float = kerbs.height_at(number, is_right, distance)
+		return surface + RoadsideMesher.walk_height(walk, kerb, beyond)
 	return NAN

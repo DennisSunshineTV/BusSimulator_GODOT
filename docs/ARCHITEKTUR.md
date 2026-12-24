@@ -40,6 +40,8 @@ dem Ladebildschirm.
 
 Der Import läuft einmalig außerhalb des Spiels. Er glättet Straßenhöhen, baut Kreuzungen,
 passt das Gelände an und plant Schilder; das Ergebnis ist eine `WorldData`-Ressource.
+Nur der sichtbare Teil eines Wegs formt das Gelände, nicht das Stück unter der Straße. Schmale
+Waldstreifen gelten als Gebüsch (`Ground.SCRUB`), sonst läge Laub auf jeder Böschung im Ort.
 Zur Laufzeit ordnet `WorldIndex` alles Kacheln von 256 m zu, und `WorldStreamer` lädt je
 `TileLayer` die Kacheln im Umkreis der Kamera:
 
@@ -59,10 +61,47 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Straßenseiten haben Fenster, Öffnungen überschneiden sich nicht, Läden haben Platz | `test_facades.gd` |
 | Jeder Acker trägt eine Frucht, Blüte und Ernte fallen in die richtige Jahreszeit | `test_fields.gd` |
 | Höfe lassen Straßen und Wohnhäuser frei, schließen ohne Stufe an und bleiben befahrbar flach | `test_yards.gd` |
+| Jede Haltestelle hat einen freien Warteplatz, Bordsteine keine Sprünge, Wege reichen bis an die Straße, das Gelände hat keine Gruben | `test_roadside.gd` |
 
 Was mehrere Ebenen brauchen, aber teuer zu berechnen ist, liegt in einem `TileCache`: Der erste
-Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`) und für
-`GroundLevel`, die sichtbare Höhe von Boden und Fahrbahn.
+Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`), die Bordsteinhöhen
+(`KerbPlan`), die Straßenflächen (`RoadSurfaces`) und für `GroundLevel`, die sichtbare Höhe von
+Boden und Fahrbahn. In dieser Reihenfolge bauen sie aufeinander auf; ein Rückgriff wäre ein Kreis
+und würde blockieren.
+
+## Straßen
+
+| Teil | Aufgabe |
+|---|---|
+| `JunctionBuilder`, `CornerFitter` (Import) | Kreuzungen, scharfe Knicke und Wendeplätze mit Kreisbögen; kürzt die Straßen passend |
+| `PathTrimmer`, `PavementIndex` (Import) | Lässt Wege genau am Gehweg oder Fahrbahnrand münden |
+| `StopPlacer` (Import) | Rückt Haltestellen aus Kreuzungen heraus auf ein Stück, an dem ein Bus Platz hat |
+| `RoadGeometry` | Sichtbare Mittellinie eines Abschnitts mit Querrichtung und Strecke |
+| `StreetCharacter` | Alter der Decke, Rinne und Gehwegbelag; gilt für die ganze Straße gleichen Namens |
+| `KerbPlan` | Bordstein abgesenkt vor Einfahrten und Überwegen, erhöht an Haltestellen |
+| `StopPlatform` | Warteplatz: Bord, Tür, Mast und Wartehalle in Fahrtrichtung |
+| `RoadMesher`, `JunctionMesher`, `BridgeMesher` | Fahrbahnen, Kreuzungsflächen und Brücken einer Kachel als `RoadSurfaces` |
+| `RoadEdge`, `RoadsideMesher` | Rinne, Bordstein, Gehweg, Einfassung und Bankett entlang eines Randes |
+| `JunctionArms`, `ThroughMesher` | Führt Decke und Mittellinie der Hauptstraße über die Kreuzung hinweg |
+| `Ironwork` | Schachtdeckel, Straßenabläufe, Schieber und Hydranten als dünne Flächen |
+| `RoadLayer`, `RoadsideLayer` | Fahrbahn in jeder Entfernung, Straßenrand im Umkreis von 900 m |
+
+`RoadSurfaces` speist Bild und Kollision aus denselben Flächen. Nur das durchlaufende Band auf
+Kreuzungen (`through`) und die Deckel gibt es allein im Bild.
+
+Risse, Flicken, Fugen, Pflastermuster und Markierungen rechnen die Shader aus Metern, nicht aus
+Texturen. Dafür gilt:
+
+| Shader | `UV` | `COLOR` | `CUSTOM0` |
+|---|---|---|---|
+| `road`, auf Straßen | Abstand zur Mitte, Strecke | Staub links und rechts, Alter, Zufall | halbe Breite, `RoadMarkings.Style`, Strecke bis zur Wartelinie am Anfang und Ende |
+| `road`, auf Kreuzungen und Höfen | Richtung der Ausbesserungen | wie oben | halbe Breite 0 |
+| `road`, Band über Kreuzungen | wie auf Straßen | wie oben | wie auf Straßen, zuletzt 1 je Seite mit Einmündung |
+| `stonework` | quer, längs über das Bauteil | `RoadsideMesher.Stone` / 10, Zufall, Alter | – |
+| `ironwork` | Meter ab der Mitte | `Ironwork.Kind` / 10, Zufall | – |
+
+- **Neuer Gehwegbelag:** Eintrag in `StreetCharacter.Walk` und `RoadSurfaces.WALKS`, Material in `WorldMaterials.walks`.
+- **Neues Bordsteinteil:** Eintrag am Ende von `RoadsideMesher.Stone`, Zweig in `stonework.gdshader`.
 
 ## Gebäude
 

@@ -25,9 +25,10 @@ Im Hauptmenü wählst du einen Bus und die Starthaltestelle:
 | Doppelgelenkbus | 24,0 m | zwei Gelenke, elektrisch, letzte Achse lenkt mit |
 | Reisebus | 13,1 m | Hochdecker, drei Achsen, 100 km/h |
 
-Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 45 Haltestellen, Gelände nach echtem
-Höhenmodell, Beschilderung, Bewuchs, Feldern im Jahreslauf, eingefriedeten Gärten, Betriebshöfen,
-Parkplätzen, Läden, Spiel- und Sportplätzen und Friedhöfen. Klänge, fahrenden Verkehr und Fahrgäste gibt es noch nicht.
+Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 45 Haltestellen mit Warteplatz, Gelände nach echtem
+Höhenmodell, geflickten Straßen mit Bordsteinen und Gehwegen, Beschilderung, Bewuchs, Feldern im
+Jahreslauf, eingefriedeten Gärten, Betriebshöfen, Parkplätzen, Läden, Spiel- und Sportplätzen und
+Friedhöfen. Klänge, fahrenden Verkehr und Fahrgäste gibt es noch nicht.
 
 ## Zeit und Wetter
 

@@ -28,6 +28,10 @@ extends Resource
 ## Richtung am Übergang zum folgenden Abschnitt (Null: aus den Punkten ableiten).
 @export var start_tangent: Vector2
 @export var end_tangent: Vector2
+## Linker und rechter Punkt, an dem ein Weg vor seinem Anfang oder nach seinem Ende auf die
+## Straße trifft; leer, wo er in einen anderen Weg übergeht.
+@export var start_mouth: PackedVector3Array
+@export var end_mouth: PackedVector3Array
 ## Wartepflicht gegenüber der kreuzenden Straße am jeweiligen Ende.
 @export var yields_at_start: bool = false
 @export var yields_at_end: bool = false

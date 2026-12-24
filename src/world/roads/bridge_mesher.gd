@@ -1,0 +1,164 @@
+class_name BridgeMesher
+extends RefCounted
+## Überbau, Kappen, Geländer, Widerlager und Pfeiler von Brücken.
+
+## Breite der Kappe und Abstand des Geländers von der Fahrbahn.
+const _EDGE: float = 0.8
+const _RAILING_GAP: float = 0.62
+const _DEPTH: float = 0.95
+const _RAILING_HEIGHT: float = 1.05
+const _POST_SPACING: float = 2.0
+const _PIER_SPACING: float = 18.0
+const _WIDEST_PIER_SPACING: float = 45.0
+
+var _world: WorldData
+var _index: WorldIndex
+var _target: RoadSurfaces
+
+
+func _init(world: WorldData, index: WorldIndex, target: RoadSurfaces) -> void:
+	_world = world
+	_index = index
+	_target = target
+
+
+func add(geometry: RoadGeometry, from: int, to: int) -> void:
+	var inner: float = geometry.segment.width * 0.5
+	var edge: float = inner + _EDGE
+	var concrete: SurfaceBuilder = _target.parts[RoadSurfaces.Part.CONCRETE]
+	# Umlaufendes Kappen- und Unterbauprofil, von links außen nach rechts außen.
+	var profile: PackedVector2Array = [
+		Vector2(inner, -0.02), Vector2(inner, 0.16), Vector2(edge, 0.18), Vector2(edge, -_DEPTH),
+		Vector2(-edge, -_DEPTH), Vector2(-edge, 0.18), Vector2(-inner, 0.16), Vector2(-inner, -0.02)
+	]
+	for step: int in range(from, to):
+		for index: int in profile.size() - 1:
+			var a: Vector2 = profile[index]
+			var b: Vector2 = profile[index + 1]
+			concrete.add_quad(
+				_on_section(geometry, step + 1, a), _on_section(geometry, step + 1, b),
+				_on_section(geometry, step, b), _on_section(geometry, step, a),
+				Rect2(0.0, geometry.distances[step], a.distance_to(b),
+					geometry.distances[step + 1] - geometry.distances[step])
+			)
+	for side: float in [-1.0, 1.0] as Array[float]:
+		_add_railing(geometry, from, to, side * (inner + _RAILING_GAP))
+	_add_supports(geometry, from, to)
+
+
+func _on_section(geometry: RoadGeometry, index: int, offset: Vector2) -> Vector3:
+	return (
+		geometry.points[index] - _target.origin
+		+ geometry.sides[index] * offset.x + Vector3.UP * offset.y
+	)
+
+
+func _add_railing(geometry: RoadGeometry, from: int, to: int, offset: float) -> void:
+	var metal: SurfaceBuilder = _target.parts[RoadSurfaces.Part.METAL]
+	for step: int in range(from, to):
+		for height: float in [0.45, 0.75, _RAILING_HEIGHT] as Array[float]:
+			var a: Vector3 = _on_section(geometry, step, Vector2(offset, height))
+			var b: Vector3 = _on_section(geometry, step + 1, Vector2(offset, height))
+			_add_bar(metal, a, b, 0.035 if height > 1.0 else 0.018)
+		var length: float = geometry.distances[step + 1] - geometry.distances[step]
+		var next: float = ceilf(geometry.distances[step] / _POST_SPACING) * _POST_SPACING
+		while next < geometry.distances[step + 1]:
+			var share: float = (next - geometry.distances[step]) / length
+			var foot: Vector3 = _on_section(geometry, step, Vector2(offset, 0.1)).lerp(
+				_on_section(geometry, step + 1, Vector2(offset, 0.1)), share
+			)
+			_add_bar(metal, foot, foot + Vector3.UP * (_RAILING_HEIGHT - 0.1), 0.025)
+			next += _POST_SPACING
+
+
+static func _add_bar(target: SurfaceBuilder, a: Vector3, b: Vector3, half_width: float) -> void:
+	var direction: Vector3 = b - a
+	var axis: Vector3 = direction.normalized()
+	var helper: Vector3 = Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
+	var u: Vector3 = axis.cross(helper).normalized() * half_width
+	var v: Vector3 = u.cross(axis).normalized() * half_width
+	target.add_box((a + b) * 0.5, Basis(u, v, -direction * 0.5))
+
+
+## Widerlager an beiden Enden und Pfeiler bei längeren Brücken.
+func _add_supports(geometry: RoadGeometry, from: int, to: int) -> void:
+	var last: int = geometry.points.size() - 1
+	var half: float = geometry.segment.width * 0.5 + _EDGE
+	if from == 0:
+		_add_support(geometry, 0, half, 0.5)
+	if to == last:
+		_add_support(geometry, last, half, 0.5)
+	if geometry.length() < _PIER_SPACING * 1.8:
+		return
+	# Hohe Talbrücken haben entsprechend weite Felder.
+	var middle: Vector3 = geometry.sample(geometry.length() * 0.5, 0.0)
+	var clearance: float = middle.y - _world.height_at(Vector2(middle.x, middle.z))
+	var spacing: float = clampf(clearance * 0.9, _PIER_SPACING, _WIDEST_PIER_SPACING)
+	var spans: int = maxi(2, roundi(geometry.length() / spacing))
+	for pier: int in range(1, spans):
+		var at: float = geometry.length() * pier / spans
+		for index: int in range(maxi(from, 1), mini(to, last - 1) + 1):
+			if (
+				geometry.distances[index - 1] < at and at <= geometry.distances[index]
+				and not _is_above_road(geometry.points[index])
+			):
+				_add_pier(geometry, index)
+
+
+## Pfeiler dürfen nicht auf einer unterführten Fahrbahn stehen.
+func _is_above_road(place: Vector3) -> bool:
+	var flat: Vector2 = Vector2(place.x, place.z)
+	for part: Vector3i in WorldIndex.items(_index.roads, WorldStreamer.tile_of(flat)):
+		var other: RoadGeometry = _index.geometries[part.x]
+		if other.segment.bridge:
+			continue
+		for index: int in range(part.y + 1, part.z + 1):
+			var a: Vector3 = other.points[index - 1]
+			var b: Vector3 = other.points[index]
+			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
+				flat, Vector2(a.x, a.z), Vector2(b.x, b.z)
+			)
+			if closest.distance_to(flat) < other.segment.width * 0.5 + 2.0:
+				return true
+	return false
+
+
+func _add_support(geometry: RoadGeometry, index: int, half_width: float, half_depth: float) -> void:
+	var top: Vector3 = geometry.points[index]
+	var ground: float = _world.height_at(Vector2(top.x, top.z)) - 1.0
+	var upper: float = top.y - _DEPTH + 0.05
+	if upper - ground < 0.5:
+		return
+	var side: Vector3 = geometry.sides[index]
+	var forward: Vector3 = side.cross(Vector3.UP)
+	_target.parts[RoadSurfaces.Part.CONCRETE].add_box(
+		Vector3(top.x, (upper + ground) * 0.5, top.z) - _target.origin,
+		Basis(side * half_width, Vector3.UP * (upper - ground) * 0.5, -forward * half_depth)
+	)
+
+
+## Zwei runde Stützen mit einem Querbalken darüber.
+func _add_pier(geometry: RoadGeometry, index: int) -> void:
+	const BEAM_HEIGHT: float = 0.9
+	const RADIUS: float = 0.55
+	const SIDES: int = 16
+	var top: Vector3 = geometry.points[index]
+	var ground: float = _world.height_at(Vector2(top.x, top.z)) - 1.0
+	var upper: float = top.y - _DEPTH + 0.05
+	if upper - ground < BEAM_HEIGHT + 0.5:
+		return
+	var side: Vector3 = geometry.sides[index]
+	var forward: Vector3 = side.cross(Vector3.UP)
+	var half: float = geometry.segment.width * 0.5
+	var concrete: SurfaceBuilder = _target.parts[RoadSurfaces.Part.CONCRETE]
+	concrete.add_box(
+		Vector3(top.x, upper - BEAM_HEIGHT * 0.5, top.z) - _target.origin,
+		Basis(side * half * 0.92, Vector3.UP * BEAM_HEIGHT * 0.5, -forward * (RADIUS + 0.15))
+	)
+	for column: float in [-1.0, 1.0] as Array[float]:
+		var foot: Vector3 = Vector3(top.x, ground, top.z) + side * column * half * 0.58
+		var head: Vector3 = Vector3(foot.x, upper - BEAM_HEIGHT + 0.02, foot.z)
+		var first: int = concrete.vertices.size()
+		concrete.add_tube(foot - _target.origin, head - _target.origin, RADIUS, RADIUS, SIDES)
+		for corner: int in range(first, concrete.vertices.size()):
+			concrete.uvs[corner] *= Vector2(TAU * RADIUS, head.y - foot.y)

@@ -1,31 +1,38 @@
 shader_type spatial;
 // Fahrbahndecke mit analytisch gezeichneten, stufenlos geglätteten Markierungen.
-// UV: x = Abstand zur Mitte, y = Strecke (Meter).
+// UV: x = Abstand zur Mitte, y = Strecke (Meter); auf Kreuzungen und Höfen (halbe Breite 0)
+// stattdessen die Richtung, an der sich Ausbesserungen ausrichten.
 // CUSTOM0: halbe Breite, Markierungsart, Abstand zur Wartelinie am Anfang / Ende.
-// COLOR: Staub am linken (r) und rechten (g) Rand.
+// COLOR: Staub am linken (r) und rechten (g) Rand, Alter (b), Zufallsbasis (a).
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/world/roads/pattern.gdshaderinc"
 
 const int STYLE_NONE = 0;
 const int STYLE_TOWN = 1;
 const int STYLE_RURAL = 2;
 const int STYLE_MOTORWAY = 3;
-// Stellplätze: UV.y läuft entlang der Reihe, CUSTOM0.z ist die Breite eines Platzes.
+// Stellplätze: UV.y läuft entlang der Reihe, CUSTOM0.z ist die Breite eines Platzes und
+// CUSTOM0.w der Winkel, an dem sich Ausbesserungen des Hofs ausrichten.
 const int STYLE_BAYS = 4;
+// Ab hier: Band, das eine Hauptstraße über eine Kreuzung führt, sonst wie STYLE_TOWN und
+// STYLE_RURAL. CUSTOM0.zw ist 1, wo links und rechts eine Straße einmündet.
+const float STYLE_THROUGH = 5.0;
 
 uniform sampler2D albedo_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D orm_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
-uniform sampler2D crack_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tile_size = 2.0;
-// 1 für Asphalt: Risse, Flickstellen und Fahrspuren.
-uniform float wear = 1.0;
+uniform bool is_asphalt = true;
 uniform vec3 tint : source_color = vec3(1.0);
+
+#include "res://src/world/roads/asphalt.gdshaderinc"
 
 varying vec3 world_position;
 varying vec3 world_normal;
 varying vec4 road;
+varying vec2 mouths;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -36,20 +43,11 @@ void vertex() {
 		vec3 toward = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - world_position;
 		VERTEX += normalize(toward) * (0.012 + length(toward) * 0.0006);
 	}
-}
-
-// Deckung einer Linie der Breite "width", über die Pixelgröße gemittelt.
-float line(float offset, float width, float pixel) {
-	float coverage = clamp((width * 0.5 - abs(offset)) / pixel + 0.5, 0.0, 1.0);
-	return coverage * min(1.0, width / pixel);
-}
-
-float dashes(float along, float dash, float gap, float pixel) {
-	float period = dash + gap;
-	float offset = mod(along, period) - dash * 0.5;
-	offset = min(abs(offset), period - abs(offset));
-	float sharp = clamp((dash * 0.5 - offset) / pixel + 0.5, 0.0, 1.0);
-	return mix(sharp, dash / period, smoothstep(period * 0.3, period, pixel));
+	mouths = vec2(0.0);
+	if (road.y > STYLE_THROUGH - 0.5) {
+		mouths = road.zw;
+		road = vec4(road.x, road.y - STYLE_THROUGH + 1.0, 1000.0, 1000.0);
+	}
 }
 
 float markings(vec2 uv, vec2 pixel) {
@@ -63,7 +61,10 @@ float markings(vec2 uv, vec2 pixel) {
 		paint = line(uv.x, 0.12, pixel.x) * dashes(uv.y, 3.0, 6.0, pixel.y);
 	} else if (style == STYLE_RURAL) {
 		paint = line(uv.x, 0.12, pixel.x) * dashes(uv.y, 4.0, 8.0, pixel.y);
-		paint = max(paint, line(abs(uv.x) - half_width + 0.3, 0.12, pixel.x));
+		// An Einmündungen läuft die Randlinie als unterbrochener Breitstrich weiter.
+		bool is_mouth = (uv.x < 0.0 ? mouths.x : mouths.y) > 0.5;
+		float border = line(abs(uv.x) - half_width + 0.3, is_mouth ? 0.25 : 0.12, pixel.x);
+		paint = max(paint, border * (is_mouth ? dashes(uv.y, 1.5, 1.5, pixel.y) : 1.0));
 	} else if (style == STYLE_MOTORWAY) {
 		// Standstreifen rechts 2,5 m, Randstreifen links 1 m.
 		float right_edge = half_width - 2.5;
@@ -88,6 +89,22 @@ float markings(vec2 uv, vec2 pixel) {
 	return paint;
 }
 
+Asphalt describe(vec2 uv, vec2 position, bool is_lane, float age, float seed) {
+	Asphalt result;
+	if (is_lane) {
+		result.place = vec2(clamp(uv.x + road.x, 0.001, road.x * 2.0 - 0.001), uv.y);
+	} else {
+		vec2 axis = road.x > 0.0 ? vec2(cos(road.w), sin(road.w)) : uv;
+		result.place = vec2(dot(position, vec2(-axis.y, axis.x)), dot(position, axis));
+	}
+	result.pixel = max(fwidth(result.place), vec2(0.001));
+	result.width = is_lane ? road.x * 2.0 : 0.0;
+	result.age = clamp(age, 0.0, 1.0);
+	result.seed = clamp(seed, 0.0, 1.0);
+	result.in_town = road.y < 1.5;
+	return result;
+}
+
 void fragment() {
 	vec2 position = world_position.xz;
 	vec2 broad = texture(macro_noise, position / 61.0).rg;
@@ -103,15 +120,12 @@ void fragment() {
 	float track = exp(-pow((abs(abs(UV.x) - lane_center) - 0.85) / 0.32, 2.0)) * step(2.4, road.x);
 	bool is_lane = road.x > 0.0 && road.y < 3.5;
 	track = is_lane ? track : 0.0;
-	if (wear > 0.0) {
-		// Ausgebesserte Stücke mit frischem, dunklem Belag.
-		float patch_area = smoothstep(0.7, 0.715, texture(macro_noise, position / 43.0 + 0.37).g);
-		surface *= mix(1.0, 0.72, patch_area * wear);
-		// Rollspuren sind durch Reifenabrieb dunkler und glatter.
-		surface *= 1.0 - 0.1 * track * wear;
-		roughness -= 0.06 * track * wear;
-		float crack = texture(crack_map, position / 9.0).r * smoothstep(0.45, 0.7, broad.g);
-		surface *= 1.0 - 0.55 * crack * wear;
+	if (is_asphalt) {
+		// Rollspuren sind durch Reifenabrieb dunkler und glatter; dazwischen tropft Öl.
+		float drip = is_lane ? exp(-pow((abs(UV.x) - lane_center) / 0.3, 2.0)) : 0.0;
+		surface *= (1.0 - 0.1 * track) * (1.0 - 0.12 * drip * smoothstep(0.35, 0.65, broad.g));
+		roughness -= 0.06 * track;
+		age_asphalt(surface, roughness, describe(UV, position, is_lane, COLOR.b, COLOR.a), position, broad);
 	}
 	// Staub sammelt sich am Fahrbahnrand.
 	if (is_lane) {

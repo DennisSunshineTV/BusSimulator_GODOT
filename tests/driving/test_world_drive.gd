@@ -16,7 +16,7 @@ func _setup(which: BusSpec.Id, start: int) -> void:
 	if _world == null:
 		_world = load(WorldData.PATH)
 		_index = WorldIndex.create(_world)
-		_plots = PlotIndex.new(_world, _index)
+		_plots = _index.plots
 		await MaterialLibrary.shared().build(LoadProgress.new(), get_tree())
 		_materials = WorldMaterials.new()
 		_materials.create(_world)

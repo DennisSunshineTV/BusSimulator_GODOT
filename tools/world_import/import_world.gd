@@ -53,7 +53,8 @@ func _import() -> WorldData:
 	objects.fit_roads(network.segments, ground)
 	var crossroads: JunctionBuilder = JunctionBuilder.new(network, extract)
 	crossroads.build()
-	network.segments = PathTrimmer.new(network.segments, crossroads.junctions).trim()
+	var paths: PathTrimmer = PathTrimmer.new(network.segments, crossroads.junctions)
+	network.segments = paths.trim()
 	_step("Straßen: %d Abschnitte, %d Kreuzungen" % [
 		network.segments.size(), crossroads.junctions.size()
 	])
@@ -71,6 +72,7 @@ func _import() -> WorldData:
 	ground.mark_buildings(objects.buildings)
 	objects.collect_lines(ground)
 	ground.carve_streams(objects.lines.filter(_is_stream))
+	paths.settle_ramps(ground)
 	_step("Gelände angepasst")
 	var fields: FieldPlanner = FieldPlanner.new(ground)
 	fields.plan(network.segments, objects.lines.filter(_is_stream))

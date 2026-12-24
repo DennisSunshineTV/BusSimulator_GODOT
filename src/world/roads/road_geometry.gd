@@ -3,6 +3,7 @@ extends RefCounted
 ## Auf die sichtbare Länge gekürzte Mittellinie mit Querrichtungen und Strecke.
 
 var segment: RoadSegment
+var character: StreetCharacter
 var points: PackedVector3Array = []
 ## Einheitsvektoren nach rechts, waagerecht.
 var sides: PackedVector3Array = []
@@ -14,6 +15,7 @@ var distances: PackedFloat32Array = []
 static func create(source: RoadSegment) -> RoadGeometry:
 	var geometry: RoadGeometry = RoadGeometry.new()
 	geometry.segment = source
+	geometry.character = StreetCharacter.of(source)
 	geometry._trim(source.points, source.start_trim, source.end_trim)
 	geometry._orient()
 	return geometry
@@ -87,3 +89,11 @@ func sample(distance: float, side: float) -> Vector3:
 	var share: float = (distance - distances[index - 1]) / length_here
 	var center: Vector3 = points[index - 1].lerp(points[index], share)
 	return center + sides[index - 1].lerp(sides[index], clampf(share, 0.0, 1.0)) * side
+
+
+## Querrichtung nach rechts. Zwischen zwei Punkten etwas kürzer als 1, damit der Rand gerade bleibt.
+func across(distance: float) -> Vector3:
+	var index: int = clampi(distances.bsearch(distance), 1, points.size() - 1)
+	var length_here: float = maxf(distances[index] - distances[index - 1], 0.001)
+	var share: float = clampf((distance - distances[index - 1]) / length_here, 0.0, 1.0)
+	return sides[index - 1].lerp(sides[index], share)

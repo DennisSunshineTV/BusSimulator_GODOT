@@ -268,8 +268,14 @@ func _add_bus_stop(id: int, tags: Dictionary, ground: GroundBuilder) -> int:
 		var right: Vector2 = Vector2(-direction.y, direction.x)
 		var side: float = 1.0 if (position - center).dot(right) >= 0.0 else -1.0
 		var walk: float = segment.sidewalk_right if side > 0.0 else segment.sidewalk_left
-		position = center + right * side * (segment.width * 0.5 + minf(0.6, maxf(walk - 0.3, 0.6)))
 		stop.facing = -right * side
+		position = center - stop.facing * segment.width * 0.5
+		var spot: StopPlacer.Spot = StopPlacer.new(_road_edges, _road_owners).find(position, stop.facing)
+		if spot != null:
+			position = spot.position
+			stop.facing = spot.facing
+			walk = spot.segment.sidewalk_right if spot.side > 0.0 else spot.segment.sidewalk_left
+		position -= stop.facing * minf(0.6, maxf(walk - 0.3, 0.6))
 	for index: int in bus_stops.size():
 		var other: BusStop = bus_stops[index]
 		var there: Vector2 = Vector2(other.position.x, other.position.z)

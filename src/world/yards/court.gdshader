@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode depth_draw_never, shadows_disabled;
+render_mode depth_draw_never;
 // Linien eines Spielfelds, stufenlos geglättet. UV: Meter ab der Feldmitte, x längs, y quer.
 // CUSTOM0: halbe Länge, halbe Breite, Art (CourtData.Kind).
 

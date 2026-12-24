@@ -165,8 +165,9 @@ func _collect_corridors(tile: Vector2i) -> void:
 			for junction: RoadJunction in WorldIndex.items(_index.junctions, near):
 				for outline: PackedVector2Array in RoadCorridors.of_junction(junction, _WALK_GAP):
 					_add_corridor(outline)
-			for stop: BusStop in WorldIndex.items(_index.bus_stops, near):
-				_add_stop_corridor(stop)
+			for platform: StopPlatform in WorldIndex.items(_index.platforms, near):
+				for outline: PackedVector2Array in platform.areas(_WALK_GAP):
+					_add_corridor(outline)
 			for yard: YardData in WorldIndex.items(_index.yards, near):
 				if yard.outline not in _corridors:
 					_add_corridor(yard.outline)
@@ -175,20 +176,6 @@ func _collect_corridors(tile: Vector2i) -> void:
 func _add_corridor(outline: PackedVector2Array) -> void:
 	_corridors.append(outline)
 	_corridor_bounds.append(RoadCorridors.bounds_of(outline))
-
-
-## Platz hinter der Haltestelle für Wartehäuschen oder Bank.
-func _add_stop_corridor(stop: BusStop) -> void:
-	if not stop.shelter and not stop.bench or stop.facing.is_zero_approx():
-		return
-	var place: Vector2 = Vector2(stop.position.x, stop.position.z)
-	# Entspricht der Aufstellung in PropLayer.
-	var beside: Vector2 = Vector2(stop.facing.y, -stop.facing.x)
-	var depth: float = 3.4 if stop.shelter else 1.6
-	_add_corridor([
-		place + stop.facing * 1.0 + beside * 0.2, place + stop.facing * 1.0 + beside * 5.6,
-		place - stop.facing * depth + beside * 5.6, place - stop.facing * depth + beside * 0.2
-	])
 
 
 func _plan_household(household: Household) -> Plot:

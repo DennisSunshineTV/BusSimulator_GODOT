@@ -24,19 +24,19 @@ static func create(world: WorldData, index: WorldIndex, tile: Vector2i) -> Groun
 	var level: GroundLevel = GroundLevel.new()
 	level._world = world
 	var area: Rect2 = WorldStreamer.tile_rect(tile).grow(REACH)
-	var roads: RoadLayer = RoadLayer.new(world, index, null, 0.0)
-	var builders: Array[RoadLayer.Builder] = []
+	var tiles: Array[RoadSurfaces] = []
 	for x: int in range(-1, 2):
 		for y: int in range(-1, 2):
-			builders.append(roads.build_surfaces(tile + Vector2i(x, y)))
-	for builder: RoadLayer.Builder in builders:
-		_add(level.faces, level._cells, builder.walks(), builder.origin, area)
-		for surface: SurfaceBuilder in builder.roads.values():
-			_add(level._road_faces, level._road_cells, surface, builder.origin, area)
+			tiles.append(index.road_surfaces(tile + Vector2i(x, y)))
+	for surfaces: RoadSurfaces in tiles:
+		for surface: SurfaceBuilder in surfaces.walks():
+			_add(level.faces, level._cells, surface, surfaces.origin, area)
+		for surface: SurfaceBuilder in surfaces.roads.values():
+			_add(level._road_faces, level._road_cells, surface, surfaces.origin, area)
 	level.first_bank = level.faces.size()
-	for builder: RoadLayer.Builder in builders:
-		_add(level.faces, level._cells, builder.verge(), builder.origin, area)
-		_add(level.faces, level._cells, builder.covered, builder.origin, area)
+	for surfaces: RoadSurfaces in tiles:
+		_add(level.faces, level._cells, surfaces.parts[RoadSurfaces.Part.VERGE], surfaces.origin, area)
+		_add(level.faces, level._cells, surfaces.covered, surfaces.origin, area)
 	level._deck = YardDeck.new(world)
 	var yards: Dictionary[YardData, bool] = {}
 	for x: int in range(-1, 2):

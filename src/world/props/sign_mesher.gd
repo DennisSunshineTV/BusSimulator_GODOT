@@ -100,10 +100,10 @@ func add_bus_stop(foot: Vector3, front: Vector3, stop_name: String, lines: Strin
 			_plate(_from_rect(bar), center, basis, _GREEN, 3, false)
 		var board: Vector3 = out + Vector3.UP * 2.38 - normal * _FREE_PLATE
 		_plate(_rectangle(0.5, 0.26), board, basis, _WHITE, 1, false)
-		_write(LabelSpec.create(
+		write(LabelSpec.create(
 			stop_name, board + Vector3.UP * 0.055 + normal * _TEXT_LIFT, basis, 0.055, 0.46
 		))
-		_write(LabelSpec.create(
+		write(LabelSpec.create(
 			lines, board + Vector3.DOWN * 0.055 + normal * _TEXT_LIFT, basis, 0.055, 0.46, _GREEN
 		))
 	# Aushangkasten mit Fahrplan zum Gehweg hin.
@@ -117,7 +117,7 @@ func add_bus_stop(foot: Vector3, front: Vector3, stop_name: String, lines: Strin
 			_from_rect(Rect2(-0.16, 0.13 - row * 0.042, 0.32, 0.012)), panel, case_basis,
 			Color(0.25, 0.25, 0.27), 2
 		)
-	_write(LabelSpec.create(
+	write(LabelSpec.create(
 		stop_name, panel + Vector3.UP * 0.2 + back * _TEXT_LIFT, case_basis, 0.035, 0.34
 	))
 
@@ -175,7 +175,7 @@ func _add_give_way(center: Vector3, basis: Basis) -> void:
 func _add_stop(center: Vector3, basis: Basis) -> void:
 	_plate(_circle(0.46, 8, Vector2.ZERO, PI / 8.0), center, basis, _WHITE, 0)
 	_plate(_circle(0.435, 8, Vector2.ZERO, PI / 8.0), center, basis, _RED, 1)
-	_write(LabelSpec.create("STOP", center + basis.z * 0.05, basis, 0.26, 0.74, _WHITE))
+	write(LabelSpec.create("STOP", center + basis.z * 0.05, basis, 0.26, 0.74, _WHITE))
 
 
 func _add_priority(center: Vector3, basis: Basis) -> void:
@@ -200,7 +200,7 @@ func _add_speed(center: Vector3, basis: Basis, number: String, is_end: bool) -> 
 			)
 	else:
 		_plate(_circle(0.235, 28), center, basis, _WHITE, 1)
-	_write(LabelSpec.create(
+	write(LabelSpec.create(
 		number, center + basis.z * 0.043, basis, 0.2, 0.36,
 		Color(0.45, 0.45, 0.45) if is_end else _BLACK
 	))
@@ -215,13 +215,13 @@ func _add_town(foot: Vector3, basis: Basis, town: String) -> void:
 	for face: Basis in [basis, turned] as Array[Basis]:
 		_plate(_rectangle(1.1, 0.72), center, face, _BLACK, 0, false)
 		_plate(_rectangle(1.06, 0.68), center, face, _YELLOW, 1, false)
-	_write(LabelSpec.create(
+	write(LabelSpec.create(
 		town, center + basis.y * 0.08 + basis.z * 0.045, basis, 0.13, 0.98
 	))
-	_write(LabelSpec.create(
+	write(LabelSpec.create(
 		"Landkreis Mayen-Koblenz", center - basis.y * 0.17 + basis.z * 0.045, basis, 0.055, 0.98
 	))
-	_write(LabelSpec.create(town, center + turned.z * 0.045, turned, 0.13, 0.98))
+	write(LabelSpec.create(town, center + turned.z * 0.045, turned, 0.13, 0.98))
 	_plate(
 		[Vector2(-0.5, -0.3), Vector2(-0.5, -0.255), Vector2(0.5, 0.3), Vector2(0.5, 0.255)],
 		center, turned, _RED, 4, false
@@ -239,11 +239,11 @@ func _add_street(center: Vector3, point: WorldPoint) -> void:
 		var middle: Vector3 = center + along * (width * 0.5 + 0.045) - normal * 0.028
 		_plate(_rectangle(width, 0.19), middle, basis, _WHITE, 0, false)
 		_plate(_rectangle(width - 0.02, 0.17), middle, basis, _BLUE, 1, false)
-		_write(LabelSpec.create(
+		write(LabelSpec.create(
 			point.text, middle + normal * 0.043, basis, 0.08, width - 0.14, _WHITE
 		))
 
 
-func _write(spec: LabelSpec) -> void:
+func write(spec: LabelSpec) -> void:
 	spec.transform.origin -= _origin
 	labels.append(spec)

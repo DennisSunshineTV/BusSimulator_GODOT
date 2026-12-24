@@ -52,11 +52,20 @@ func paint_areas(areas: Array[OsmExtract.Area]) -> void:
 		for area: OsmExtract.Area in areas:
 			if not _matches(area, layer):
 				continue
-			raster.fill_polygon(ground, area.outer, area.holes, _ground_of(area))
+			var kind: WorldTypes.Ground = _ground_of(area)
+			if kind == WorldTypes.Ground.FOREST and _is_narrow(area.outer):
+				kind = WorldTypes.Ground.SCRUB
+			raster.fill_polygon(ground, area.outer, area.holes, kind)
 			if area.tag("landuse") in _BUILT_UP:
 				raster.fill_polygon(_built_up, area.outer, area.holes, 1)
 			if area.tag("landuse") in _COMMERCIAL:
 				raster.fill_polygon(_commercial, area.outer, area.holes, 1)
+
+
+## Auf schmalen Streifen steht kein Wald, sondern Gebüsch.
+static func _is_narrow(outline: PackedVector2Array) -> bool:
+	const LEAST_HALF_WIDTH: float = 9.0
+	return Geometry2D.offset_polygon(outline, -LEAST_HALF_WIDTH).is_empty()
 
 
 func is_built_up(position: Vector2) -> bool:
@@ -97,10 +106,9 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 		else:
 			core += 1.0
 		var reach: float = core + (_SLOPE_WIDTH if segment.is_drivable() else 5.0)
-		for index: int in range(1, segment.points.size()):
-			_grade_line(
-				segment.points[index - 1], segment.points[index], core, reach, weights, sums, blends
-			)
+		var line: PackedVector3Array = _line_of(segment)
+		for index: int in range(1, line.size()):
+			_grade_line(line[index - 1], line[index], core, reach, weights, sums, blends)
 	for junction: RoadJunction in junctions:
 		for point: Vector3 in junction.outline:
 			_grade_line(junction.center, point, 4.5, 14.0, weights, sums, blends)
@@ -110,6 +118,12 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 			heights[cell] = lerpf(heights[cell], target, blends[cell])
 	_graded = blends
 	_uncover_roads(segments)
+
+
+## Wege enden sichtbar schon vor der Straße, in die sie münden; nur bis dorthin formen sie das
+## Gelände.
+static func _line_of(segment: RoadSegment) -> PackedVector3Array:
+	return segment.points if segment.is_drivable() else RoadGeometry.create(segment).points
 
 
 ## Neben Brücken treffen hohe Dämme auf tiefer liegende Straßen. Die untere
@@ -129,9 +143,10 @@ func _uncover(segment: RoadSegment) -> void:
 	# Auch die Rasterpunkte erfassen, zwischen denen der Fahrbahnrand interpoliert.
 	var reach: float = segment.width * 0.5 + raster.step * 1.5
 	var depth: float = _BRIDGE_CLEARANCE if segment.bridge else _ROAD_BED_DEPTH * 0.6
-	for index: int in range(1, segment.points.size()):
-		var a: Vector3 = segment.points[index - 1]
-		var b: Vector3 = segment.points[index]
+	var line: PackedVector3Array = _line_of(segment)
+	for index: int in range(1, line.size()):
+		var a: Vector3 = line[index - 1]
+		var b: Vector3 = line[index]
 		raster.visit_near_line(
 			Vector2(a.x, a.z), Vector2(b.x, b.z), reach,
 			func(cell: int, distance: float, along: float) -> void:
@@ -144,10 +159,12 @@ func _uncover(segment: RoadSegment) -> void:
 		)
 
 
-## Senkt das Gelände, wo es nach dem Einebnen der Höfe noch über einen Weg ragt.
+## Senkt das Gelände, wo es nach dem Einebnen der Höfe noch über einen Weg ragt. Reicht das nicht,
+## steigt der Weg.
 func clear_paths(segments: Array[RoadSegment]) -> void:
 	const SPACING: float = 1.5
 	const CLEARANCE: float = 0.04
+	var before: PackedFloat32Array = heights.duplicate()
 	for segment: RoadSegment in segments:
 		if segment.is_drivable() or segment.bridge or segment.tunnel:
 			continue
@@ -159,13 +176,31 @@ func clear_paths(segments: Array[RoadSegment]) -> void:
 				var middle: Vector3 = path.points[index - 1].lerp(path.points[index], share)
 				var across: Vector3 = path.sides[index - 1].lerp(path.sides[index], share) * segment.width
 				for side: float in [-0.5, 0.0, 0.5] as Array[float]:
-					_lower_to(middle + across * side - Vector3.UP * CLEARANCE)
+					_lower_to(middle + across * side - Vector3.UP * CLEARANCE, before)
+	for segment: RoadSegment in segments:
+		if not (segment.is_drivable() or segment.bridge or segment.tunnel):
+			_lift_path(segment)
+
+
+## Hebt die Punkte eines Wegs an, über denen noch Gelände liegt. Seine Enden bleiben an der Straße.
+func _lift_path(segment: RoadSegment) -> void:
+	const CLEARANCE: float = 0.05
+	const HIGHEST: float = 0.6
+	for index: int in range(1, segment.points.size() - 1):
+		var point: Vector3 = segment.points[index]
+		var along: Vector3 = segment.points[index + 1] - segment.points[index - 1]
+		var across: Vector2 = Vector2(-along.z, along.x).normalized() * segment.width * 0.5
+		var needed: float = point.y
+		for side: float in [-1.0, 0.0, 1.0] as Array[float]:
+			needed = maxf(needed, height_at(Vector2(point.x, point.z) + across * side) + CLEARANCE)
+		segment.points[index].y = minf(needed, point.y + HIGHEST)
 
 
 ## Senkt das Dreieck unter [param limit], bis es dort nicht mehr darüberliegt. Ecken unter
-## Straßen bleiben, dafür sinken die übrigen stärker.
-func _lower_to(limit: Vector3) -> void:
+## Straßen bleiben, dafür sinken die übrigen stärker, aber nie zu einer Grube.
+func _lower_to(limit: Vector3, before: PackedFloat32Array) -> void:
 	const LEAST_WEIGHT: float = 0.15
+	const DEEPEST: float = 0.45
 	var local: Vector2 = (Vector2(limit.x, limit.z) - raster.origin) / raster.step
 	var column: int = clampi(floori(local.x), 0, raster.size.x - 2)
 	var row: int = clampi(floori(local.y), 0, raster.size.y - 2)
@@ -185,7 +220,7 @@ func _lower_to(limit: Vector3) -> void:
 	if excess > 0.0 and free > LEAST_WEIGHT:
 		for corner: int in corners:
 			if _is_roadbed[corner] == 0:
-				heights[corner] -= excess / free
+				heights[corner] = maxf(heights[corner] - excess / free, before[corner] - DEEPEST)
 
 
 func carve_streams(streams: Array[LinearFeature]) -> void:
@@ -212,8 +247,9 @@ func mark_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) ->
 		var reach: float = segment.width * 0.5 + 0.5
 		if segment.is_drivable():
 			reach += maxf(segment.sidewalk_left, segment.sidewalk_right) + 0.7
-		for index: int in range(1, segment.points.size()):
-			_mark_line(segment.points[index - 1], segment.points[index], reach)
+		var line: PackedVector3Array = _line_of(segment)
+		for index: int in range(1, line.size()):
+			_mark_line(line[index - 1], line[index], reach)
 	for junction: RoadJunction in junctions:
 		for point: Vector3 in junction.outline:
 			_mark_line(junction.center, point, 2.5)
@@ -233,7 +269,10 @@ func mark_yards(yards: Array[YardData]) -> void:
 		for grown: PackedVector2Array in Geometry2D.offset_polygon(yard.outline, RIM):
 			for cell: int in raster.cells_in(grown):
 				var kind: int = ground[cell] & ~WorldData.OCCUPIED_BIT
-				if kind in [WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FOREST, WorldTypes.Ground.ROCK]:
+				if kind in [
+					WorldTypes.Ground.FIELD_CROP, WorldTypes.Ground.FOREST, WorldTypes.Ground.ROCK,
+					WorldTypes.Ground.SCRUB
+				]:
 					kind = WorldTypes.Ground.LAWN
 				ground[cell] = kind | WorldData.OCCUPIED_BIT
 		var is_loose: bool = yard.surface in [
@@ -290,8 +329,10 @@ static func _matches(area: OsmExtract.Area, layer: Dictionary) -> bool:
 static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
 	if area.tag("natural") == "water" or area.tag("waterway") == "riverbank":
 		return WorldTypes.Ground.WATER
-	if area.tag("natural") in ["wood", "scrub"]:
+	if area.tag("natural") == "wood":
 		return WorldTypes.Ground.FOREST
+	if area.tag("natural") == "scrub":
+		return WorldTypes.Ground.SCRUB
 	if area.tag("natural") in ["bare_rock", "scree"]:
 		return WorldTypes.Ground.ROCK
 	match area.tag("landuse"):

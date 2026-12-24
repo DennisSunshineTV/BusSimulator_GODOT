@@ -9,6 +9,7 @@ class Content:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	var labels: Array[LabelSpec] = []
 	var lamps: PackedVector3Array = []
+	var shelter_lamps: PackedVector3Array = []
 
 
 ## Zwischenstand einer Kachel.
@@ -22,6 +23,8 @@ class Site:
 	var lens: SurfaceBuilder = SurfaceBuilder.new()
 	## Lampenköpfe in Weltkoordinaten.
 	var lamps: PackedVector3Array = []
+	## Leuchten der Wartehallen.
+	var shelter_lamps: PackedVector3Array = []
 	## Fahrbahnmarkierungen; sie sind kein Hindernis.
 	var markings: SurfaceBuilder = SurfaceBuilder.new()
 	var signs: SignMesher
@@ -35,6 +38,21 @@ class Site:
 	) -> void:
 		target.add_box(center - origin, basis, color)
 
+	## Markierungsstreifen dicht über der Fahrbahn.
+	func add_stripe(from: Vector3, to: Vector3, width: float) -> void:
+		var direction: Vector3 = (to - from).normalized()
+		var side: Vector3 = direction.cross(Vector3.UP).normalized() * width * 0.5
+		var lift: Vector3 = Vector3.UP * 0.012 - origin
+		markings.add_quad(
+			to - side + lift, to + side + lift, from + side + lift, from - side + lift,
+			Rect2(0.0, 0.0, 1.0, 1.0), _MARKING
+		)
+
+	## Trägt für neue Mauerteile den Baustoff nach.
+	func finish_stone(layer: BuildingStyle.Layer) -> void:
+		while stone.custom.size() < stone.vertices.size() * 4:
+			stone.add_custom(Vector4(layer, 0.3, 100.0, -100.0))
+
 	func obstacle_faces() -> PackedVector3Array:
 		var result: PackedVector3Array = paint.faces()
 		for builder: SurfaceBuilder in [metal, glass, stone] as Array[SurfaceBuilder]:
@@ -46,7 +64,6 @@ const _WHITE: Color = Color(0.86, 0.86, 0.84)
 const _BLACK: Color = Color(0.05, 0.05, 0.05)
 const _LAMP_GRAY: Color = Color(0.42, 0.46, 0.45)
 const _TIMBER: Color = Color(0.42, 0.29, 0.17)
-const _SLAB: Color = Color(0.4, 0.4, 0.38)
 const _MARKING: Color = Color(0.8, 0.8, 0.77)
 const _DELINEATOR_SPACING: float = 50.0
 const _RAIL_POST_SPACING: float = 4.0
@@ -55,14 +72,17 @@ var _world: WorldData
 var _index: WorldIndex
 var _materials: WorldMaterials
 var _lamp_lights: LampLights
+var _shelter_lights: LampLights
 
 
-## [param lamp_lights] beleuchtet die Laternen; für die Kollision entfällt es.
+## [param lamp_lights] beleuchtet die Laternen und [param shelter_lights] die Wartehallen; für die
+## Kollision entfallen sie.
 func _init(
 	world: WorldData, index: WorldIndex, materials: WorldMaterials, p_radius: float,
-	lamp_lights: LampLights = null
+	lamp_lights: LampLights = null, shelter_lights: LampLights = null
 ) -> void:
 	_lamp_lights = lamp_lights
+	_shelter_lights = shelter_lights
 	_world = world
 	_index = index
 	_materials = materials
@@ -74,8 +94,8 @@ func build_site(tile: Vector2i) -> Site:
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var site: Site = Site.new(Vector3(corner.x, 0.0, corner.y))
 	_add_points(site, tile)
-	for stop: BusStop in WorldIndex.items(_index.bus_stops, tile):
-		_add_bus_stop(site, stop)
+	for platform: StopPlatform in WorldIndex.items(_index.platforms, tile):
+		StopMesher.new(site, platform).build()
 	for part: Vector3i in WorldIndex.items(_index.roads, tile):
 		_add_roadside(site, _index.geometries[part.x], part.y, part.z)
 	for entry: Array in WorldIndex.items(_index.lines, tile):
@@ -94,6 +114,7 @@ func build(tile: Vector2i) -> Variant:
 	site.glass.append_to(content.mesh, _materials.glass)
 	site.lens.append_to(content.mesh, _materials.lamp_lens)
 	content.lamps = site.lamps
+	content.shelter_lamps = site.shelter_lamps
 	site.stone.append_to(content.mesh, _materials.facade)
 	content.labels = site.signs.labels
 	return content if content.mesh.get_surface_count() > 0 else null
@@ -109,6 +130,8 @@ func instantiate(data: Variant) -> Node3D:
 		node.add_child(label)
 	if _lamp_lights != null:
 		_lamp_lights.add_group(node, content.lamps)
+	if _shelter_lights != null:
+		_shelter_lights.add_group(node, content.shelter_lamps)
 	return node
 
 
@@ -188,119 +211,6 @@ func _add_bench(site: Site, foot: Vector3, facing: Vector2) -> void:
 		)
 
 
-func _add_bus_stop(site: Site, stop: BusStop) -> void:
-	var front: Vector3 = Vector3(stop.facing.x, 0.0, stop.facing.y)
-	if front.is_zero_approx():
-		return
-	var foot: Vector3 = _foot(stop.position)
-	site.signs.add_bus_stop(foot, front, stop.name, "  ".join(stop.lines))
-	var along: Vector3 = Vector3.UP.cross(front)
-	if stop.shelter and _fits_shelter(stop.position, front, along):
-		_add_shelter(site, stop.position - front * 2.1 + along * 3.0, front, along)
-	elif stop.bench:
-		_add_bench(site, _foot(stop.position - front * 0.95 + along * 2.2), stop.facing)
-	_add_bin(site, _foot(stop.position - front * 0.3 + along * 0.9))
-	_add_stop_marking(site, stop)
-
-
-func _fits_shelter(place: Vector3, front: Vector3, along: Vector3) -> bool:
-	for offset: Vector2 in [
-		Vector2(0.9, 1.2), Vector2(0.9, 4.8), Vector2(3.0, 1.2), Vector2(3.0, 4.8)
-	] as Array[Vector2]:
-		var at: Vector3 = place - front * offset.x + along * offset.y
-		if _index.is_inside_building(Vector2(at.x, at.z)):
-			return false
-	return true
-
-
-## Glasunterstand mit Stahlrahmen, 3,4 m breit.
-func _add_shelter(site: Site, place: Vector3, front: Vector3, along: Vector3) -> void:
-	const HALF: float = 1.7
-	const DEPTH: float = 0.72
-	const HEIGHT: float = 2.35
-	var foot: Vector3 = _foot(place)
-	var frame: Color = Color(0.16, 0.18, 0.2)
-	site.box(
-		site.stone, foot + Vector3.DOWN * 0.2, Basis(along * (HALF + 0.15), Vector3.UP * 0.22, front * (DEPTH + 0.15)),
-		_SLAB
-	)
-	_finish_stone(site, BuildingStyle.Layer.CONCRETE)
-	for x: float in [-HALF, 0.0, HALF] as Array[float]:
-		for z: float in [-DEPTH, DEPTH] as Array[float]:
-			if x == 0.0 and z > 0.0:
-				continue
-			site.box(
-				site.paint, foot + along * x + front * z + Vector3.UP * HEIGHT * 0.5,
-				Basis(along * 0.03, Vector3.UP * HEIGHT * 0.5, front * 0.03), frame
-			)
-	site.box(
-		site.paint, foot + Vector3.UP * (HEIGHT + 0.05) + front * 0.12,
-		Basis(along * (HALF + 0.12), Vector3.UP * 0.05, front * (DEPTH + 0.25)), frame
-	)
-	for half: float in [-0.5, 0.5] as Array[float]:
-		site.box(
-			site.glass, foot + along * HALF * half - front * DEPTH + Vector3.UP * 1.25,
-			Basis(along * (HALF * 0.5 - 0.05), Vector3.UP * 1.0, front * 0.005)
-		)
-	for end: float in [-HALF, HALF] as Array[float]:
-		site.box(
-			site.glass, foot + along * end + Vector3.UP * 1.25,
-			Basis(along * 0.005, Vector3.UP * 1.0, front * (DEPTH - 0.05))
-		)
-	site.box(
-		site.paint, foot - front * (DEPTH - 0.3) + Vector3.UP * 0.46,
-		Basis(along * (HALF - 0.35), Vector3.UP * 0.025, front * 0.19), _TIMBER
-	)
-	for leg: float in [-0.9, 0.9] as Array[float]:
-		site.box(
-			site.paint, foot - front * (DEPTH - 0.3) + along * leg + Vector3.UP * 0.22,
-			Basis(along * 0.025, Vector3.UP * 0.22, front * 0.15), frame
-		)
-
-
-func _add_bin(site: Site, foot: Vector3) -> void:
-	var base: Vector3 = foot - site.origin
-	site.metal.add_tube(base, base + Vector3.UP * 1.05, 0.025, 0.025, 6)
-	var body: Vector3 = base + Vector3(0.17, 0.5, 0.0)
-	site.paint.add_tube(body, body + Vector3.UP * 0.5, 0.13, 0.16, 10, Color(0.12, 0.27, 0.18))
-
-
-## Zickzacklinie (Zeichen 299) entlang der Haltestelle.
-func _add_stop_marking(site: Site, stop: BusStop) -> void:
-	var spot: RoadSpot = _index.road_spot(Vector2(stop.position.x, stop.position.z), 9.0)
-	if spot == null or spot.geometry.segment.surface != WorldTypes.Surface.ASPHALT:
-		return
-	var side: float = signf(spot.offset)
-	var half: float = spot.geometry.segment.width * 0.5
-	var inner: float = side * (half - 1.35)
-	var outer: float = side * (half - 0.2)
-	const TEETH: int = 12
-	const LENGTH: float = 1.5
-	for tooth: int in TEETH:
-		var from: float = (tooth - TEETH * 0.5) * LENGTH
-		if (
-			spot.distance + from < 0.0
-			or spot.distance + from + LENGTH > spot.geometry.length()
-		):
-			continue
-		var is_even: bool = tooth % 2 == 0
-		_add_stripe(
-			site, spot.at(from, inner if is_even else outer),
-			spot.at(from + LENGTH, outer if is_even else inner), 0.12
-		)
-
-
-## Markierungsstreifen dicht über der Fahrbahn.
-func _add_stripe(site: Site, from: Vector3, to: Vector3, width: float) -> void:
-	var direction: Vector3 = (to - from).normalized()
-	var side: Vector3 = direction.cross(Vector3.UP).normalized() * width * 0.5
-	var lift: Vector3 = Vector3.UP * 0.012 - site.origin
-	site.markings.add_quad(
-		to - side + lift, to + side + lift, from + side + lift, from - side + lift,
-		Rect2(0.0, 0.0, 1.0, 1.0), _MARKING
-	)
-
-
 func _add_zebra(site: Site, point: WorldPoint) -> void:
 	var spot: RoadSpot = _index.road_spot(Vector2(point.position.x, point.position.z), 9.0)
 	if spot == null:
@@ -309,7 +219,7 @@ func _add_zebra(site: Site, point: WorldPoint) -> void:
 	var count: int = floori(width)
 	for stripe: int in count:
 		var side: float = (stripe - (count - 1) * 0.5) * 1.0
-		_add_stripe(site, spot.at(-2.0, side), spot.at(2.0, side), 0.5)
+		site.add_stripe(spot.at(-2.0, side), spot.at(2.0, side), 0.5)
 	for side: float in [-1.0, 1.0] as Array[float]:
 		var place: Vector3 = spot.at(-side * 2.6, side * (width * 0.5 + 0.45))
 		site.signs.add_crossing_sign(_foot(place), -spot.heading() * side)
@@ -326,7 +236,7 @@ func _add_roadside(site: Site, geometry: RoadGeometry, from: int, to: int) -> vo
 	for side: float in [-1.0, 1.0] as Array[float]:
 		var next: float = (floorf(start / _DELINEATOR_SPACING) + 0.5) * _DELINEATOR_SPACING
 		while next < end:
-			if next >= start and not segment.bridge:
+			if next >= start and not segment.bridge and not _is_paved_beside(geometry, next, side):
 				_add_delineator(site, geometry, next, side)
 			next += _DELINEATOR_SPACING
 		if segment.bridge:
@@ -356,6 +266,16 @@ func _add_delineator(site: Site, geometry: RoadGeometry, distance: float, side: 
 	site.box(
 		site.paint, foot + Vector3.UP * 0.94, Basis(right * 0.022, Vector3.UP * 0.075, -ahead * 0.05),
 		Color(0.95, 0.94, 0.9)
+	)
+
+
+## Ob neben der Fahrbahn ein Warteplatz oder Gehweg liegt.
+func _is_paved_beside(geometry: RoadGeometry, distance: float, side: float) -> bool:
+	var edge: Vector3 = geometry.sample(distance, side * (geometry.segment.width * 0.5 + 0.75))
+	var spot: RoadSpot = _index.road_spot(Vector2(edge.x, edge.z), 9.0)
+	return (
+		spot != null and absf(spot.offset) > spot.geometry.segment.width * 0.5
+		and not is_nan(spot.standing_height(_index.kerb_plan(WorldStreamer.tile_of(Vector2(edge.x, edge.z)))))
 	)
 
 
@@ -437,13 +357,8 @@ func _add_wall(site: Site, a: Vector3, b: Vector3, length: float) -> void:
 			to - side + high, to + side + high, from + side + high, from - side + high,
 			Rect2(along, 0.0, length / parts, 0.34)
 		)
-	_finish_stone(site, BuildingStyle.Layer.STONE)
+	site.finish_stone(BuildingStyle.Layer.STONE)
 
 
 func _on_ground(place: Vector3) -> Vector3:
 	return Vector3(place.x, _world.height_at(Vector2(place.x, place.z)), place.z)
-
-
-static func _finish_stone(site: Site, layer: BuildingStyle.Layer) -> void:
-	while site.stone.custom.size() < site.stone.vertices.size() * 4:
-		site.stone.add_custom(Vector4(layer, 0.3, 100.0, -100.0))

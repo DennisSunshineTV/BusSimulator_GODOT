@@ -10,6 +10,7 @@ const int GROUND_FOREST = 5;
 const int GROUND_GRAVEL = 6;
 const int GROUND_PAVED = 7;
 const int GROUND_ROCK = 8;
+const int GROUND_SCRUB = 10;
 
 const float BROAD_SCALE = 190.0;
 const float MEDIUM_SCALE = 23.0;

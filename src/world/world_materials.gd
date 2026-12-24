@@ -5,13 +5,15 @@ extends RefCounted
 const _TERRAIN_SHADER: Shader = preload("res://src/world/terrain/terrain.gdshader")
 const _HORIZON_SHADER: Shader = preload("res://src/world/terrain/horizon.gdshader")
 const _ROAD_SHADER: Shader = preload("res://src/world/roads/road.gdshader")
-## Reihenfolge entspricht WorldTypes.Ground.
+## Reihenfolge entspricht WorldTypes.Ground; unter Gebüsch wächst Wiese.
 const GROUND_SURFACES: Array[StringName] = [
 	SurfaceRecipes.GRASS, SurfaceRecipes.LAWN, SurfaceRecipes.CROP, SurfaceRecipes.SOIL,
 	SurfaceRecipes.STUBBLE, SurfaceRecipes.FOREST_FLOOR, SurfaceRecipes.GRAVEL,
 	SurfaceRecipes.ASPHALT, SurfaceRecipes.ROCK, SurfaceRecipes.SOIL,
 ]
 const _FACADE_SHADER: Shader = preload("res://src/world/buildings/facade.gdshader")
+const _STONEWORK_SHADER: Shader = preload("res://src/world/roads/stonework.gdshader")
+const _IRONWORK_SHADER: Shader = preload("res://src/world/roads/ironwork.gdshader")
 const _WIRE_SHADER: Shader = preload("res://src/world/props/wire.gdshader")
 const _LAMP_LENS_SHADER: Shader = preload("res://src/world/props/lamp_lens.gdshader")
 const _WATER_SHADER: Shader = preload("res://src/world/water/water.gdshader")
@@ -53,7 +55,12 @@ static var herb_arrays: Array[Texture2DArray] = []
 var terrain: ShaderMaterial = ShaderMaterial.new()
 var horizon: ShaderMaterial = ShaderMaterial.new()
 var sidewalk: ShaderMaterial
+## Gehwegbeläge in der Reihenfolge von [enum StreetCharacter.Walk].
+var walks: Array[ShaderMaterial] = []
 var concrete: ShaderMaterial
+## Rinnen, Bordsteine und Einfassungen.
+var stonework: ShaderMaterial = ShaderMaterial.new()
+var ironwork: ShaderMaterial = ShaderMaterial.new()
 var metal: ShaderMaterial
 var zinc: ShaderMaterial
 ## Lackierte Teile; Farbe aus den Eckpunkten.
@@ -102,8 +109,22 @@ func create(world: WorldData) -> void:
 		_roads[surface].set_shader_parameter(&"tint", _TINTS.get(surface, Color.WHITE))
 	court_lines.shader = _COURT_SHADER
 	court_lines.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	stonework.shader = _STONEWORK_SHADER
+	stonework.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	stonework.set_shader_parameter(
+		&"grain_map", _library.get_material(SurfaceRecipes.PLASTER).albedo_texture
+	)
+	stonework.set_shader_parameter(&"grain_gain", 1.0 / _library.mean_luminance(SurfaceRecipes.PLASTER))
 	sidewalk = _library.create_weathered(SurfaceRecipes.SIDEWALK)
 	concrete = _library.create_weathered(SurfaceRecipes.CONCRETE)
+	# Graues Betonpflaster und eine feinere, hellere Asphaltdecke als auf der Fahrbahn.
+	var pavers: ShaderMaterial = _library.create_weathered(SurfaceRecipes.PAVING)
+	pavers.set_shader_parameter(&"tint", Color(0.86, 0.92, 0.95))
+	var tarmac: ShaderMaterial = _library.create_weathered(SurfaceRecipes.ASPHALT)
+	tarmac.set_shader_parameter(&"tint", Color(1.22, 1.2, 1.17))
+	walks = [sidewalk, pavers, tarmac]
+	ironwork.shader = _IRONWORK_SHADER
+	ironwork.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	metal = _library.create_weathered_plain(Color(0.56, 0.58, 0.6), 0.45, 0.85)
 	zinc = _library.create_weathered_plain(Color(0.42, 0.43, 0.45), 0.5, 0.6)
 	paint = _library.create_weathered_plain(Color.WHITE, 0.5, 0.0, true)
@@ -204,7 +225,7 @@ func _create_road(id: StringName, asphalt: bool) -> ShaderMaterial:
 	material.set_shader_parameter(&"macro_noise", MacroNoise.shared())
 	material.set_shader_parameter(&"crack_map", _crack_map)
 	material.set_shader_parameter(&"tile_size", _library.tile_size_of(id))
-	material.set_shader_parameter(&"wear", 1.0 if asphalt else 0.0)
+	material.set_shader_parameter(&"is_asphalt", asphalt)
 	return material
 
 

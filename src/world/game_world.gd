@@ -22,12 +22,13 @@ var _library: VegetationLibrary
 var _ground_detail: GroundDetailLayer
 var _plots: PlotIndex
 var _lamp_lights: LampLights = LampLights.new()
+var _shelter_lights: LampLights = LampLights.new()
 
 
 func prepare(progress: LoadProgress) -> void:
 	progress.report(0.0, "Weltdaten werden gelesen")
 	await _load_data()
-	_plots = PlotIndex.new(data, index)
+	_plots = index.plots
 	progress.report(_LOAD_SHARE, "Oberflächen werden berechnet")
 	var surfaces: LoadProgress = LoadProgress.new()
 	surfaces.updated.connect(
@@ -54,6 +55,10 @@ func prepare(progress: LoadProgress) -> void:
 	_ground_detail = GroundDetailLayer.new(data, index, _plots)
 	add_child(GrassField.new(data, _materials, _ground_detail))
 	add_child(_lamp_lights)
+	_shelter_lights.mounting_height = 2.4
+	_shelter_lights.pool_share = 0.15
+	_shelter_lights.has_shadows = false
+	add_child(_shelter_lights)
 	streamer.setup(data.bounds(), _create_layers())
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
@@ -119,14 +124,15 @@ func _create_layers() -> Array[TileLayer]:
 	far_trees.replaces = canopy
 	return [
 		far, middle, near, _ground_detail,
-		RoadLayer.new(data, index, _materials, 2200.0),
+		RoadLayer.new(index, _materials, 2200.0),
+		RoadsideLayer.new(index, _materials, 900.0),
 		YardLayer.new(data, index, _materials, 1100.0),
 		BuildingLayer.new(data, index, _materials, false, 3500.0),
 		BuildingLayer.new(data, index, _materials, true, 260.0),
 		canopy, far_trees,
 		TreeLayer.new(trees, _library, TreeLayer.Stage.REDUCED),
 		TreeLayer.new(trees, _library, TreeLayer.Stage.FULL),
-		PropLayer.new(data, index, _materials, 420.0, _lamp_lights),
+		PropLayer.new(data, index, _materials, 420.0, _lamp_lights, _shelter_lights),
 		PlotLayer.new(data, index, _plots, _materials, 300.0),
 		YardDetailLayer.new(data, index, _materials, 340.0),
 		FixtureLayer.new(data, index, _materials, 340.0),

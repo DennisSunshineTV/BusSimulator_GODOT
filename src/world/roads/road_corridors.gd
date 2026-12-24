@@ -32,8 +32,8 @@ static func of_junction(junction: RoadJunction, gap: float) -> Array[PackedVecto
 		if corner.size() < 2:
 			continue
 		var walks: Vector2 = junction.corner_sidewalks[number]
-		var directions: PackedVector3Array = RoadLayer.corner_directions(corner)
-		var widths: PackedFloat32Array = RoadLayer.corner_widths(corner, walks)
+		var directions: PackedVector3Array = RoadEdge.corner_directions(corner)
+		var widths: PackedFloat32Array = RoadEdge.corner_widths(corner, walks)
 		var inner: PackedVector2Array = []
 		var outer: PackedVector2Array = []
 		for index: int in corner.size():

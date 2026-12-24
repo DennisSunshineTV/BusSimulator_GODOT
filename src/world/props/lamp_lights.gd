@@ -9,6 +9,9 @@ const _MINIMUM_REACH: float = 45.0
 
 ## Lichtpunkthöhe, daraus folgen Reichweite und Stärke.
 var mounting_height: float = 5.3
+## Anteil am Lampenvorrat der Grafikstufe.
+var pool_share: float = 1.0
+var has_shadows: bool = true
 
 ## Lampenköpfe je geladener Kachel.
 var _groups: Dictionary[int, PackedVector3Array] = {}
@@ -40,7 +43,7 @@ func _apply_profile(profile: GraphicsProfile) -> void:
 	for light: SpotLight3D in _lights:
 		light.queue_free()
 	_lights.clear()
-	for index: int in profile.lamp_lights:
+	for index: int in ceili(profile.lamp_lights * pool_share):
 		var light: SpotLight3D = SpotLight3D.new()
 		light.light_color = _COLOR
 		light.spot_range = mounting_height * 4.2
@@ -50,7 +53,7 @@ func _apply_profile(profile: GraphicsProfile) -> void:
 		light.light_specular = 0.6
 		light.light_volumetric_fog_energy = 1.4
 		light.rotation_degrees.x = -90.0
-		light.shadow_enabled = index < profile.lamp_shadows
+		light.shadow_enabled = has_shadows and index < profile.lamp_shadows
 		if not light.shadow_enabled:
 			light.light_cull_mask &= ~PartSet.INTERIOR_LAYER
 		light.shadow_bias = 0.06

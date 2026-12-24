@@ -12,7 +12,7 @@ func _load_world() -> void:
 	if _world == null:
 		_world = load(WorldData.PATH)
 		_index = WorldIndex.create(_world)
-		_plots = PlotIndex.new(_world, _index)
+		_plots = _index.plots
 
 
 func _all_plots() -> Array[Plot]:
