@@ -31,24 +31,36 @@ const _STREAM_SPACING: float = 6.0
 
 var _world: WorldData
 var _index: WorldIndex
+var _plots: PlotIndex
 var _stands: FastNoiseLite = FastNoiseLite.new()
 
 
-func _init(world: WorldData, index: WorldIndex) -> void:
+func _init(world: WorldData, index: WorldIndex, plots: PlotIndex) -> void:
 	_world = world
 	_index = index
+	_plots = plots
 	_stands.seed = 77
 	_stands.frequency = 1.0 / 260.0
 
 
 ## Pflanzen je Teilstück und Exemplar; Schlüssel (Spalte, Zeile, [method TreeSpecies.kind_of]),
 ## Koordinaten relativ zur Kachel. [param parts] teilt sie in so viele Stücke je Achse.
-func place(tile: Vector2i, parts: int) -> Dictionary[Vector3i, Batch]:
+## [param on_banks] stellt Gartenpflanzen genau auf die Böschungen der Straßen; aus der Ferne
+## genügt das Gelände.
+func place(tile: Vector2i, parts: int, on_banks: bool = false) -> Dictionary[Vector3i, Batch]:
 	var random: RandomNumberGenerator = RandomNumberGenerator.new()
 	random.seed = hash(tile)
 	var plan: Plan = Plan.new(_world, tile, parts, random)
+	plan.gardens = _plots.around(tile)
 	_plant_forest(plan)
 	_plant_open_land(plan)
+	for plot: Plot in _plots.of(tile):
+		for plant: Plot.Plant in plot.plants:
+			var ground: float = (
+				_index.ground_level(tile).height_at(plant.place) if on_banks
+				else _world.height_at(plant.place)
+			)
+			plan.add_at(plant.species, plant.place, ground, plant.size)
 	for point: WorldPoint in WorldIndex.items(_index.points, tile):
 		if point.kind == WorldTypes.PointKind.TREE:
 			var choice: float = random.randf()
@@ -68,6 +80,8 @@ class Plan:
 	var batches: Dictionary[Vector3i, Batch] = {}
 	var random: RandomNumberGenerator
 	var area: Rect2
+	## Gestaltete Grundstücke; dort wächst nur, was ihre Planung vorsieht.
+	var gardens: Array[Plot] = []
 	var _world: WorldData
 	var _parts: int
 
@@ -80,6 +94,15 @@ class Plan:
 		area = WorldStreamer.tile_rect(tile)
 
 	func add(species: TreeSpecies.Id, at: Vector2, size: float) -> void:
+		add_at(species, at, _world.height_at(at), size)
+
+	func is_in_garden(at: Vector2) -> bool:
+		for plot: Plot in gardens:
+			if plot.contains(at):
+				return true
+		return false
+
+	func add_at(species: TreeSpecies.Id, at: Vector2, ground: float, size: float) -> void:
 		var local: Vector2 = at - area.position
 		var part: Vector2i = Vector2i(local / area.size * _parts).clamp(
 			Vector2i.ZERO, Vector2i(_parts - 1, _parts - 1)
@@ -91,7 +114,7 @@ class Plan:
 		var width: float = size * random.randf_range(0.88, 1.12)
 		var shade: float = random.randf_range(0.84, 1.14)
 		batches[key].add(
-			Vector3(local.x, _world.height_at(at) - 0.08, local.y), random.randf_range(0.0, TAU),
+			Vector3(local.x, ground - 0.08 * minf(size, 1.0), local.y), random.randf_range(0.0, TAU),
 			Vector3(width, size, width),
 			Color(shade * random.randf_range(0.92, 1.12), shade, shade * random.randf_range(0.85, 1.1)),
 			kind
@@ -150,7 +173,8 @@ func _plant_open_land(plan: Plan) -> void:
 			var size: float = random.randf_range(0.75, 1.2)
 			match _world.ground_at(at):
 				WorldTypes.Ground.LAWN:
-					_plant_garden(plan, at, choice, size)
+					if choice < 0.34 and not plan.is_in_garden(at):
+						_plant_garden(plan, at, choice, size)
 				WorldTypes.Ground.MEADOW:
 					if choice < 0.02 and _is_clear(at, 9.0):
 						plan.add(TreeSpecies.Id.OAK, at, size * 0.85)

@@ -57,6 +57,7 @@ var wire: ShaderMaterial = ShaderMaterial.new()
 var water: ShaderMaterial = ShaderMaterial.new()
 var facade: ShaderMaterial = ShaderMaterial.new()
 var opening: ShaderMaterial = ShaderMaterial.new()
+var plots: PlotMaterials
 
 ## Bodenarten der Welt als Textur, von Gelände und Gras gelesen.
 var ground_map: ImageTexture
@@ -93,6 +94,7 @@ func create(world: WorldData) -> void:
 	wire.shader = _WIRE_SHADER
 	water.shader = _WATER_SHADER
 	water.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	plots = PlotMaterials.create(self)
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:

@@ -54,6 +54,25 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | Kein Gelände auf Fahrbahnen und Brücken, Brücken hängen nicht durch | `test_world_data.gd` |
 | Pflanzen, Schilder und Wege lassen die Fahrbahn frei | `test_scenery.gd` |
 | Nahe und ferne Bäume stehen an derselben Stelle | `test_scenery.gd` |
+| Grundstücke überlappen nicht, Zufahrten bleiben frei, kein Auto parkt auf einer Buslinie | `test_plots.gd` |
+| Linienwege sind lückenlos | `test_plots.gd` |
+
+Was mehrere Ebenen brauchen, aber teuer zu berechnen ist, liegt in einem `TileCache`: Der erste
+Thread rechnet, die anderen warten. Das gilt für die Grundstücke (`PlotIndex`) und für
+`GroundLevel`, die sichtbare Bodenhöhe aus Gehwegen, Böschungen und Gelände.
+
+## Grundstücke und Autos
+
+| Teil | Aufgabe |
+|---|---|
+| `PlotPlanner` | Teilt Bauland in Grundstücke; beide Nachbarn berechnen dieselbe Grenze |
+| `PlotDesigner`, `FencePlanner` | Zufahrt, Wege, Terrasse, Beete, Geräte und Einfriedung; der Zufall hängt nur vom Haus ab |
+| `PlotKit` | Vorgefertigte Heckenstücke, Zaunfelder, Pfosten und Gartengeräte |
+| `PlotLayer` | Setzt die Teile als Exemplare; nur Mauern, Tore und Pflaster entstehen je Kachel |
+| `CarPlacer`, `CarLibrary` | Parkende Autos auf Zufahrten und am Straßenrand, vier Bauformen |
+
+- **Neues Gartengerät:** Eintrag in `Plot.Thing`, Zweig in `GardenMesher`, Platz in `PlotDesigner`.
+- **Neue Zaunart:** Eintrag in `Plot.Fence`, Feld in `FencePanels`, Zweig in `FenceMesher`.
 
 ## Bewuchs und Boden
 
@@ -63,7 +82,8 @@ Neue Inhalte sind eine weitere `TileLayer` in `GameWorld._create_layers()`.
 | `TreeSpecies`, `TreeSkeleton` | Merkmale einer Art und das daraus gewachsene Astwerk |
 | `TreeMeshBuilder` | Ganze und vereinfachte Pflanze aus demselben Astwerk |
 | `TreeImageBaker` | Fotografiert jede Pflanze aus 16 Richtungen für die Ferne |
-| `NearTrees`, `TreeLayer`, `CanopyLayer` | Ganze Pflanzen um die Kamera, vereinfachte und Bilder je Kachel, Kronendach am Horizont |
+| `TreeLayer`, `CanopyLayer` | Ganze Pflanzen um die Kamera, vereinfachte und Bilder je Kachel, Kronendach am Horizont |
+| `NearInstances` | Zeichnet die Exemplare einer Kachel nur im Umkreis der Kamera; auch für Heckenzweige |
 | `GroundDetail` | Raster von 0,5 m um die Kamera: offen, Bankett oder befestigt, dazu die Höhe über dem Gelände |
 | `GrassField` | Zwei Ringe aus Büscheln; der Shader wählt die Pflanze nach Bodenart und Jahreszeit |
 | `ground_tone.gdshaderinc` | Farbflecken, die Gelände und Gras gemeinsam benutzen |
@@ -159,6 +179,7 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 | Lenkeinschlag | bei Gelenkzügen begrenzt | Sonst erreicht das Gelenk seinen Anschlag |
 | Ursprung | fest, kein Verschieben | Die Welt misst wenige Kilometer; dort reicht einfache Genauigkeit |
 | Texturen | Compute-Shader auf eigenem Rendergerät, komprimiert auf Platte zwischengespeichert | Feine Muster in 1024² je Oberfläche in Millisekunden statt Sekunden; ohne GPU einfarbiger Ersatz |
+| Grundstücke | vorgefertigte Teile statt eigener Geometrie | 135 000 statt 1,3 Millionen Eckpunkte je Kachel, ein Sechstel der Bauzeit |
 | Streaming | höchstens 4 Threads | 12 Threads waren langsamer: Speicherzuteilung bremst |
 | Bewuchs | `MultiMesh`, ganze Pflanze, vereinfachte und Bild, in der Ferne Kronendach | Zehntausende Bäume bei wenigen Zeichenaufrufen |
 | Stufenwechsel | Pixelraster statt Halbtransparenz | Kein Aufblitzen, keine Sortierung; beide Stufen ergänzen sich genau |

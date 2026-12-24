@@ -3,6 +3,8 @@ extends RefCounted
 ## Ordnet alle Weltobjekte den Kacheln zu. Nach dem Aufbau nur noch lesend benutzt
 ## und deshalb aus mehreren Threads verwendbar.
 
+const _CACHED_LEVELS: int = 24
+
 ## Abschnittsteile je Kachel: (Index in [member geometries], von, bis).
 var roads: Dictionary[Vector2i, Array] = {}
 var junctions: Dictionary[Vector2i, Array] = {}
@@ -12,15 +14,25 @@ var bus_stops: Dictionary[Vector2i, Array] = {}
 var lines: Dictionary[Vector2i, Array] = {}
 var water: Dictionary[Vector2i, Array] = {}
 var geometries: Array[RoadGeometry] = []
+## Straßen, auf denen eine Buslinie verkehrt (Index in [member geometries]).
+var bus_roads: Dictionary[int, bool] = {}
 
+var _world: WorldData
+var _levels: TileCache = TileCache.new(
+	func(tile: Vector2i) -> GroundLevel: return GroundLevel.create(_world, self, tile), _CACHED_LEVELS
+)
 ## Umgrenzung der Mittellinie je Eintrag in [member roads].
 var _part_bounds: Dictionary[Vector3i, Rect2] = {}
 
 
 static func create(world: WorldData) -> WorldIndex:
 	var index: WorldIndex = WorldIndex.new()
+	index._world = world
 	for segment: RoadSegment in world.roads:
 		index._add_road(RoadGeometry.create(segment))
+	for route: BusRoute in world.bus_routes:
+		for number: int in route.segments:
+			index.bus_roads[number] = true
 	for junction: RoadJunction in world.junctions:
 		_add(index.junctions, junction.center, junction)
 	for building: BuildingData in world.buildings:
@@ -36,6 +48,11 @@ static func create(world: WorldData) -> WorldIndex:
 	for area: PackedVector3Array in world.water_areas:
 		_add(index.water, area[0], area)
 	return index
+
+
+## Sichtbare Bodenhöhe rund um eine Kachel.
+func ground_level(tile: Vector2i) -> GroundLevel:
+	return _levels.fetch(tile)
 
 
 static func items(source: Dictionary[Vector2i, Array], tile: Vector2i) -> Array:
@@ -107,8 +124,25 @@ func direction_to_road(place: Vector2) -> Vector2:
 	return nearest.normalized()
 
 
-## Nächste Stelle auf einer befahrbaren Straße oder [code]null[/code].
-func road_spot(place: Vector2, reach: float) -> RoadSpot:
+## Straße, an der ein Gebäude liegt. Zufahrten und Parkwege zählen nur, wenn die nächste
+## richtige Straße deutlich weiter entfernt ist.
+func street_spot(place: Vector2, reach: float) -> RoadSpot:
+	const DETOUR: float = 14.0
+	var nearest: RoadSpot = road_spot(place, reach)
+	if nearest == null or nearest.geometry.segment.road_class != WorldTypes.RoadClass.SERVICE:
+		return nearest
+	var street: RoadSpot = road_spot(
+		place, minf(absf(nearest.offset) + DETOUR, reach), WorldTypes.RoadClass.LIVING
+	)
+	return street if street != null else nearest
+
+
+## Nächste Stelle auf einer befahrbaren Straße oder [code]null[/code]. Straßen unterhalb von
+## [param lowest] bleiben unbeachtet.
+func road_spot(
+	place: Vector2, reach: float,
+	lowest: WorldTypes.RoadClass = WorldTypes.LAST_DRIVABLE_CLASS
+) -> RoadSpot:
 	var best: float = reach
 	var spot: RoadSpot = null
 	var home: Vector2i = WorldStreamer.tile_of(place)
@@ -121,7 +155,7 @@ func road_spot(place: Vector2, reach: float) -> RoadSpot:
 				if not _part_bounds[part].grow(best).has_point(place):
 					continue
 				var geometry: RoadGeometry = geometries[part.x]
-				if not geometry.segment.is_drivable():
+				if geometry.segment.road_class > lowest:
 					continue
 				for index: int in range(part.y + 1, part.z + 1):
 					var a: Vector2 = Vector2(geometry.points[index - 1].x, geometry.points[index - 1].z)

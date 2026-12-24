@@ -14,9 +14,9 @@ var _stage: Stage
 
 
 func _init(
-	world: WorldData, index: WorldIndex, library: VegetationLibrary, stage: Stage
+	placer: TreePlacer, library: VegetationLibrary, stage: Stage
 ) -> void:
-	_placer = TreePlacer.new(world, index)
+	_placer = placer
 	_library = library
 	_stage = stage
 	# Reichweite der Stufe und etwas Vorlauf zum Laden.
@@ -29,16 +29,23 @@ func _init(
 
 
 func build(tile: Vector2i) -> Variant:
-	var batches: Dictionary[Vector3i, TreePlacer.Batch] = _placer.place(tile, _PARTS[_stage])
+	var batches: Dictionary[Vector3i, TreePlacer.Batch] = _placer.place(
+		tile, _PARTS[_stage], _stage != Stage.IMAGE
+	)
 	if batches.is_empty():
 		return null
 	match _stage:
 		Stage.FULL:
-			return batches
+			var buffers: Dictionary[Vector3i, PackedFloat32Array] = {}
+			for key: Vector3i in batches:
+				buffers[key] = batches[key].buffer
+			return buffers
 		Stage.REDUCED:
 			var trees: Array[MultiMesh] = []
 			for key: Vector3i in batches:
-				trees.append(_fill(create_multimesh(_library.reduced_mesh(key.z)), batches[key].buffer))
+				trees.append(_fill(
+					NearInstances.create_multimesh(_library.reduced_mesh(key.z)), batches[key].buffer
+				))
 			return trees
 	# Fernbilder aller Arten teilen sich ein Mesh, je Viertel der Kachel ein Zeichenaufruf.
 	var merged: Dictionary[Vector2i, PackedFloat32Array] = {}
@@ -49,13 +56,16 @@ func build(tile: Vector2i) -> Variant:
 		merged[part] = collected
 	var images: Array[MultiMesh] = []
 	for part: Vector2i in merged:
-		images.append(_fill(create_multimesh(_library.image_mesh), merged[part]))
+		images.append(_fill(NearInstances.create_multimesh(_library.image_mesh), merged[part]))
 	return images
 
 
 func instantiate(data: Variant) -> Node3D:
 	if _stage == Stage.FULL:
-		return NearTrees.new(data as Dictionary[Vector3i, TreePlacer.Batch], _PARTS[_stage], _library)
+		return NearInstances.new(
+			data as Dictionary[Vector3i, PackedFloat32Array], _PARTS[_stage], false, _library.full_mesh,
+			func() -> float: return _library.full_range() + VegetationLibrary.FADE
+		)
 	var root: Node3D = Node3D.new()
 	for instances: MultiMesh in data as Array[MultiMesh]:
 		var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
@@ -67,14 +77,6 @@ func instantiate(data: Variant) -> Node3D:
 			node.visibility_range_end = VegetationLibrary.widest_range(false) + half
 		root.add_child(node)
 	return root
-
-
-static func create_multimesh(mesh: Mesh) -> MultiMesh:
-	var instances: MultiMesh = MultiMesh.new()
-	instances.transform_format = MultiMesh.TRANSFORM_3D
-	instances.use_custom_data = true
-	instances.mesh = mesh
-	return instances
 
 
 static func _fill(instances: MultiMesh, buffer: PackedFloat32Array) -> MultiMesh:

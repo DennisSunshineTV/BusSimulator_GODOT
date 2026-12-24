@@ -56,6 +56,9 @@ class Builder:
 	func verge() -> SurfaceBuilder:
 		return parts[_Material.VERGE]
 
+	func walks() -> SurfaceBuilder:
+		return parts[_Material.SIDEWALK]
+
 	func railing() -> SurfaceBuilder:
 		return parts[_Material.METAL]
 
@@ -204,6 +207,32 @@ static func edge_profile(sidewalk: float, has_sidewalk: bool, verge: float) -> P
 	]
 
 
+## Querschnitt an einem Punkt des Fahrbahnrands. Liegt das Gelände tiefer als das Bankett, reicht
+## die Böschung bis dorthin; sonst klaffte darunter eine Lücke.
+static func profile_at(
+	world: WorldData, point: Vector3, outward: Vector3, sidewalk: float, has_sidewalk: bool,
+	verge: float
+) -> PackedVector2Array:
+	const BELOW_GROUND: float = 0.2
+	const DEEPEST: float = -7.0
+	var profile: PackedVector2Array = edge_profile(sidewalk, has_sidewalk, verge)
+	var foot: Vector3 = point + outward * profile[-1].x
+	var ground: float = world.surface_height_at(Vector2(foot.x, foot.z)) - point.y
+	profile[-1].y = clampf(ground - BELOW_GROUND, DEEPEST, profile[-1].y)
+	return profile
+
+
+## Gehwegbreiten entlang einer Bordsteinkurve, gleichmäßig von einer Straße zur anderen.
+static func corner_widths(corner: PackedVector3Array, sidewalks: Vector2) -> PackedFloat32Array:
+	var along: PackedFloat32Array = [0.0]
+	for index: int in range(1, corner.size()):
+		along.append(along[-1] + corner[index - 1].distance_to(corner[index]))
+	var widths: PackedFloat32Array = []
+	for distance: float in along:
+		widths.append(lerpf(sidewalks.x, sidewalks.y, distance / maxf(along[-1], 0.001)))
+	return widths
+
+
 ## Zieht das Randprofil entlang einer Linie. [param mirrored] kehrt den Umlaufsinn
 ## um, wenn das Straßeninnere rechts der Linie liegt.
 func _extrude_edge(
@@ -215,8 +244,10 @@ func _extrude_edge(
 	for width: float in widths:
 		has_sidewalk = has_sidewalk or width > 0.0
 	var profiles: Array[PackedVector2Array] = []
-	for width: float in widths:
-		profiles.append(edge_profile(width, has_sidewalk, verge))
+	for index: int in line.size():
+		profiles.append(profile_at(
+			_world, line[index], outward[index], widths[index], has_sidewalk, verge
+		))
 	var kinds: Array[_Material] = [
 		_Material.CONCRETE, _Material.CONCRETE, _Material.SIDEWALK, _Material.VERGE
 	]
@@ -328,10 +359,7 @@ func _build_corner(builder: Builder, corner: PackedVector3Array, sidewalks: Vect
 	var along: PackedFloat32Array = [0.0]
 	for index: int in range(1, corner.size()):
 		along.append(along[-1] + corner[index - 1].distance_to(corner[index]))
-	var widths: PackedFloat32Array = []
-	for distance: float in along:
-		widths.append(lerpf(sidewalks.x, sidewalks.y, distance / maxf(along[-1], 0.001)))
-	_extrude_edge(builder, corner, outward, widths, along, false)
+	_extrude_edge(builder, corner, outward, corner_widths(corner, sidewalks), along, false)
 
 
 func _build_bridge(builder: Builder, geometry: RoadGeometry, from: int, to: int) -> void:

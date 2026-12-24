@@ -24,7 +24,9 @@ var _autopilot: Autopilot
 
 
 ## Baut den Bus auf und stellt ihn an die Starthaltestelle.
-func prepare(world: WorldData, index: WorldIndex, materials: WorldMaterials) -> void:
+func prepare(
+	world: WorldData, index: WorldIndex, plots: PlotIndex, materials: WorldMaterials
+) -> void:
 	name = "BusDrive"
 	_world = world
 	_index = index
@@ -38,11 +40,7 @@ func prepare(world: WorldData, index: WorldIndex, materials: WorldMaterials) -> 
 	bus.place(_start_anchors(start))
 
 	var layers: Array[TileLayer] = [
-		CollisionLayer.new(
-			world, index, TerrainLayer.new(world, null, 1, 0.0),
-			RoadLayer.new(world, index, materials, 0.0), PropLayer.new(world, index, materials, 0.0),
-			_COLLISION_RADIUS
-		),
+		CollisionLayer.new(world, index, plots, materials, _COLLISION_RADIUS),
 	]
 	_collision.name = "CollisionStreamer"
 	_collision.setup(world.bounds(), layers)

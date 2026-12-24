@@ -5,12 +5,14 @@ const _TILES: Array[Vector2i] = [Vector2i(-10, 1), Vector2i(9, -3), Vector2i(1, 
 
 static var _world: WorldData
 static var _index: WorldIndex
+static var _plots: PlotIndex
 
 
 func _load_world() -> void:
 	if _world == null:
 		_world = load(WorldData.PATH)
 		_index = WorldIndex.create(_world)
+		_plots = PlotIndex.new(_world, _index)
 
 
 func _build(kind: int, detail: TreeMeshBuilder.Detail) -> TreeMeshBuilder:
@@ -79,7 +81,7 @@ func test_profiles_stay_within_loaded_ranges() -> void:
 			"Baumdetail %s" % profile.display_name
 		)
 		check(
-			profile.grass_distance <= GroundDetailLayer.new(null, null).radius,
+			profile.grass_distance <= GroundDetailLayer.new(null, null, null).radius,
 			"Grasweite %s" % profile.display_name
 		)
 
@@ -96,7 +98,7 @@ func test_neighbouring_tiles_use_different_slots() -> void:
 func test_ground_detail_covers_roads_and_buildings() -> void:
 	_load_world()
 	for tile: Vector2i in _TILES:
-		var detail: GroundDetail = GroundDetail.create(_world, _index, tile)
+		var detail: GroundDetail = GroundDetail.create(_world, _index, _plots, tile)
 		var area: Rect2 = WorldStreamer.tile_rect(tile).grow(-1.0)
 		var missed: PackedVector2Array = []
 		var checked: int = 0
@@ -132,7 +134,7 @@ func test_ground_detail_lifts_plants_onto_verges() -> void:
 	var lowest: float = 0.0
 	var off: int = 0
 	for tile: Vector2i in _TILES:
-		var detail: GroundDetail = GroundDetail.create(_world, _index, tile)
+		var detail: GroundDetail = GroundDetail.create(_world, _index, _plots, tile)
 		var area: Rect2 = WorldStreamer.tile_rect(tile).grow(-4.0)
 		for part: Vector3i in WorldIndex.items(_index.roads, tile):
 			var geometry: RoadGeometry = _index.geometries[part.x]

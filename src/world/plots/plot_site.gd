@@ -1,0 +1,249 @@
+class_name PlotSite
+extends RefCounted
+## Ausgemessenes Grundstück während der Planung: Lage der Gebäude in eigenen Koordinaten und
+## freie Plätze.
+
+
+## Tür oder Tor in eigenen Koordinaten.
+class Opening:
+	extends RefCounted
+	var center: Vector2
+	## Aus dem Gebäude heraus.
+	var out: Vector2
+	var half_width: float
+
+
+var plot: Plot
+var random: RandomNumberGenerator = RandomNumberGenerator.new()
+## Wohnhaus in eigenen Koordinaten.
+var house: Rect2
+## Alle eigenen Gebäude zusammen.
+var built: Rect2
+## Umriss des Grundstücks.
+var area: Rect2
+var house_model: BuildingModel
+
+var _world: WorldData
+var _index: WorldIndex
+## Grundrisse aller Gebäude ringsum in Weltkoordinaten.
+var _footprints: Array[PackedVector2Array] = []
+var _footprint_bounds: Array[Rect2] = []
+## Belegte Stellen: Ort und Radius.
+var _taken: Array[Vector3] = []
+
+
+func _init(world: WorldData, index: WorldIndex, p_plot: Plot) -> void:
+	_world = world
+	_index = index
+	plot = p_plot
+	random.seed = hash(plot.house.variation)
+	house = _local_box(plot.house.footprint)
+	built = house
+	for building: BuildingData in plot.buildings:
+		built = built.merge(_local_box(building.footprint))
+	area = _local_box(plot.outline)
+	house_model = BuildingModel.create(plot.house, world, index)
+	var home: Vector2i = WorldStreamer.tile_of(plot.house.footprint[0])
+	var surroundings: Rect2 = plot.bounds.grow(2.0)
+	for x: int in range(-1, 2):
+		for y: int in range(-1, 2):
+			for building: BuildingData in WorldIndex.items(index.buildings, home + Vector2i(x, y)):
+				if surroundings.intersects(building.bounds):
+					_footprints.append(building.footprint)
+					_footprint_bounds.append(building.bounds)
+
+
+func _local_box(outline: PackedVector2Array) -> Rect2:
+	var box: Rect2 = Rect2(plot.to_local(outline[0]), Vector2.ZERO)
+	for point: Vector2 in outline:
+		box = box.expand(plot.to_local(point))
+	return box
+
+
+func chance(probability: float) -> bool:
+	return random.randf() < probability
+
+
+func between(low: float, high: float) -> float:
+	return random.randf_range(low, high)
+
+
+func model_of(building: BuildingData) -> BuildingModel:
+	return house_model if building == plot.house else BuildingModel.create(building, _world, _index)
+
+
+## Öffnungen einer Art als Durchgänge am Boden.
+func openings_of(model: BuildingModel, kind: BuildingModel.Opening) -> Array[Opening]:
+	var result: Array[Opening] = []
+	for panel: BuildingModel.WallPanel in model.panels:
+		if panel.kind != kind or panel.up.y < 0.99:
+			continue
+		var is_low: bool = panel.origin.y < model.floor_height + 0.3
+		if not is_low or panel.size.y < 1.9:
+			continue
+		var middle: Vector3 = panel.at(panel.size.x * 0.5, 0.0)
+		var facing: Vector3 = panel.right.cross(panel.up)
+		var opening: Opening = Opening.new()
+		opening.center = plot.to_local(Vector2(middle.x, middle.z))
+		var out: Vector2 = Vector2(facing.x, facing.z)
+		opening.out = Vector2(out.dot(plot.along), out.dot(plot.inward))
+		opening.half_width = panel.size.x * 0.5
+		result.append(opening)
+	return result
+
+
+## Tiefe, in der das Grundstück an dieser Stelle am Gehweg beginnt; NAN ohne Straße davor.
+func street_edge(x: float) -> float:
+	var nearest: float = NAN
+	for edge: Plot.Edge in plot.sides:
+		if edge.limit != Plot.Limit.STREET:
+			continue
+		var a: Vector2 = plot.to_local(edge.from)
+		var b: Vector2 = plot.to_local(edge.to)
+		if (a.x <= x) == (b.x <= x):
+			continue
+		var depth: float = remap(x, a.x, b.x, a.y, b.y)
+		if is_nan(nearest) or depth < nearest:
+			nearest = depth
+	return nearest
+
+
+## Platz zwischen Gehweg und Haus.
+func front_gap() -> float:
+	var edge: float = street_edge(house.get_center().x)
+	return house.position.y - (edge if not is_nan(edge) else 0.0)
+
+
+## Viereck in eigenen Koordinaten; [code]null[/code], wenn es über das Grundstück hinausragt
+## oder ein Gebäude im Weg steht.
+func add_patch(corners: PackedVector2Array, paving: Plot.Paving, is_entry: bool) -> Plot.Patch:
+	for corner: Vector2 in corners:
+		if is_nan(corner.y):
+			return null
+	var outline: PackedVector2Array = []
+	for corner: Vector2 in corners:
+		outline.append(plot.to_world(corner))
+		if not is_entry and not plot.contains(outline[-1]):
+			return null
+	if is_built_over(outline):
+		return null
+	var patch: Plot.Patch = Plot.Patch.new()
+	patch.corners = outline
+	patch.paving = paving
+	patch.is_entry = is_entry
+	plot.patches.append(patch)
+	return patch
+
+
+## Rechteck von [param from] bis [param to] in eigenen Koordinaten.
+func add_rect(from: Vector2, to: Vector2, paving: Plot.Paving) -> Plot.Patch:
+	return add_patch([from, Vector2(to.x, from.y), to, Vector2(from.x, to.y)], paving, false)
+
+
+## Zufahrt oder Weg vom Gehweg bis zu den hinteren Ecken.
+func add_entry(back_left: Vector2, back_right: Vector2, paving: Plot.Paving) -> Plot.Patch:
+	return add_patch([
+		Vector2(back_left.x, street_edge(back_left.x)),
+		Vector2(back_right.x, street_edge(back_right.x)), back_right, back_left
+	], paving, true)
+
+
+## Ob ein Gebäude in das Vieleck ragt.
+func is_built_over(outline: PackedVector2Array) -> bool:
+	var inner: Array[PackedVector2Array] = Geometry2D.offset_polygon(outline, -0.12)
+	if inner.is_empty():
+		return true
+	var box: Rect2 = Rect2(outline[0], Vector2.ZERO)
+	for point: Vector2 in outline:
+		box = box.expand(point)
+	for index: int in _footprints.size():
+		if (
+			_footprint_bounds[index].intersects(box)
+			and not Geometry2D.intersect_polygons(inner[0], _footprints[index]).is_empty()
+		):
+			return true
+	return false
+
+
+## Ob an einer Stelle (Weltkoordinaten) Platz für etwas mit diesem Radius ist.
+func is_free(place: Vector2, radius: float) -> bool:
+	if not plot.contains(place):
+		return false
+	for edge: Plot.Edge in plot.sides:
+		if _distance(place, edge.from, edge.to) < radius * 0.8:
+			return false
+	for index: int in _footprints.size():
+		if not _footprint_bounds[index].grow(radius).has_point(place):
+			continue
+		if _polygon_distance(place, _footprints[index]) < radius:
+			return false
+	for patch: Plot.Patch in plot.patches:
+		if patch.paving != Plot.Paving.BED and _polygon_distance(place, patch.corners) < radius * 0.5:
+			return false
+	for other: Vector3 in _taken:
+		if place.distance_to(Vector2(other.x, other.y)) < other.z + radius:
+			return false
+	return true
+
+
+func take(place: Vector2, radius: float) -> void:
+	_taken.append(Vector3(place.x, place.y, radius))
+
+
+func add_plant(species: TreeSpecies.Id, place: Vector2, size: float) -> void:
+	var plant: Plot.Plant = Plot.Plant.new()
+	plant.species = species
+	plant.place = place
+	plant.size = size
+	plot.plants.append(plant)
+	take(place, TreeSpecies.of(species).crown_radius * size * 0.7)
+
+
+## Setzt eine Pflanze, wenn dort Platz ist.
+func try_plant(species: TreeSpecies.Id, place: Vector2, size: float) -> bool:
+	var radius: float = minf(TreeSpecies.of(species).crown_radius * size, 2.6)
+	if not is_free(place, radius):
+		return false
+	add_plant(species, place, size)
+	return true
+
+
+func add_item(thing: Plot.Thing, place: Vector2, facing: Vector2, radius: float) -> void:
+	var item: Plot.Item = Plot.Item.new()
+	item.thing = thing
+	item.place = place
+	item.turn = atan2(facing.x, facing.y)
+	item.look = random.randi() & 0xFFFF
+	plot.items.append(item)
+	take(place, radius)
+
+
+static func _distance(place: Vector2, a: Vector2, b: Vector2) -> float:
+	return Geometry2D.get_closest_point_to_segment(place, a, b).distance_to(place)
+
+
+## Abstand zu einem Vieleck; 0 im Inneren.
+static func _polygon_distance(place: Vector2, outline: PackedVector2Array) -> float:
+	if Geometry2D.is_point_in_polygon(place, outline):
+		return 0.0
+	var best: float = INF
+	for index: int in outline.size():
+		best = minf(best, _distance(place, outline[index - 1], outline[index]))
+	return best
+
+
+## Teile einer Strecke, die nicht näher als [param clearance] an einem Gebäude liegen.
+func open_parts(from: Vector2, to: Vector2, clearance: float) -> Array[PackedVector2Array]:
+	var parts: Array[PackedVector2Array] = [PackedVector2Array([from, to])]
+	var box: Rect2 = Rect2(from, Vector2.ZERO).expand(to).grow(clearance)
+	for index: int in _footprints.size():
+		if not _footprint_bounds[index].intersects(box):
+			continue
+		var grown: Array[PackedVector2Array] = Geometry2D.offset_polygon(_footprints[index], clearance)
+		if grown.is_empty():
+			continue
+		var next: Array[PackedVector2Array] = []
+		for part: PackedVector2Array in parts:
+			next.append_array(Geometry2D.clip_polyline_with_polygon(part, grown[0]))
+		parts = next
+	return parts

@@ -69,7 +69,7 @@ func _import() -> WorldData:
 	objects.collect_points(ground)
 	objects.furnish_roads(network.segments, ground)
 	SignPlanner.new(objects, extract, ground).plan(network.segments, crossroads.junctions)
-	objects.collect_bus_stops(ground)
+	objects.collect_bus_stops(network.segments, ground)
 	_step("Objekte: %d Gebäude, %d Punkte, %d Haltestellen, %d Linienwege" % [
 		objects.buildings.size(), objects.points.size(),
 		objects.bus_stops.size(), objects.bus_routes.size()

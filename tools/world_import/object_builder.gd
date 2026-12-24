@@ -84,6 +84,7 @@ func collect_buildings(areas: Array[OsmExtract.Area], ground: GroundBuilder) -> 
 		if surface > 0.0:
 			# Bei nach Süden zeigender y-Achse bedeutet positiv: im Uhrzeigersinn.
 			ring.reverse()
+		ring = RoofPlan.square_footprint(ring)
 		var building: BuildingData = BuildingData.new()
 		building.footprint = ring
 		building.name = area.tag("name")
@@ -207,15 +208,16 @@ func furnish_roads(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
 			add_junction_sign(segment, false, _yield_kind(segment, false), 1.0, ground)
 
 
-func collect_bus_stops(ground: GroundBuilder) -> void:
+func collect_bus_stops(segments: Array[RoadSegment], ground: GroundBuilder) -> void:
 	var indices: Dictionary[int, int] = {}
 	for id: int in _extract.node_tags:
 		var tags: Dictionary = _extract.node_tags[id]
 		if tags.get("highway", "") == "bus_stop" and _bounds.has_point(_extract.positions[id]):
 			indices[id] = _add_bus_stop(id, tags, ground)
+	var tracer: RouteTracer = RouteTracer.new(_extract, _bounds, segments)
 	for relation: OsmExtract.Relation in _extract.relations.values():
 		if relation.tag("route") == "bus" and relation.tag("network:metadata").is_empty():
-			_add_route(relation, indices)
+			_add_route(relation, indices, tracer)
 
 
 ## Nächster Straßenpunkt: [position, Richtung, Abschnitt] oder leer.
@@ -265,7 +267,9 @@ func _add_bus_stop(id: int, tags: Dictionary, ground: GroundBuilder) -> int:
 	return bus_stops.size() - 1
 
 
-func _add_route(relation: OsmExtract.Relation, indices: Dictionary[int, int]) -> void:
+func _add_route(
+	relation: OsmExtract.Relation, indices: Dictionary[int, int], tracer: RouteTracer
+) -> void:
 	var route: BusRoute = BusRoute.new()
 	route.line = relation.tag("ref")
 	route.name = relation.tag("name")
@@ -279,6 +283,7 @@ func _add_route(relation: OsmExtract.Relation, indices: Dictionary[int, int]) ->
 			route.stops.append(stop)
 	if route.stops.is_empty():
 		return
+	tracer.trace(relation, route)
 	bus_routes.append(route)
 	for stop: int in route.stops:
 		if route.line not in bus_stops[stop].lines:

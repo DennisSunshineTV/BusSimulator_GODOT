@@ -20,24 +20,25 @@ const _TRUNK_HEIGHT: float = 4.0
 ## Kantenlänge eines Kollisionsstücks.
 const _PIECE_SIZE: float = 64.0
 
-var _world: WorldData
 var _index: WorldIndex
 var _terrain: TerrainLayer
 var _roads: RoadLayer
 var _props: PropLayer
+var _gardens: PlotLayer
 var _trees: TreePlacer
+var _cars: CarPlacer
 
 
 func _init(
-	world: WorldData, index: WorldIndex, terrain: TerrainLayer, roads: RoadLayer, props: PropLayer,
-	p_radius: float
+	world: WorldData, index: WorldIndex, plots: PlotIndex, materials: WorldMaterials, p_radius: float
 ) -> void:
-	_world = world
 	_index = index
-	_terrain = terrain
-	_roads = roads
-	_props = props
-	_trees = TreePlacer.new(world, index)
+	_terrain = TerrainLayer.new(world, null, 1, 0.0)
+	_roads = RoadLayer.new(world, index, materials, 0.0)
+	_props = PropLayer.new(world, index, materials, 0.0)
+	_gardens = PlotLayer.new(world, index, plots, materials, 0.0)
+	_trees = TreePlacer.new(world, index, plots)
+	_cars = CarPlacer.new(world, index, plots)
 	radius = p_radius
 	scales_with_quality = false
 
@@ -48,12 +49,15 @@ func build(tile: Vector2i) -> Variant:
 	var surfaces: RoadLayer.Builder = _roads.build_surfaces(tile)
 	var ground: PackedVector3Array = _terrain.build_surface(tile).faces()
 	ground.append_array(surfaces.verge().faces())
+	ground.append_array(_gardens.paving_faces(tile))
 	var road: PackedVector3Array = []
 	for part: SurfaceBuilder in surfaces.paved():
 		road.append_array(part.faces())
 	var structures: SurfaceBuilder = SurfaceBuilder.new()
 	_add_buildings(structures, tile, origin)
 	_add_trunks(structures, tile)
+	_gardens.add_obstacles(structures, tile)
+	CarPlacer.add_obstacles(structures, _cars.place(tile), origin)
 	var obstacles: PackedVector3Array = structures.faces()
 	obstacles.append_array(surfaces.railing().faces())
 	obstacles.append_array(_props.build_site(tile).obstacle_faces())

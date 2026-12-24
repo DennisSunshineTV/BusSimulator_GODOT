@@ -20,12 +20,14 @@ var drive: BusDrive
 var _materials: WorldMaterials = WorldMaterials.new()
 var _library: VegetationLibrary
 var _ground_detail: GroundDetailLayer
+var _plots: PlotIndex
 var _lamp_lights: LampLights = LampLights.new()
 
 
 func prepare(progress: LoadProgress) -> void:
 	progress.report(0.0, "Weltdaten werden gelesen")
 	await _load_data()
+	_plots = PlotIndex.new(data, index)
 	progress.report(_LOAD_SHARE, "Oberflächen werden berechnet")
 	var surfaces: LoadProgress = LoadProgress.new()
 	surfaces.updated.connect(
@@ -42,13 +44,13 @@ func prepare(progress: LoadProgress) -> void:
 		drive = BusDrive.new()
 		drive.mirror_environment = environment_rig.create_plain_environment()
 		add_child(drive)
-		await drive.prepare(data, index, _materials)
+		await drive.prepare(data, index, _plots, _materials)
 		_shelter_bus()
 		drive.menu_requested.connect(_return_to_menu)
 	else:
 		_place_camera()
 	_add_horizon()
-	_ground_detail = GroundDetailLayer.new(data, index)
+	_ground_detail = GroundDetailLayer.new(data, index, _plots)
 	add_child(GrassField.new(data, _materials, _ground_detail))
 	add_child(_lamp_lights)
 	streamer.setup(data.bounds(), _create_layers())
@@ -107,7 +109,8 @@ func _create_layers() -> Array[TileLayer]:
 	middle.replaces = far
 	near.replaces = middle
 	var canopy: CanopyLayer = CanopyLayer.new(data, _library.canopy_material, 12000.0)
-	var far_trees: TreeLayer = TreeLayer.new(data, index, _library, TreeLayer.Stage.IMAGE)
+	var trees: TreePlacer = TreePlacer.new(data, index, _plots)
+	var far_trees: TreeLayer = TreeLayer.new(trees, _library, TreeLayer.Stage.IMAGE)
 	far_trees.replaces = canopy
 	return [
 		far, middle, near, _ground_detail,
@@ -115,9 +118,11 @@ func _create_layers() -> Array[TileLayer]:
 		BuildingLayer.new(data, index, _materials, false, 3500.0),
 		BuildingLayer.new(data, index, _materials, true, 260.0),
 		canopy, far_trees,
-		TreeLayer.new(data, index, _library, TreeLayer.Stage.REDUCED),
-		TreeLayer.new(data, index, _library, TreeLayer.Stage.FULL),
+		TreeLayer.new(trees, _library, TreeLayer.Stage.REDUCED),
+		TreeLayer.new(trees, _library, TreeLayer.Stage.FULL),
 		PropLayer.new(data, index, _materials, 420.0, _lamp_lights),
+		PlotLayer.new(data, index, _plots, _materials, 300.0),
+		CarLayer.new(CarPlacer.new(data, index, _plots), 300.0),
 		PowerLayer.new(data, index, _materials, 3000.0),
 		WaterLayer.new(data, index, _materials.water, 1200.0),
 	]

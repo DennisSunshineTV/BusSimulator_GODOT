@@ -26,7 +26,8 @@ Im Hauptmenü wählst du einen Bus und die Starthaltestelle:
 | Reisebus | 13,1 m | Hochdecker, drei Achsen, 100 km/h |
 
 Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 45 Haltestellen, Gelände nach echtem
-Höhenmodell, Beschilderung und Bewuchs. Klänge, Verkehr und Fahrgäste gibt es noch nicht.
+Höhenmodell, Beschilderung, Bewuchs, eingefriedeten Gärten und parkenden Autos. Klänge,
+fahrenden Verkehr und Fahrgäste gibt es noch nicht.
 
 ## Zeit und Wetter
 

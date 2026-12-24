@@ -83,7 +83,8 @@ static func create(
 	eave: float, verge: float
 ) -> RoofPlan:
 	var plan: RoofPlan = RoofPlan.new()
-	plan.ring = footprint
+	# Eine Kopie, denn die Weltdaten werden von mehreren Threads zugleich gelesen.
+	plan.ring = footprint.duplicate()
 	plan._shape = shape
 	plan._slope = slope
 	plan._max_rise = max_rise
@@ -102,6 +103,15 @@ static func create(
 	else:
 		plan._build_common_roof()
 	return plan
+
+
+## Grundriss mit exakt rechten Winkeln, sofern er fast rechtwinklig ist.
+static func square_footprint(footprint: PackedVector2Array) -> PackedVector2Array:
+	var plan: RoofPlan = RoofPlan.new()
+	plan.ring = footprint.duplicate()
+	plan._axis = plan._main_axis()
+	plan._square_up()
+	return plan.ring
 
 
 ## Kantenrichtung, in der das umschließende Rechteck am kleinsten ist.

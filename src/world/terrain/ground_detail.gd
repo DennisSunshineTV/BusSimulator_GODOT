@@ -32,7 +32,9 @@ func _init(world: WorldData, p_tile: Vector2i) -> void:
 
 
 ## Zeichnet alles ein, was in der Kachel liegt oder aus den Nachbarkacheln hineinragt.
-static func create(world: WorldData, index: WorldIndex, p_tile: Vector2i) -> GroundDetail:
+static func create(
+	world: WorldData, index: WorldIndex, plots: PlotIndex, p_tile: Vector2i
+) -> GroundDetail:
 	var detail: GroundDetail = GroundDetail.new(world, p_tile)
 	var parts: Dictionary[Vector3i, bool] = {}
 	var junctions: Array[RoadJunction] = []
@@ -45,10 +47,7 @@ static func create(world: WorldData, index: WorldIndex, p_tile: Vector2i) -> Gro
 			junctions.append_array(WorldIndex.items(index.junctions, near))
 			buildings.append_array(WorldIndex.items(index.buildings, near))
 	# Erst die Bankette, dann alles Befestigte: Es hat Vorrang.
-	for part: Vector3i in parts:
-		detail._add_road_verges(index.geometries[part.x], part.y, part.z)
-	for junction: RoadJunction in junctions:
-		detail._add_corner_verges(junction)
+	detail._raise_edges(index.ground_level(p_tile))
 	for part: Vector3i in parts:
 		detail._pave_road(index.geometries[part.x], part.y, part.z)
 	for junction: RoadJunction in junctions:
@@ -56,6 +55,9 @@ static func create(world: WorldData, index: WorldIndex, p_tile: Vector2i) -> Gro
 	for building: BuildingData in buildings:
 		for outline: PackedVector2Array in Geometry2D.offset_polygon(building.footprint, _WALL_GAP):
 			detail.fill(outline, Cover.PAVED)
+	for plot: Plot in plots.around(p_tile):
+		for patch: Plot.Patch in plot.patches:
+			detail.fill(patch.corners, Cover.PAVED)
 	return detail
 
 
@@ -140,82 +142,59 @@ func _pave_junction(junction: RoadJunction) -> void:
 			fill(strip, Cover.PAVED)
 
 
-func _add_road_verges(geometry: RoadGeometry, from: int, to: int) -> void:
-	var segment: RoadSegment = geometry.segment
-	if segment.bridge or segment.tunnel:
-		return
-	for side: float in [-1.0, 1.0] as Array[float]:
-		var walk: float = segment.sidewalk_right if side > 0.0 else segment.sidewalk_left
-		var line: PackedVector3Array = []
-		var outward: PackedVector3Array = []
-		var widths: PackedFloat32Array = []
-		for index: int in range(from, to + 1):
-			line.append(geometry.points[index] + geometry.sides[index] * segment.width * 0.5 * side)
-			outward.append(geometry.sides[index] * side)
-			widths.append(walk)
-		_add_verge(line, outward, widths, RoadLayer.verge_width(segment))
-
-
-func _add_corner_verges(junction: RoadJunction) -> void:
-	for number: int in junction.corners.size():
-		var corner: PackedVector3Array = junction.corners[number]
-		if corner.size() < 2:
+## Überträgt die Höhe der sichtbaren Straßenränder. Gehwege zählen mit, weil der Shader
+## zwischen den Feldern mittelt.
+func _raise_edges(level: GroundLevel) -> void:
+	var tops: PackedFloat32Array = []
+	tops.resize(CELLS * CELLS)
+	tops.fill(-INF)
+	_draw_heights(tops, level)
+	for cell: int in tops.size():
+		if tops[cell] == -INF:
 			continue
-		var walks: Vector2 = junction.corner_sidewalks[number]
-		var widths: PackedFloat32Array = []
-		for index: int in corner.size():
-			widths.append(lerpf(walks.x, walks.y, index / (corner.size() - 1.0)))
-		_add_verge(corner, RoadLayer.corner_directions(corner), widths, RoadLayer.ROAD_VERGE)
+		var place: Vector2 = _origin + Vector2(
+			cell % CELLS + 0.5, floori(cell / float(CELLS)) + 0.5
+		) * STEP
+		var lift: float = tops[cell] - _world.surface_height_at(place)
+		data[cell * BYTES + 1] = clampi(roundi(lift * _LIFT_SCALE), 0, 255)
 
 
-## Trägt die abfallende Böschung neben Fahrbahn oder Gehweg ein.
-func _add_verge(
-	line: PackedVector3Array, outward: PackedVector3Array, widths: PackedFloat32Array, verge: float
-) -> void:
-	var has_sidewalk: bool = false
-	for width: float in widths:
-		has_sidewalk = has_sidewalk or width > 0.0
-	for step: int in line.size() - 1:
-		var profile: PackedVector2Array = RoadLayer.edge_profile(widths[step], has_sidewalk, verge)
-		var slope: PackedVector2Array = profile.slice(profile.size() - (2 if has_sidewalk else 3))
-		_add_slope(line[step], line[step + 1], outward[step], outward[step + 1], slope)
+## Zeichnet die Dreiecke in das Raster, jeweils die höchste Fläche gewinnt.
+func _draw_heights(tops: PackedFloat32Array, level: GroundLevel) -> void:
+	var faces: PackedVector3Array = level.faces
+	for index: int in range(0, faces.size(), 3):
+		# Eckpunkte in Feldern; y ist die Höhe.
+		var a: Vector3 = _in_cells(faces[index])
+		var b: Vector3 = _in_cells(faces[index + 1])
+		var c: Vector3 = _in_cells(faces[index + 2])
+		var first_row: int = maxi(0, ceili(minf(a.z, minf(b.z, c.z))))
+		var last_row: int = mini(CELLS - 1, floori(maxf(a.z, maxf(b.z, c.z))))
+		if first_row > last_row or maxf(a.x, maxf(b.x, c.x)) < 0.0 or minf(a.x, minf(b.x, c.x)) > CELLS:
+			continue
+		var area: float = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)
+		if absf(area) < 0.001:
+			continue
+		var slope_x: float = ((b.y - a.y) * (c.z - a.z) - (c.y - a.y) * (b.z - a.z)) / area
+		var slope_z: float = ((c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x)) / area
+		for row: int in range(first_row, last_row + 1):
+			var left: float = INF
+			var right: float = -INF
+			for side: int in 3:
+				var from: Vector3 = a if side == 0 else (b if side == 1 else c)
+				var to: Vector3 = b if side == 0 else (c if side == 1 else a)
+				if (from.z <= row) == (to.z <= row):
+					continue
+				var x: float = from.x + (row - from.z) / (to.z - from.z) * (to.x - from.x)
+				left = minf(left, x)
+				right = maxf(right, x)
+			for column: int in range(maxi(0, ceili(left)), mini(CELLS - 1, floori(right)) + 1):
+				var height: float = a.y + (column - a.x) * slope_x + (row - a.z) * slope_z
+				var cell: int = row * CELLS + column
+				if height > tops[cell]:
+					tops[cell] = height
+				if index >= level.first_bank:
+					data[cell * BYTES] = Cover.VERGE
 
 
-func _add_slope(
-	a: Vector3, b: Vector3, out_a: Vector3, out_b: Vector3, slope: PackedVector2Array
-) -> void:
-	var from: Vector2 = Vector2(a.x, a.z)
-	var to: Vector2 = Vector2(b.x, b.z)
-	var side: Vector2 = Vector2(out_a.x + out_b.x, out_a.z + out_b.z).normalized()
-	var reach: float = slope[-1].x
-	var area: Rect2 = Rect2(from, Vector2.ZERO).expand(to).expand(from + side * reach).expand(
-		to + side * reach
-	)
-	var low: Vector2i = Vector2i(((area.position - _origin) / STEP).floor()).max(Vector2i.ZERO)
-	var high: Vector2i = Vector2i(((area.end - _origin) / STEP).floor()).min(
-		Vector2i(CELLS - 1, CELLS - 1)
-	)
-	var along: Vector2 = to - from
-	var length_squared: float = maxf(along.length_squared(), 0.0001)
-	for row: int in range(low.y, high.y + 1):
-		for column: int in range(low.x, high.x + 1):
-			var place: Vector2 = _origin + Vector2(column + 0.5, row + 0.5) * STEP
-			var share: float = (place - from).dot(along) / length_squared
-			# Etwas Überstand schließt Keile an der Außenseite von Kurven.
-			if share < -0.15 or share > 1.15:
-				continue
-			var out: float = (place - from).dot(side)
-			if out < 0.0 or out > reach:
-				continue
-			var height: float = lerpf(a.y, b.y, clampf(share, 0.0, 1.0)) + _slope_height(slope, out)
-			var lift: float = height - _world.surface_height_at(place)
-			var cell: int = (row * CELLS + column) * BYTES
-			data[cell] = Cover.VERGE
-			data[cell + 1] = maxi(data[cell + 1], clampi(roundi(lift * _LIFT_SCALE), 0, 255))
-
-
-static func _slope_height(slope: PackedVector2Array, out: float) -> float:
-	for index: int in range(1, slope.size()):
-		if out <= slope[index].x:
-			return remap(out, slope[index - 1].x, slope[index].x, slope[index - 1].y, slope[index].y)
-	return slope[-1].y
+func _in_cells(point: Vector3) -> Vector3:
+	return Vector3((point.x - _origin.x) / STEP - 0.5, point.y, (point.z - _origin.y) / STEP - 0.5)

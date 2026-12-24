@@ -6,6 +6,7 @@ const _GOAL: Vector2 = Vector2(-2404.0, 511.0)
 
 static var _world: WorldData
 static var _index: WorldIndex
+static var _plots: PlotIndex
 static var _materials: WorldMaterials
 
 var _drive: BusDrive
@@ -15,6 +16,7 @@ func _setup(which: BusSpec.Id, start: int) -> void:
 	if _world == null:
 		_world = load(WorldData.PATH)
 		_index = WorldIndex.create(_world)
+		_plots = PlotIndex.new(_world, _index)
 		await MaterialLibrary.shared().build(LoadProgress.new(), get_tree())
 		_materials = WorldMaterials.new()
 		_materials.create(_world)
@@ -23,7 +25,7 @@ func _setup(which: BusSpec.Id, start: int) -> void:
 	_drive = BusDrive.new()
 	_drive.mirror_environment = Environment.new()
 	add_child(_drive)
-	await _drive.prepare(_world, _index, _materials)
+	await _drive.prepare(_world, _index, _plots, _materials)
 	_drive.driver.is_enabled = false
 	await _wait_for_ground()
 
@@ -72,6 +74,25 @@ func test_every_bus_stands_clear_at_every_start() -> void:
 		_drive.free()
 
 
+## Im Spiel haben die Bildebenen Grundstücke und Bodenhöhen längst berechnet, wenn der Bus
+## eintrifft. Hier läuft die Zeit schneller als in Wirklichkeit.
+func _survey(path: PackedVector3Array) -> void:
+	var tiles: Array[Vector2i] = []
+	var length: float = 0.0
+	for index: int in range(1, path.size()):
+		length += path[index].distance_to(path[index - 1])
+		var tile: Vector2i = WorldStreamer.tile_of(Vector2(path[index].x, path[index].z))
+		if length < _DRIVE_SECONDS * 14.0 and tile not in tiles:
+			tiles.append(tile)
+	var task: int = WorkerThreadPool.add_group_task(
+		func(number: int) -> void:
+			_plots.around(tiles[number])
+			_index.ground_level(tiles[number]),
+		tiles.size(), 4
+	)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+
+
 func test_every_bus_follows_the_road() -> void:
 	for which: int in BusSpec.KEYS.size():
 		await _setup(which as BusSpec.Id, 3)
@@ -81,6 +102,7 @@ func test_every_bus_follows_the_road() -> void:
 			Vector2(bus.focus().x, bus.focus().z), Vector2(heading.x, heading.z), _GOAL
 		)
 		check(path.size() > 1000, "Weg nach Ochtendung gefunden (%d Punkte)" % path.size())
+		_survey(path)
 		var pilot: Autopilot = Autopilot.new(bus, path)
 		pilot.target_speed = 12.0
 		var off_road: int = 0

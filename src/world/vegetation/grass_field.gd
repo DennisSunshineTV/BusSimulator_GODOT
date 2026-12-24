@@ -78,6 +78,7 @@ func _init(world: WorldData, materials: WorldMaterials, detail: GroundDetailLaye
 		&"height_map": _create_height_map(world),
 		&"ground_map": materials.ground_map,
 		&"detail_map": detail.texture,
+		&"lift_map": detail.texture,
 		&"macro_noise": MacroNoise.shared(),
 		&"height_base": world.height_base,
 		&"map_origin": world.grid_origin,

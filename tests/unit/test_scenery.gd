@@ -7,12 +7,14 @@ const _TILES: Array[Vector2i] = [
 
 static var _world: WorldData
 static var _index: WorldIndex
+static var _plots: PlotIndex
 
 
 func _load_world() -> void:
 	if _world == null:
 		_world = load(WorldData.PATH)
 		_index = WorldIndex.create(_world)
+		_plots = PlotIndex.new(_world, _index)
 
 
 ## Ob die Stelle auf einer Fahrbahn liegt; hinter einem Straßenende zählt nicht.
@@ -28,7 +30,7 @@ func _is_on_road(place: Vector2) -> bool:
 func _plants(tile: Vector2i, parts: int) -> PackedVector2Array:
 	var result: PackedVector2Array = []
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
-	var batches: Dictionary[Vector3i, TreePlacer.Batch] = TreePlacer.new(_world, _index).place(tile, parts)
+	var batches: Dictionary[Vector3i, TreePlacer.Batch] = TreePlacer.new(_world, _index, _plots).place(tile, parts)
 	for key: Vector3i in batches:
 		var buffer: PackedFloat32Array = batches[key].buffer
 		@warning_ignore("integer_division")

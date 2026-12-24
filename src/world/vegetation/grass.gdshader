@@ -29,6 +29,8 @@ uniform sampler2D height_map : filter_nearest, repeat_disable;
 uniform float height_base = 0.0;
 uniform sampler2D ground_map : filter_nearest, repeat_disable;
 uniform sampler2DArray detail_map : filter_nearest, repeat_disable;
+// Dieselbe Textur, zwischen den Feldern gemittelt: Böschungen sind schräg, nicht gestuft.
+uniform sampler2DArray lift_map : filter_linear, repeat_disable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
 uniform sampler2DArray plants : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 // b = eigene Farbe (Blüten).
@@ -80,10 +82,15 @@ vec4 ground_plane(vec2 place) {
 	return vec4(normalize(vec3(-slope.x, map_step, -slope.y)), h00 + dot(slope, part));
 }
 
+// Bedeutung des Felds und Höhe über dem Gelände.
 vec2 detail_at(vec2 place) {
 	ivec2 tile = ivec2(floor(place / TILE_SIZE));
-	ivec2 cell = ivec2(floor((place - vec2(tile) * TILE_SIZE) / DETAIL_STEP));
-	return texelFetch(detail_map, ivec3(cell, (tile.x & 3) + (tile.y & 3) * 4), 0).rg;
+	vec2 inside = place - vec2(tile) * TILE_SIZE;
+	int slot = (tile.x & 3) + (tile.y & 3) * 4;
+	return vec2(
+		texelFetch(detail_map, ivec3(ivec2(floor(inside / DETAIL_STEP)), slot), 0).r,
+		textureLod(lift_map, vec3(inside / TILE_SIZE, float(slot)), 0.0).g
+	);
 }
 
 void vertex() {

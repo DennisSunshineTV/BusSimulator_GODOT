@@ -12,11 +12,13 @@ var texture: Texture2DArray = Texture2DArray.new()
 
 var _world: WorldData
 var _index: WorldIndex
+var _plots: PlotIndex
 
 
-func _init(world: WorldData, index: WorldIndex) -> void:
+func _init(world: WorldData, index: WorldIndex, plots: PlotIndex) -> void:
 	_world = world
 	_index = index
+	_plots = plots
 	radius = _RADIUS
 	scales_with_quality = false
 	priority_factor = 0.5
@@ -32,7 +34,7 @@ func _init(world: WorldData, index: WorldIndex) -> void:
 
 
 func build(tile: Vector2i) -> Variant:
-	return [tile, GroundDetail.create(_world, _index, tile).to_image()]
+	return [tile, GroundDetail.create(_world, _index, _plots, tile).to_image()]
 
 
 func instantiate(data: Variant) -> Node3D:
