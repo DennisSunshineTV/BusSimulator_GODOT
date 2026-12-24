@@ -4,6 +4,7 @@ render_mode cull_disabled;
 // und Grundton; wahlweise mit Projektion aus Weltkoordinaten.
 
 #include "surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 uniform sampler2D albedo_map : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -83,7 +84,7 @@ void fragment() {
 	float cover = snow_cover(up.y, noise.g, ground_weather.z);
 	lay_snow(albedo, roughness, metal, cover);
 	normal = normalize(mix(normal, normalize(up + vec3(noise.r - 0.5, 0.0, noise.g - 0.5) * 0.25), cover * 0.85));
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, dot(normal, cloud_sun.xyz));
 	ROUGHNESS = roughness;
 	METALLIC = metal;
 	SPECULAR = mix(0.4, 0.5, wet);

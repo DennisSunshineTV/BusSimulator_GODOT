@@ -109,6 +109,18 @@ season_state={
 "type": "vec4",
 "value": Vector4(1, 0, 0, 0)
 }
+cloud_shadow={
+"type": "sampler2D",
+"value": ""
+}
+cloud_frame={
+"type": "vec4",
+"value": Vector4(0, 0, 1, 0)
+}
+cloud_sun={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
 town_lights={
 "type": "vec4",
 "value": Vector4(0, 0, 14.6, 0)

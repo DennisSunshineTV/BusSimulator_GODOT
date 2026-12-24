@@ -122,8 +122,8 @@ static func _roofs() -> Array[SurfaceRecipe]:
 static func _ground() -> Array[SurfaceRecipe]:
 	return [
 		_recipe(GRASS, "turf", 2.4, 0.02).with_colors([
-			Color(0.2, 0.19, 0.12), Color(0.26, 0.3, 0.15), Color(0.35, 0.39, 0.2),
-			Color(0.47, 0.5, 0.28), Color(0, 0, 0), Color(0.64, 0.58, 0.39)
+			Color(0.19, 0.2, 0.11), Color(0.24, 0.32, 0.13), Color(0.33, 0.42, 0.18),
+			Color(0.45, 0.53, 0.26), Color(0, 0, 0), Color(0.62, 0.58, 0.37)
 		]).with_turf(19.0, 0.0095, 1.0, 0.1),
 		_recipe(LAWN, "turf", 1.6, 0.015).with_colors([
 			Color(0.2, 0.2, 0.12), Color(0.25, 0.31, 0.15), Color(0.33, 0.39, 0.2),
@@ -235,10 +235,10 @@ static func _sprigs() -> Array[SurfaceRecipe]:
 		SPRIG_FLOWERING, flowering, Color(0.2, 0.29, 0.12), Color(0.34, 0.42, 0.18), twig
 	))
 	list.append(_sprig(
-		SPRIG_SPRUCE, spruce, Color(0.13, 0.19, 0.1), Color(0.25, 0.33, 0.15), Color(0.33, 0.24, 0.18)
+		SPRIG_SPRUCE, spruce, Color(0.18, 0.26, 0.14), Color(0.32, 0.42, 0.2), Color(0.33, 0.24, 0.18)
 	))
 	list.append(_sprig(
-		SPRIG_THUJA, thuja, Color(0.15, 0.22, 0.09), Color(0.32, 0.4, 0.17), Color(0.36, 0.26, 0.17)
+		SPRIG_THUJA, thuja, Color(0.18, 0.27, 0.11), Color(0.35, 0.44, 0.19), Color(0.36, 0.26, 0.17)
 	))
 	return list
 

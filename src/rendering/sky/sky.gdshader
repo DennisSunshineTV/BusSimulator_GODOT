@@ -26,6 +26,8 @@ uniform vec3 cloud_light = vec3(10.0);
 uniform vec3 cloud_ambient = vec3(0.5);
 uniform vec3 cloud_floor = vec3(0.2);
 
+// Weißabgleich; Nebel und Boden sind schon abgeglichen.
+uniform vec3 balance = vec3(1.0);
 uniform vec3 ground_color = vec3(0.1);
 uniform vec3 fog_color = vec3(0.5);
 // Trübung je Meter und Höhe der Dunstschicht.
@@ -221,7 +223,7 @@ void sky() {
 				color += stars(EYEDIR, pixel) * dark * clear * (1.0 - moon);
 			}
 		}
-		color = color * (1.0 - HALF_RES_COLOR.a) + HALF_RES_COLOR.rgb;
+		color = (color * (1.0 - HALF_RES_COLOR.a) + HALF_RES_COLOR.rgb) * balance;
 		float below = smoothstep(-0.03, -0.2, EYEDIR.y);
 		color = mix(color, ground_color, below);
 		float path = fog_height / max(EYEDIR.y, 0.004);

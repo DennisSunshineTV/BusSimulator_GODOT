@@ -4,11 +4,11 @@ extends RefCounted
 ## Spiegelt die Formeln aus [code]scattering.gdshaderinc[/code].
 
 const _PLANET: float = 6371000.0
-const _RAYLEIGH: Vector3 = Vector3(5.8e-6, 13.5e-6, 33.1e-6)
+const _RAYLEIGH: Vector3 = Vector3(6.6e-6, 13.5e-6, 31.0e-6)
 const _MIE: float = 4.0e-6
 const _RAYLEIGH_HEIGHT: float = 8000.0
 const _MIE_HEIGHT: float = 1300.0
-const _OZONE: Vector3 = Vector3(0.0117, 0.0339, 0.0015)
+const _OZONE: Vector3 = Vector3(0.042, 0.032, 0.0032)
 const _TOP: float = 70000.0
 const _STEPS: int = 10
 
@@ -30,6 +30,7 @@ static func transmittance(height: float, cosine: float, turbidity: float) -> Vec
 	)
 	var mie: float = _MIE_HEIGHT * exp(-height / _MIE_HEIGHT) * _chapman(r / _MIE_HEIGHT, cosine)
 	var ozone_path: float = 1.0 / sqrt(1.0 - 0.9922 * maxf(1.0 - cosine * cosine, 0.0))
+	ozone_path = ozone_path if cosine >= 0.0 else 22.64 - ozone_path
 	var depth: Vector3 = (
 		_RAYLEIGH * rayleigh + Vector3.ONE * _MIE * turbidity * 1.1 * mie + _OZONE * ozone_path
 	)

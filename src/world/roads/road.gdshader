@@ -6,6 +6,7 @@ shader_type spatial;
 // COLOR: Staub am linken (r) und rechten (g) Rand, Alter (b), Zufallsbasis (a).
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 #include "res://src/world/roads/pattern.gdshaderinc"
 
 const int STYLE_NONE = 0;
@@ -173,7 +174,7 @@ void fragment() {
 		normal = normalize(mix(normal, normalize(up + vec3(medium.x - 0.5, 0.0, medium.y - 0.5) * 0.35 + relief * 0.3), cover));
 		occlusion = mix(occlusion, 1.0, cover);
 	}
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, dot(normal, cloud_sun.xyz));
 	AO = occlusion;
 	ROUGHNESS = roughness;
 	SPECULAR = mix(0.4, 0.5, wet);

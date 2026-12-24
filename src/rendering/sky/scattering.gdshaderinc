@@ -3,11 +3,12 @@
 // innere Schleife. scattering.gd rechnet auf der CPU mit denselben Formeln.
 
 const float PLANET = 6371000.0;
-const vec3 RAYLEIGH = vec3(5.8e-6, 13.5e-6, 33.1e-6);
+const vec3 RAYLEIGH = vec3(6.6e-6, 13.5e-6, 31.0e-6);
 const float MIE = 4.0e-6;
 const float RAYLEIGH_HEIGHT = 8000.0;
 const float MIE_HEIGHT = 1300.0;
-const vec3 OZONE = vec3(0.0117, 0.0339, 0.0015);
+// Ozon schluckt gelbes und rotes Licht; bei tiefer Sonne wird der Himmel dadurch blau.
+const vec3 OZONE = vec3(0.042, 0.032, 0.0032);
 const float ATMOSPHERE_TOP = 70000.0;
 
 float chapman(float x, float cosine) {
@@ -26,6 +27,7 @@ vec3 light_transmittance(float height, float cosine, float turbidity) {
 	float rayleigh = RAYLEIGH_HEIGHT * exp(-height / RAYLEIGH_HEIGHT) * chapman(r / RAYLEIGH_HEIGHT, cosine);
 	float mie = MIE_HEIGHT * exp(-height / MIE_HEIGHT) * chapman(r / MIE_HEIGHT, cosine);
 	float ozone_path = 1.0 / sqrt(1.0 - 0.9922 * max(1.0 - cosine * cosine, 0.0));
+	ozone_path = cosine >= 0.0 ? ozone_path : 22.64 - ozone_path;
 	return exp(-min(RAYLEIGH * rayleigh + MIE * turbidity * 1.1 * mie + OZONE * ozone_path, vec3(60.0)));
 }
 

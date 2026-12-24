@@ -254,13 +254,22 @@ Längsmaße heißen `station` und zählen in Metern ab der vorderen Stoßstange 
 | `GroundCondition` | Durchnässen, Trocknen, Verschneien; liefert die Haftung |
 | `Scattering` | Lichtstreuung der Luft, in GDScript und Shader mit gleicher Formel |
 | `CloudField` | Wolkenrauschen; die Sonne verdunkelt sich, wenn im Bild eine Wolke davorsteht |
-| `EnvironmentRig` | Überträgt alles auf Sonne, Himmel, Nebel und Belichtung |
+| `CloudShadows` | Karte des Lichts, das die Wolken durchlassen; wandert mit ihnen über die Landschaft |
+| `EnvironmentRig` | Überträgt alles auf Sonne, Himmel, Nebel, Farbabgleich und Belichtung |
 | `Precipitation` | Regen und Schnee um die Kamera, ausgespart unter Dächern (`add_shelter`) |
 | `LampLights` | Verteilt wenige echte Lichter auf die nächsten Laternen |
 | `WiperDrive` | Wischerstellung und Regensensor |
 
 - **Neue Oberfläche im Freien:** `surface.gdshaderinc` einbinden oder `MaterialLibrary.create_weathered()`
   benutzen, sonst bleibt sie bei Regen trocken.
+- **Wolkenschatten:** Die Sonne der Szene ist so weit gedämpft, wie es am Ort der Kamera nötig ist.
+  Jeder Shader im Freien multipliziert seine Farbe mit `cloud_light(ort, einfall)` aus
+  `cloud_light.gdshaderinc` und gleicht damit den Unterschied zu seinem eigenen Ort aus. Die Karte
+  wird nur neu gezeichnet, wenn Sonnenstand oder Bewölkung sich ändern.
+- **Belichtung:** richtet sich nach Sonne und Himmelslicht, halb am Ort der Kamera, halb im Mittel der
+  Umgebung – sonst überstrahlen besonnte Flächen, sobald der Bus im Wolkenschatten steht. Trübes
+  Wetter wird fast ganz ausgeglichen, die Nacht nur zum Teil. `_COLOR_ADAPTATION` nimmt dem warmen
+  Abend- und dem blauen Schattenlicht einen Teil der Farbe, wie es das Auge tut.
 - **Neues Wetter:** Eintrag in `Weather.Kind`, `NAMES` und `create()`.
 
 ## Eingabe
@@ -318,7 +327,6 @@ Belegung in Godots `InputMap`. Stufenlose Aktionen gibt es dort dreifach: gesamt
 
 ## Bekannte Grenzen
 
-- Wolken werfen keine Schattenflecken auf die Landschaft; das Sonnenlicht ändert sich überall zugleich.
 - Die Mondbahn ist nicht geneigt; der Mond steht bis zu 5° neben seinem wahren Ort.
 - Der Autopilot holt vor engen Kurven nicht aus. An zwei schmalen Abzweigungen (Kirchstraße in
   Bassenheim, Stichstraße an der Langenbergstraße) kommt er deshalb nicht durch.

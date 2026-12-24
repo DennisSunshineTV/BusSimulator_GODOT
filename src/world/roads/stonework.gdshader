@@ -5,6 +5,7 @@ shader_type spatial;
 // COLOR: Bauteil / 10 (RoadsideMesher.Stone), Zufallsbasis der Straße, Alter.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 #include "res://src/world/roads/pattern.gdshaderinc"
 
 const int PLATES = 1;
@@ -137,7 +138,7 @@ void fragment() {
 	float cover = snow_cover(up.y, fine.g, ground_weather.z);
 	lay_snow(albedo, roughness, metal, cover);
 	normal = normalize(mix(normal, up, cover * 0.85));
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, dot(normal, cloud_sun.xyz));
 	ROUGHNESS = roughness;
 	AO = 1.0 - joint * 0.5;
 	SPECULAR = mix(0.35, 0.5, wet);

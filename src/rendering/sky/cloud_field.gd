@@ -80,6 +80,11 @@ static func thickness(depth: float) -> float:
 	return lerpf(500.0, 1900.0, depth)
 
 
+## Trübung innerhalb der Wolken je Meter.
+static func extinction(depth: float) -> float:
+	return EXTINCTION * lerpf(0.35, 1.0, depth)
+
+
 ## Anteil des Lichts, der aus [param direction] durch die Wolken zum Ort [param place] kommt.
 func transmittance(
 	place: Vector2, direction: Vector3, cover: float, depth: float, drift: Vector2
@@ -96,7 +101,7 @@ func transmittance(
 		var point: Vector3 = start + direction * length * along
 		var lifted: Vector3 = Vector3(point.x - drift.x, point.y - BASE_HEIGHT, point.z - drift.y)
 		optical += _density(lifted, along, cover)
-	return exp(-optical * length / STEPS * EXTINCTION * lerpf(0.35, 1.0, depth))
+	return exp(-optical * length / STEPS * extinction(depth))
 
 
 func _density(point: Vector3, height: float, cover: float) -> float:

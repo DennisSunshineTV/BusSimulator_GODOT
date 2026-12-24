@@ -4,6 +4,7 @@ render_mode depth_draw_never;
 // CUSTOM0: halbe Länge, halbe Breite, Art (CourtData.Kind).
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 const int SOCCER = 0;
 const int TENNIS = 1;
@@ -81,7 +82,7 @@ void fragment() {
 	vec3 albedo = vec3(0.72, 0.72, 0.7);
 	float roughness = 0.85;
 	soak(albedo, roughness, 0.4, ground_weather.x);
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, dot(world_normal, cloud_sun.xyz));
 	ROUGHNESS = roughness;
 	ALPHA = paint * mix(0.45, 0.95, smoothstep(0.25, 0.55, worn)) * (1.0 - smoothstep(0.02, 0.3, ground_weather.z));
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_normal, 0.0)).xyz);

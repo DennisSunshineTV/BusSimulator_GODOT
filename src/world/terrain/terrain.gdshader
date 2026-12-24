@@ -5,6 +5,7 @@ shader_type spatial;
 // COLOR.a unter 1 hält Ufer feucht.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 #include "ground_tone.gdshaderinc"
 #include "res://src/world/fields/fields.gdshaderinc"
 
@@ -244,9 +245,9 @@ void fragment() {
 	lay_snow(color, roughness, metallic, cover);
 	vec3 drift = vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.3 * (1.0 - far);
 	normal = normalize(mix(normal, normalize(up + drift), cover * 0.9));
-	ALBEDO = color;
+	ALBEDO = color * cloud_light(world_position, dot(normal, cloud_sun.xyz));
 	AO = mix(orm.r, 1.0, cover);
 	ROUGHNESS = roughness;
-	SPECULAR = mix(0.25, 0.4, ground_weather.x);
+	SPECULAR = mix(0.25, mix(0.4, 0.12, grassy), ground_weather.x);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }

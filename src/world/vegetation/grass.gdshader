@@ -5,6 +5,7 @@ render_mode cull_disabled;
 
 #include "wind.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 #include "res://src/world/terrain/ground_tone.gdshaderinc"
 #include "res://src/world/fields/fields.gdshaderinc"
 
@@ -200,6 +201,7 @@ void vertex() {
 	if (kind == FERN) {
 		color = mix(color, vec3(1.5, 0.62, 0.3), max(season_state.z, season_state.y * 0.7));
 	}
+	color *= cloud_light(vec3(place.x, root.y, place.y), cloud_sun.y);
 	tint = color * mix(1.0, 0.75, ground_weather.x);
 	brightness = mix(1.0, 0.75, ground_weather.x);
 	plant = float(kind);

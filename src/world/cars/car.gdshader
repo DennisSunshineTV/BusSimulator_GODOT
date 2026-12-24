@@ -4,6 +4,7 @@ render_mode cull_back;
 // CUSTOM0: Rauheit, Metallanteil, Leuchtenart (1 Scheinwerfer, 2 Rückleuchte); deren UV in Metern.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 const float HEADLAMP = 1.0;
 const float TAIL_LAMP = 2.0;
@@ -53,7 +54,7 @@ void fragment() {
 	roughness = mix(roughness, 0.12, ground_weather.x * 0.6 * step(0.1, roughness));
 	float cover = snow_cover(up.y + 0.1, weather_hash(floor(world_position.xz * 9.0)) * 0.3, ground_weather.z);
 	lay_snow(albedo, roughness, metallic, cover);
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, 0.5);
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
 	CLEARCOAT = is_paint ? 1.0 - cover : 0.0;

@@ -6,6 +6,7 @@ render_mode cull_disabled;
 #include "wind.gdshaderinc"
 #include "tree_fade.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 uniform sampler2D leaves : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D leaf_normals : hint_normal, filter_linear_mipmap, repeat_disable;
@@ -18,6 +19,7 @@ uniform bool is_deciduous = true;
 varying vec3 crown_normal;
 varying vec3 variation;
 varying flat vec2 presence;
+varying flat float sunlit;
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
@@ -31,6 +33,7 @@ void vertex() {
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(moved, 1.0)).xyz;
 	crown_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	variation = INSTANCE_CUSTOM.rgb;
+	sunlit = cloud_light(root, 0.5);
 }
 
 void fragment() {
@@ -55,7 +58,7 @@ void fragment() {
 		float tone = dot(leaf.rgb, vec3(0.3, 0.6, 0.1)) * 6.5;
 		color = mix(color, autumn * tone, turned * (1.0 - wood));
 	}
-	color *= mix(variation, vec3(1.0), wood);
+	color *= mix(variation, vec3(1.0), wood) * sunlit;
 	color *= mix(1.0, 0.72, ground_weather.x);
 
 	vec3 shape = normalize(crown_normal);

@@ -2,6 +2,7 @@ shader_type spatial;
 // Landschaft außerhalb des Spielgebiets: Feld-, Wiesen- und Waldflächen aus der Ferne.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
 // Farben der Feldfrüchte, siehe CropTable.
@@ -48,6 +49,7 @@ void fragment() {
 	color *= mix(0.75, 1.2, texture(macro_noise, world_position.xz / 700.0).r);
 	color *= mix(1.0, 0.7, ground_weather.x);
 	ALBEDO = mix(color, SNOW_COLOR, ground_weather.z * (is_forest ? 0.25 : 0.92));
+	ALBEDO *= cloud_light(world_position, cloud_sun.y);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.1;
 }

@@ -17,6 +17,8 @@ const _CAMERA_HEIGHT: float = 200.0
 ## Abstand der aufwendigen Lichtberechnung; dazwischen wird weich nachgeführt.
 const _SAMPLE_SECONDS: float = 0.12
 const _FOLLOW_RATE: float = 1.6
+## So weit gleicht das Auge die Farbe des Tageslichts aus; Abendlicht bleibt warm, aber nicht einfarbig.
+const _COLOR_ADAPTATION: float = 0.32
 
 ## Mittlere Leuchtdichte des Himmels über der Szene.
 var ambient: Vector3 = Vector3.ONE
@@ -31,6 +33,7 @@ var _environment: Environment
 ## Umgebungen der Spiegel; sie folgen Nebel und Himmel des Hauptbilds.
 var _plain: Array[Environment] = []
 var _precipitation: Precipitation = Precipitation.new()
+var _cloud_shadows: CloudShadows = CloudShadows.new()
 var _age: float = INF
 var _cloud_gap: float = 1.0
 var _wanted_gap: float = 1.0
@@ -48,6 +51,7 @@ func _ready() -> void:
 	_sky.set_shader_parameter(&"cloud_detail", field.detail)
 	_environment.sky.sky_material = _sky
 	add_child(_precipitation)
+	add_child(_cloud_shadows)
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
 	refresh()
@@ -142,29 +146,62 @@ func _apply_light() -> void:
 	var color: Vector3 = _sun_transmittance if is_day else moon_color
 	var strongest: float = maxf(color.x, maxf(color.y, color.z))
 	var energy: float = (_SUN_ENERGY * strongest * disc) if is_day else _MOON_ENERGY * moon
-	energy *= _cloud_gap * haze_gap
+	# Ganz erlischt die Sonne nicht: Vielleicht scheint sie anderswo auf die Landschaft.
+	var gap: float = maxf(_cloud_gap, 0.02)
+	energy *= gap * haze_gap
 	color /= maxf(strongest, 1e-6)
 	sunshine = energy
 	var up: Vector3 = Vector3.FORWARD if absf(source.y) > 0.999 else Vector3.UP
 	_sun.basis = Basis.looking_at(-source, up)
-	_sun.light_color = Color(color.x, color.y, color.z).linear_to_srgb()
-	_sun.light_energy = energy
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	_cloud_shadows.update(
+		source, weather, Atmosphere.cloud_drift,
+		camera.global_position if camera != null else Vector3.ZERO, gap,
+		_luminance(color) * energy / gap / maxf(_luminance(ambient), 1e-4)
+	)
+	var balance: Vector3 = _color_balance(ambient + color * energy * 0.4)
+	var tint: Vector3 = color * balance
+	var tint_peak: float = maxf(tint.x, maxf(tint.y, tint.z))
+	_sun.light_color = Color(tint.x / tint_peak, tint.y / tint_peak, tint.z / tint_peak).linear_to_srgb()
+	_sun.light_energy = energy * tint_peak
 	_sun.visible = energy > 0.0004
 	# Hinter dünnen Wolken wird die Lichtquelle größer und die Schatten weicher.
 	_sun.light_angular_distance = lerpf(2.5, 0.53, _cloud_gap)
 
 	var received: Vector3 = ambient + color * energy * maxf(source.y, 0.0)
+	_sky.set_shader_parameter(&"balance", balance)
 	_apply_sky(clear, below, received, moon)
-	_apply_fog(received, haze)
-	_precipitation.set_light(ambient, color * energy, source)
-	var brightness: float = _luminance(ambient) + 0.35 * energy * maxf(source.y, 0.0)
+	_apply_fog(received * balance, ambient * balance, haze)
+	_precipitation.set_light(ambient * balance, tint * energy, source)
+	# Auch bei tiefer Sonne stehen Wände in vollem Licht.
+	var brightness: float = _luminance(ambient) + energy * (0.3 + 0.7 * maxf(source.y, 0.0)) * _usual_gap() / gap
 	_environment.tonemap_exposure = clampf(_exposure_for(brightness), 0.85, 3.8)
+
+
+## Lichtdurchlass, auf den sich das Auge einstellt: halb der Ort der Kamera, halb die Umgebung, denn
+## im Blickfeld liegen besonnte und beschattete Flächen zugleich.
+func _usual_gap() -> float:
+	var region: float = lerpf(1.0, 0.0, smoothstep(0.1, 1.0, Atmosphere.weather.cloud_cover))
+	return lerpf(_cloud_gap, region, 0.5)
 
 
 ## Das Auge gleicht trübes Wetter fast ganz aus, die Nacht nur zum Teil.
 static func _exposure_for(brightness: float) -> float:
-	var lack: float = 1.5 / maxf(brightness, 0.0005)
-	return sqrt(lack) if lack < 4.0 else 2.0 * pow(lack / 4.0, 0.14)
+	const NOON: float = 3.1
+	const DUSK: float = 0.45
+	var by_day: float = 1.08 * pow(NOON / maxf(brightness, DUSK), 0.62)
+	return by_day * pow(DUSK / clampf(brightness, 0.0005, DUSK), 0.015)
+
+
+## Weißabgleich für [param light]; erhält dessen Helligkeit. Nachts bleibt die Farbe, wie sie ist.
+func _color_balance(light: Vector3) -> Vector3:
+	var share: float = _COLOR_ADAPTATION * smoothstep(-0.03, 0.02, _to_sun.y)
+	var level: float = maxf(_luminance(light), 1e-5)
+	var wanted: Vector3 = Vector3(
+		pow(level / maxf(light.x, 1e-5), share), pow(level / maxf(light.y, 1e-5), share),
+		pow(level / maxf(light.z, 1e-5), share)
+	)
+	return wanted * level / maxf(_luminance(wanted * light), 1e-5)
 
 
 static func _luminance(color: Vector3) -> float:
@@ -194,18 +231,18 @@ func _apply_sky(clear: Vector3, below: Vector3, received: Vector3, moon: float) 
 	_sky.set_shader_parameter(&"cloud_ambient", clear)
 	_sky.set_shader_parameter(&"cloud_floor", below)
 	var albedo: Vector3 = Vector3(0.1, 0.11, 0.07).lerp(Vector3.ONE * 0.6, Atmosphere.ground.snow)
-	_sky.set_shader_parameter(&"ground_color", received * albedo)
+	_sky.set_shader_parameter(&"ground_color", received * albedo * _color_balance(received))
 	_sky.set_shader_parameter(&"fog_height", weather.haze_height)
 
 
-func _apply_fog(received: Vector3, haze: float) -> void:
+func _apply_fog(received: Vector3, shade: Vector3, haze: float) -> void:
 	var weather: Weather = Atmosphere.weather
 	var thick: float = smoothstep(0.0004, 0.004, haze)
-	var fog: Vector3 = received.lerp(ambient, 0.35) * lerpf(0.8, 0.95, thick)
+	var fog: Vector3 = received.lerp(shade, 0.35) * lerpf(0.8, 0.95, thick)
 	var density: float = haze
 	if _environment.volumetric_fog_enabled:
 		# Im Nahbereich übernimmt der räumliche Nebel einen Teil der Trübung.
-		_environment.volumetric_fog_density = maxf(0.0007, haze * 0.4)
+		_environment.volumetric_fog_density = maxf(0.00012, haze * 0.4)
 		_environment.volumetric_fog_ambient_inject = lerpf(0.3, 1.0, thick)
 		density *= lerpf(1.0, 0.62, thick)
 	for target: Environment in [_environment] + _plain:

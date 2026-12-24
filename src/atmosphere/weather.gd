@@ -17,7 +17,7 @@ var cloud_depth: float = 0.3
 var rain: float = 0.0
 var snowfall: float = 0.0
 ## Sichtweite in Metern.
-var visibility: float = 28000.0
+var visibility: float = 45000.0
 ## Höhe der Dunstschicht in Metern.
 var haze_height: float = 900.0
 var wind: float = 2.8
@@ -30,6 +30,7 @@ static func create(kind: Kind) -> Weather:
 	match kind:
 		Kind.CLEAR:
 			weather.cloud_cover = 0.12
+			weather.visibility = 55000.0
 			weather.cloud_depth = 0.15
 			weather.temperature_shift = 2.0
 		Kind.FAIR:
@@ -39,7 +40,7 @@ static func create(kind: Kind) -> Weather:
 		Kind.OVERCAST:
 			weather.cloud_cover = 0.97
 			weather.cloud_depth = 0.6
-			weather.visibility = 14000.0
+			weather.visibility = 18000.0
 			weather.temperature_shift = -1.5
 		Kind.RAIN:
 			weather.cloud_cover = 1.0

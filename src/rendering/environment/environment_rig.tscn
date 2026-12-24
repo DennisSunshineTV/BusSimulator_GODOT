@@ -13,6 +13,7 @@ sky = SubResource("sky")
 ambient_light_source = 3
 reflected_light_source = 2
 tonemap_mode = 4
+tonemap_agx_contrast = 1.32
 ssao_radius = 1.4
 ssao_intensity = 2.2
 ssil_radius = 4.0

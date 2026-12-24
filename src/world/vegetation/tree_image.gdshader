@@ -5,6 +5,7 @@ render_mode cull_disabled;
 
 #include "tree_fade.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 const int KINDS = 32;
 const float VIEWS = 8.0;
@@ -20,6 +21,7 @@ varying flat vec3 variation;
 varying flat vec2 presence;
 varying flat vec4 turning;
 varying flat float chance;
+varying flat float sunlit;
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
@@ -47,6 +49,7 @@ void vertex() {
 	variation = INSTANCE_CUSTOM.rgb;
 	turning = vec4(right, 0.0);
 	chance = fract(root.x * 0.137 + root.z * 0.311);
+	sunlit = cloud_light(root, 0.5);
 }
 
 vec2 cell_uv(vec2 uv, float view, float is_bare) {
@@ -80,7 +83,7 @@ void fragment() {
 	vec3 toward = vec3(-right.z, 0.0, right.x);
 	vec3 normal = normalize(right * bump.x + vec3(0.0, bump.y, 0.0) + toward * bump.z);
 
-	vec3 color = image.rgb * variation;
+	vec3 color = image.rgb * variation * sunlit;
 	if (is_deciduous && is_bare < 0.5) {
 		float turned = clamp(season_state.y * 1.4 - chance * 0.4, 0.0, 1.0);
 		vec3 autumn = mix(vec3(0.62, 0.38, 0.05), vec3(0.5, 0.15, 0.03), fract(chance * 7.0));

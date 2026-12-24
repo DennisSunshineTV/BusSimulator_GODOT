@@ -21,8 +21,8 @@ vec3 ground_tone(int kind, vec2 broad, vec2 medium) {
 	vec3 tone = shade * mix(vec3(1.0), vec3(1.07, 1.0, 0.86), broad.g * 0.7);
 	if (kind == GROUND_MEADOW || kind == GROUND_LAWN) {
 		// Trockene, gelbliche Stellen wechseln mit sattem Grün.
-		float dry = smoothstep(0.4, 0.72, medium.g * 0.6 + broad.g * 0.4);
-		vec3 patchy = mix(vec3(0.78, 0.98, 0.76), vec3(1.16, 1.09, 0.86), dry);
+		float dry = smoothstep(0.44, 0.76, medium.g * 0.6 + broad.g * 0.4);
+		vec3 patchy = mix(vec3(0.76, 1.0, 0.7), vec3(1.14, 1.12, 0.84), dry);
 		tone *= mix(vec3(1.0), patchy, kind == GROUND_MEADOW ? 0.9 : 0.5);
 		// Frisches Maigrün.
 		tone *= mix(vec3(1.0), vec3(0.76, 1.1, 0.66), season_state.w);

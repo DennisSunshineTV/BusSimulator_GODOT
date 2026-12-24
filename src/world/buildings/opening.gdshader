@@ -6,6 +6,7 @@ shader_type spatial;
 
 #include "res://src/world/buildings/room.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 const int WINDOW = 0;
 const int DOOR = 1;
@@ -303,7 +304,7 @@ void fragment() {
 		lay_snow(albedo, roughness, metallic, cover);
 		emission *= 1.0 - cover;
 	}
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, dot(normal, cloud_sun.xyz));
 	EMISSION = emission;
 	ROUGHNESS = roughness;
 	METALLIC = metallic;

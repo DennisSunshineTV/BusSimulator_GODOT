@@ -5,6 +5,7 @@ shader_type spatial;
 // Die Nachkommastelle des Baustoffs trägt das Alter: -0.4 frisch gestrichen, +0.4 verwittert.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
+#include "res://src/rendering/sky/cloud_light.gdshaderinc"
 
 const int LAYER_COUNT = 11;
 const int PLASTER = 0;
@@ -118,7 +119,7 @@ void fragment() {
 	float cover = snow_cover(normal.y + 0.12, clamp(noise.g * 0.6 + (1.0 - orm.r) * 0.5, 0.0, 1.0), ground_weather.z);
 	lay_snow(albedo, roughness, metallic, cover);
 	relief = normalize(mix(relief, normal, cover * 0.8));
-	ALBEDO = albedo;
+	ALBEDO = albedo * cloud_light(world_position, dot(relief, cloud_sun.xyz));
 	AO = mix(orm.r, 1.0, cover);
 	ROUGHNESS = roughness;
 	METALLIC = metallic;

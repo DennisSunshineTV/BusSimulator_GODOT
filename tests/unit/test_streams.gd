@@ -19,18 +19,18 @@ func _load_world() -> void:
 func test_water_runs_downhill() -> void:
 	const STEEPEST_RISE: float = 0.03
 	_load_world()
-	var length: float = 0.0
-	var rising: float = 0.0
+	var fall: float = 0.0
+	var climb: float = 0.0
 	var steepest: float = 0.0
 	for stream: LinearFeature in _streams:
 		for step: int in range(1, stream.points.size()):
 			var part: Vector3 = stream.points[step] - stream.points[step - 1]
 			var run: float = maxf(Vector2(part.x, part.z).length(), 0.1)
-			length += run
-			rising += run if part.y > 0.01 else 0.0
+			fall += maxf(-part.y, 0.0)
+			climb += maxf(part.y, 0.0)
 			steepest = maxf(steepest, part.y / run)
 	check(_streams.size() > 20, "Bäche vorhanden: %d" % _streams.size())
-	check(rising / length < 0.25, "Bäche steigen auf %.1f %% ihrer Länge an" % (rising / length * 100.0))
+	check(climb < fall * 0.25, "Bäche fallen %.0f m und steigen %.0f m" % [fall, climb])
 	check(steepest < STEEPEST_RISE, "steilster Anstieg %.2f" % steepest)
 
 
