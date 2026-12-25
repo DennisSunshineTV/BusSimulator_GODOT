@@ -12,6 +12,7 @@ var is_enabled: bool = true:
 		if not value and bus != null:
 			bus.controls.throttle = 0.0
 			bus.controls.steering = 0.0
+			bus.controls.horn = false
 			for filter: AxisFilter in [_steering, _throttle, _brake] as Array[AxisFilter]:
 				filter.reset()
 
@@ -38,6 +39,7 @@ func _physics_process(delta: float) -> void:
 	if not is_enabled or bus == null:
 		return
 	var controls: BusControls = bus.controls
+	controls.horn = Input.is_action_pressed(InputActions.HORN)
 	var throttle: Vector2 = ControlTuning.read_one(InputActions.THROTTLE)
 	var brake: Vector2 = ControlTuning.read_one(InputActions.BRAKE)
 	var steer: Vector2 = ControlTuning.read(InputActions.STEER_LEFT, InputActions.STEER_RIGHT)

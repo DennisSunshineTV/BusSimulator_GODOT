@@ -1,7 +1,7 @@
 # Bus-Simulator Ochtendung – Bassenheim
 
 Realistischer 3D-Bus-Simulator mit Godot 4.8. Die Spielwelt wird aus OpenStreetMap-Daten
-der Orte Ochtendung und Bassenheim erzeugt. Alle Modelle und Texturen erzeugt das
+der Orte Ochtendung und Bassenheim erzeugt. Alle Modelle, Texturen und Klänge erzeugt das
 Projekt selbst; es enthält keine fremden Assets oder Plugins.
 
 ## Stand
@@ -15,6 +15,7 @@ Projekt selbst; es enthält keine fremden Assets oder Plugins.
 | 5 | Tageszeit und Wetter | fertig |
 | 6 | Linienbetrieb, Fahrgäste und Oberfläche | fertig |
 | 7 | Qualitätssicherung | fertig |
+| Erweiterung | Ton | fertig |
 
 Vier Busse stehen zur Wahl, drei davon mit und ohne die hinterste Tür:
 
@@ -32,7 +33,7 @@ Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 46 Haltestellen mit Wartepla
 Höhenmodell, geflickten Straßen mit Bordsteinen und Gehwegen, Beschilderung, Bewuchs, Feldern im
 Jahreslauf, eingefriedeten Gärten, Betriebshöfen, Parkplätzen, Läden, Spiel- und Sportplätzen,
 Friedhöfen, Bächen und Teichen. Dahinter reicht die echte Landschaft bis zum Horizont, ist aber nicht
-befahrbar: Straßen aus dem Gebiet hinaus sind gesperrt. Klänge und fahrenden Verkehr gibt es nicht.
+befahrbar: Straßen aus dem Gebiet hinaus sind gesperrt. Fahrenden Verkehr gibt es nicht.
 
 ## Linienbetrieb
 
@@ -82,6 +83,16 @@ Straßen werden allmählich nass, bilden Pfützen, verschneien und trocknen wied
 sinkt mit: trocken 100 %, nass 74 %, bei stehendem Wasser 62 %, verschneit 36 %. Abblendlicht und Scheibenwischer
 arbeiten automatisch, bis du sie von Hand schaltest.
 
+## Ton
+
+Du hörst Motor, Reifen, Bremsen, Druckluft, Türen und Schalter, dazu Regen, Wind, Vögel, Grillen, Bäche,
+die Autobahn und die Glocken der Pfarrkirchen. Im Bus klingt die Außenwelt gedämpft; offene Türen
+lassen sie herein. Nach einem Gong sagt eine Stimme die nächste Haltestelle an. Sie kommt von
+Windows; ist dort keine deutsche Stimme installiert, bleibt es beim Gong.
+
+In den Einstellungen stellst du unter „Ton“ die Lautstärke von Bus, Umgebung, Ansagen und Menü getrennt ein,
+schaltest die Ansagen ab und legst fest, ob das Spiel im Hintergrund verstummt.
+
 ## Starten
 
 `project.godot` mit Godot 4.8 öffnen und F5 drücken. Voraussetzung ist eine
@@ -110,6 +121,7 @@ schneller. Die Standardbelegung:
 | L / I | Abblendlicht / Innenlicht |
 | V | Scheibenwischer: Automatik, aus, Intervall, langsam, schnell |
 | K | Absenken an der Haltestelle |
+| G | Hupe |
 | T, 1–5 | Alle Türen, einzelne Tür |
 | C | Fahrersicht / Außenansicht |
 | M | Karte vergrößern |

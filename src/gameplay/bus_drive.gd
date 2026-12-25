@@ -59,6 +59,7 @@ func prepare(
 	bus.place(_start_anchors())
 	if duty != null:
 		add_child(duty)
+	add_child(BusSounds.create(bus))
 
 	var layers: Array[TileLayer] = [
 		CollisionLayer.new(world, index, plots, materials, _COLLISION_RADIUS),
@@ -92,6 +93,11 @@ func prepare(
 	report_screen.free_drive_requested.connect(end_duty)
 	report_screen.menu_requested.connect(menu_requested.emit)
 	Bindings.gamepad_lost.connect(_on_gamepad_lost)
+
+
+## Klänge für den gewählten Bus samt Ansagen und Fahrgästen.
+static func needed_sounds() -> Array[StringName]:
+	return BusSounds.needed(BusSpec.create(GameSession.bus)) + Announcer.SOUNDS + CabinSounds.SOUNDS
 
 
 func _apply_profile(profile: GraphicsProfile) -> void:

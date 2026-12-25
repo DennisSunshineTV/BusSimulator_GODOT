@@ -12,6 +12,8 @@ const _UPDATE_SECONDS: float = 0.5
 var trip: Trip
 var service: LineService
 var passengers: Passengers
+var announcer: Announcer
+var cabin_sounds: CabinSounds
 
 var _bus: Bus
 var _world: WorldData
@@ -26,6 +28,10 @@ static func create(bus: Bus, world: WorldData, index: WorldIndex) -> LineDuty:
 	duty._bus = bus
 	duty._world = world
 	duty._index = index
+	duty.announcer = Announcer.create(bus)
+	duty.add_child(duty.announcer)
+	duty.cabin_sounds = CabinSounds.create(bus)
+	duty.add_child(duty.cabin_sounds)
 	return duty
 
 
@@ -48,6 +54,8 @@ func begin(p_trip: Trip) -> void:
 	passengers = Passengers.create(service, _world, _index, _stock)
 	passengers.notice.connect(notice.emit)
 	add_child(passengers)
+	announcer.follow(service)
+	cabin_sounds.follow(passengers)
 	_bus.equipment.route_info = RouteInfo.new()
 	_update_info()
 

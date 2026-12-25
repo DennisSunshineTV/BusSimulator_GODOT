@@ -4,12 +4,13 @@ extends CanvasLayer
 
 signal closed
 
-enum Page { GRAPHICS, INTERFACE, KEYS, DRIVING, LOOK }
+enum Page { GRAPHICS, SOUND, INTERFACE, KEYS, DRIVING, LOOK }
 
 const _EXTENT: Vector2 = Vector2(1500.0, 920.0)
 const _SIDE_WIDTH: float = 290.0
 const _TITLES: Dictionary[Page, String] = {
 	Page.GRAPHICS: "Grafik",
+	Page.SOUND: "Ton",
 	Page.INTERFACE: "Anzeige",
 	Page.KEYS: "Tastenbelegung",
 	Page.DRIVING: "Lenkung und Pedale",
@@ -96,6 +97,7 @@ func _build_pages(halves: HBoxContainer) -> void:
 	_title = UiStyle.label("", 28, UiStyle.TEXT, UiStyle.Weight.LIGHT)
 	column.add_child(_title)
 	_add_page(column, Page.GRAPHICS, _create_rows(SettingKeys.GRAPHICS, Page.GRAPHICS))
+	_add_page(column, Page.SOUND, _create_rows(SettingKeys.SOUND, Page.SOUND))
 	_add_page(column, Page.INTERFACE, _create_rows(SettingKeys.INTERFACE, Page.INTERFACE))
 	_add_page(column, Page.KEYS, table)
 	_focus[Page.KEYS] = table.first_button
@@ -180,6 +182,8 @@ func _restore() -> void:
 	match _current:
 		Page.GRAPHICS:
 			Settings.reset(SettingKeys.GRAPHICS)
+		Page.SOUND:
+			Settings.reset(SettingKeys.SOUND)
 		Page.INTERFACE:
 			Settings.reset(SettingKeys.INTERFACE)
 		Page.KEYS:

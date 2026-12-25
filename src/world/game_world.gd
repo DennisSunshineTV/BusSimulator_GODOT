@@ -33,6 +33,7 @@ var _outskirts: WorldStreamer
 
 func prepare(progress: LoadProgress) -> void:
 	progress.report(0.0, "Weltdaten werden gelesen")
+	_prepare_sounds()
 	await _load_data()
 	_plots = index.plots
 	_views = WorldViews.new(data)
@@ -52,6 +53,7 @@ func prepare(progress: LoadProgress) -> void:
 	MaterialLibrary.shared().release_images()
 	if GameSession.is_driving:
 		progress.report(_MATERIAL_SHARE, "Bus wird bereitgestellt")
+		await SoundLibrary.build(BusDrive.needed_sounds(), get_tree())
 		drive = BusDrive.new()
 		drive.mirror_environment = environment_rig.create_plain_environment()
 		add_child(drive)
@@ -65,6 +67,7 @@ func prepare(progress: LoadProgress) -> void:
 	add_child(Surroundings.create(_surroundings, _materials, _library.canopy_material, _lamp_heads()))
 	_ground_detail = GroundDetailLayer.new(data, index, _plots)
 	add_child(GrassField.new(data, _materials, _ground_detail))
+	add_child(Ambience.create(data, _surroundings.outskirts))
 	add_child(_lamp_lights)
 	_shelter_lights.mounting_height = 2.4
 	_shelter_lights.pool_share = 0.15
@@ -90,6 +93,12 @@ func prepare(progress: LoadProgress) -> void:
 	if drive != null:
 		drive.begin()
 	Atmosphere.is_running = not LaunchOptions.current().is_automated()
+
+
+## Die Klänge entstehen nebenher; warten muss nur, wer sie braucht.
+func _prepare_sounds() -> void:
+	if GameSession.is_driving:
+		SoundLibrary.request(BusDrive.needed_sounds())
 
 
 func _process(_delta: float) -> void:

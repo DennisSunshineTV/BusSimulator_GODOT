@@ -42,6 +42,7 @@ const GEAR_REVERSE: StringName = &"bus_gear_reverse"
 const INDICATOR_LEFT: StringName = &"bus_indicator_left"
 const INDICATOR_RIGHT: StringName = &"bus_indicator_right"
 const HAZARD: StringName = &"bus_hazard"
+const HORN: StringName = &"bus_horn"
 const LOW_BEAM: StringName = &"bus_low_beam"
 const CABIN_LIGHT: StringName = &"bus_cabin_light"
 const WIPERS: StringName = &"bus_wipers"
@@ -137,6 +138,7 @@ static func _create() -> Array[InputAction]:
 		list, HAZARD, "Warnblinker", InputAction.Group.EQUIPMENT, KEY_H,
 		InputBinding.pad(JOY_BUTTON_BACK)
 	)
+	_add(list, HORN, "Hupe", InputAction.Group.EQUIPMENT, KEY_G)
 	_add(
 		list, LOW_BEAM, "Abblendlicht", InputAction.Group.EQUIPMENT, KEY_L,
 		InputBinding.pad(JOY_BUTTON_LEFT_STICK)

@@ -41,6 +41,8 @@ var load_share: float = 0.0
 var energy: float = 0.92
 ## Masse des Busses mit Fahrgästen in kg.
 var mass: float
+## Wirkung der Dauerbremse von 0 bis 1.
+var retarder: float = 0.0
 
 var _spec: BusSpec
 var _throttle: float = 0.0
@@ -124,13 +126,15 @@ func _use_energy(delta: float) -> void:
 
 ## Dauerbremse: Bergab hält sie das Tempo, bei dem der Fahrer vom Fahrpedal gegangen ist.
 func _retarder_torque(speed: float, climb: float) -> float:
+	retarder = 0.0
 	if not _spec.has_retarder or _throttle > 0.02:
 		_coasting_speed = speed
 		return 0.0
 	_coasting_speed = minf(_coasting_speed, speed)
 	if climb > _DOWNHILL.x or speed < _RETARDER_SPEED:
 		return 0.0
-	return clampf((speed - _coasting_speed) * 1.5, 0.0, 1.0) * _RETARDER_DECELERATION * mass * _spec.wheel_radius
+	retarder = clampf((speed - _coasting_speed) * 1.5, 0.0, 1.0)
+	return retarder * _RETARDER_DECELERATION * mass * _spec.wheel_radius
 
 
 func _diesel_torque(wheel_speed: float, climb: float, is_held: bool, delta: float) -> float:

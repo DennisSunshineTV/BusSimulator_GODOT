@@ -47,6 +47,7 @@ func prepare(progress: LoadProgress) -> void:
 	if not Atmosphere.is_time_fixed:
 		Atmosphere.apply_settings()
 	environment_rig.refresh()
+	add_child(Ambience.create(null, null))
 	_build_interface()
 	_show_choice()
 	column.focus_start()
@@ -115,6 +116,8 @@ func _show_choice() -> void:
 		GameSession.departure = trip.departure
 		if not Atmosphere.is_time_fixed:
 			Atmosphere.hours = trip.departure / 60.0
+	# Bis der Spieler losfährt, sind die Klänge seines Busses meist schon fertig.
+	SoundLibrary.request(BusDrive.needed_sounds())
 	_showroom.show_bus(GameSession.bus, route.line, route.destination)
 	column.refresh()
 

@@ -13,6 +13,13 @@ const SHOW_MAP: StringName = &"interface/show_map"
 const MAP_NORTH_UP: StringName = &"interface/map_north_up"
 const STOP_ASSIST: StringName = &"interface/stop_assist"
 const HINTS: StringName = &"interface/hints"
+const VOLUME: StringName = &"sound/volume"
+const VEHICLE_VOLUME: StringName = &"sound/vehicle"
+const SURROUNDINGS_VOLUME: StringName = &"sound/surroundings"
+const VOICES_VOLUME: StringName = &"sound/voices"
+const INTERFACE_VOLUME: StringName = &"sound/interface"
+const ANNOUNCEMENTS: StringName = &"sound/announcements"
+const MUTE_IN_BACKGROUND: StringName = &"sound/mute_in_background"
 const START_HOUR: StringName = &"world/start_hour"
 const SEASON: StringName = &"world/season"
 const WEATHER: StringName = &"world/weather"
@@ -34,6 +41,10 @@ const INVERT_LOOK: StringName = &"controls/invert_look"
 ## Einstellungen je Menüseite in Anzeigereihenfolge.
 const GRAPHICS: Array[StringName] = [GRAPHICS_PROFILE, RENDER_SCALE, WINDOW_MODE, VSYNC, FPS_LIMIT]
 const INTERFACE: Array[StringName] = [HUD_SCALE, SHOW_MAP, MAP_NORTH_UP, STOP_ASSIST, HINTS, FIELD_OF_VIEW]
+const SOUND: Array[StringName] = [
+	VOLUME, VEHICLE_VOLUME, SURROUNDINGS_VOLUME, VOICES_VOLUME, INTERFACE_VOLUME, ANNOUNCEMENTS,
+	MUTE_IN_BACKGROUND,
+]
 const STEERING: Array[StringName] = [
 	STEER_DEADZONE, STEER_SENSITIVITY, STEER_SMOOTHING, KEY_STEER_SPEED, KEY_STEER_RETURN
 ]
@@ -44,6 +55,7 @@ const LOOK: Array[StringName] = [MOUSE_SENSITIVITY, LOOK_SPEED, LOOK_DEADZONE, I
 static func create_definitions() -> Array[SettingDefinition]:
 	var result: Array[SettingDefinition] = _display()
 	result.append_array(_interface())
+	result.append_array(_sound())
 	result.append_array(_world())
 	result.append_array(_controls())
 	for action: InputAction in InputActions.all():
@@ -96,6 +108,32 @@ static func _interface() -> Array[SettingDefinition]:
 		),
 		SettingDefinition.decimal(FIELD_OF_VIEW, "Sichtfeld des Fahrers", 68.0, 55.0, 90.0, 1.0).described(
 			"°", "Weiter zeigt mehr Straße und Spiegel, enger zeigt Entferntes größer."
+		),
+	]
+
+
+static func _sound() -> Array[SettingDefinition]:
+	return [
+		SettingDefinition.decimal(VOLUME, "Gesamtlautstärke", 0.8, 0.0, 1.0, 0.05).described(
+			"%", "Gilt für alles. Bei 0 % ist das Spiel stumm."
+		),
+		SettingDefinition.decimal(VEHICLE_VOLUME, "Bus", 0.8, 0.0, 1.0, 0.05).described(
+			"%", "Motor, Reifen, Bremsen, Türen und Schalter."
+		),
+		SettingDefinition.decimal(SURROUNDINGS_VOLUME, "Umgebung", 0.8, 0.0, 1.0, 0.05).described(
+			"%", "Regen, Wind, Vögel, Glocken und ferner Verkehr."
+		),
+		SettingDefinition.decimal(VOICES_VOLUME, "Ansagen und Fahrgäste", 0.8, 0.0, 1.0, 0.05).described(
+			"%", "Gong, gesprochene Haltestellen und Gespräche im Bus."
+		),
+		SettingDefinition.decimal(INTERFACE_VOLUME, "Menü", 0.5, 0.0, 1.0, 0.05).described(
+			"%", "Klicken der Schaltflächen."
+		),
+		SettingDefinition.boolean(ANNOUNCEMENTS, "Haltestellen ansagen", true).described(
+			"", "Spricht mit der deutschen Stimme von Windows. Ohne eine solche Stimme bleibt es beim Gong."
+		),
+		SettingDefinition.boolean(MUTE_IN_BACKGROUND, "Stumm im Hintergrund", true).described(
+			"", "Schaltet den Ton ab, solange ein anderes Programm im Vordergrund ist."
 		),
 	]
 

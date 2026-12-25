@@ -4,6 +4,8 @@ extends RefCounted
 
 ## Der Bus ist voll; dieser Fahrgast bleibt zurück.
 signal refused(passenger: Passenger)
+## Ein Fahrschein wird gedruckt oder geprüft.
+signal paid(is_cash: bool)
 
 const _QUEUE_PACE: float = 0.8
 ## Zeigen von Karte oder Telefon geht schneller als Bezahlen.
@@ -137,5 +139,6 @@ func _serve() -> void:
 func _pay(person: Person) -> void:
 	_payments += 1
 	var is_cash: bool = _payer.rider.ticket == Rider.Ticket.CASH
+	paid.emit(is_cash)
 	person.play(PersonClips.PAY, 0.2, 1.0 if is_cash else _SHOW_SPEED)
 	_payer.pause = 2.4 + _CHANGE_SECONDS if is_cash and _payments == 1 else 0.0

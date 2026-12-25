@@ -21,6 +21,7 @@ $parts = @(
     @{ Suite = "driving"; Only = "test_line_trip" }
     @{ Suite = "driving"; Only = "test_ride" }
     @{ Suite = "driving"; Only = "test_border_drive" }
+    @{ Suite = "driving"; Only = "test_bus_sounds" }
     @{ Suite = "rendering"; Only = "" }
 )
 # Eine neue Datei in einer aufgeteilten Gruppe darf nicht unbemerkt fehlen.
@@ -49,7 +50,7 @@ $runs = foreach ($part in $parts) {
 
 $failed = $false
 foreach ($run in $runs) {
-    if (-not $run.Process.WaitForExit(120000)) {
+    if (-not $run.Process.WaitForExit(180000)) {
         $run.Process.Kill()
         Write-Host "$($run.Suite): Zeitlimit überschritten"
         $failed = $true

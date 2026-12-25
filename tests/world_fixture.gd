@@ -25,6 +25,7 @@ static func shared(tree: SceneTree) -> WorldFixture:
 
 ## Bereitet eine Fahrt in der echten Welt vor; die Bedienung bleibt frei für den Autopiloten.
 func create_drive(parent: Node) -> BusDrive:
+	await SoundLibrary.build(BusDrive.needed_sounds(), parent.get_tree())
 	var drive: BusDrive = BusDrive.new()
 	drive.mirror_environment = Environment.new()
 	parent.add_child(drive)

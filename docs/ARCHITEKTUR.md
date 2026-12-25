@@ -9,16 +9,20 @@
 | `src/core` | Dienste ohne Spielbezug: Einstellungen, Laden, Hintergrundaufträge, Eingabe, Protokoll |
 | `src/atmosphere` | Sonnenstand, Jahreszeit, Wetter, Bodenzustand; kennt keine Darstellung |
 | `src/rendering` | Grafikprofile, Umgebung, Himmel, Niederschlag, Materialien |
+| `src/audio` | Mischpult, Klangvorrat und Sprachausgabe, in `synth` die Rezepte aller Klänge |
 | `src/world` | Spielwelt: Daten, Gelände, Straßen, Gebäude, Bewuchs, Ausstattung, Wasser |
 | `src/world/streaming` | Laden und Entladen der Kacheln, vorgefertigte Teile |
 | `src/world/collision` | Kollision der Umgebung, aus denselben Flächen wie das Bild |
 | `src/world/surroundings` | Umland jenseits des Spielgebiets bis zum Horizont |
+| `src/world/ambience` | Klang der Landschaft: Wetter, Tiere, Glocken, Bäche, Autobahn |
+| `src/vehicle/sound` | Klang des Busses |
 | `src/vehicle` | Bus: Daten, Fahrphysik, Modell, Bordausrüstung, Kamera |
 | `src/people` | Menschen: Körper, Kleidung, Skelett und Bewegungen; kennt weder Bus noch Linie |
 | `src/gameplay` | Auswahl und Ablauf einer Fahrt |
 | `src/gameplay/line` | Linien, Haltestellen und Fahrplan |
 | `src/gameplay/service` | Dienst auf einer Linie: Fortschritt, Fahrgastaufkommen, Bewertung |
 | `src/gameplay/passengers` | Ein- und Ausstieg, Plätze im Bus, Wartende an der Haltestelle |
+| `src/gameplay/voices` | Haltestellenansagen, Gespräche und Schritte der Fahrgäste |
 | `src/menu` | Hauptmenü mit Betriebshof, je Auswahl eine Seite in `pages` |
 | `src/ui` | Oberfläche: `hud`, `map`, `report`, `settings`, gemeinsame Bausteine in `widgets` |
 | `src/debug` | Leistungsanzeige, Benchmark, Prüfansichten, Autopilot, Linienfahrer, Render-Prüfstand |
@@ -539,6 +543,38 @@ Alle Maße gelten für 1920 × 1080 und wachsen mit dem Fenster. Farben, Schrift
 - **Eigener Shader für die Oberfläche:** `COLOR` multiplizieren, nicht überschreiben. Sonst blendet das Element
   nicht mit seinem Menü ein und aus.
 
+## Ton
+
+Es gibt keine Klangdateien. Jeder Klang ist ein Rezept in `src/audio/synth`, das Rauschen, Schwingungen,
+Filter und Hüllkurven aus `Wave` und `Biquad` zu einem `AudioStreamWAV` verrechnet. `SoundLibrary` führt
+alle Rezepte unter einer Kennung und hebt die Ergebnisse bis zum Programmende auf. Alle zusammen
+kosten rund 22 s Rechenzeit; deshalb entstehen sie in Hintergrundaufträgen, die des gewählten Busses
+schon im Hauptmenü.
+
+| Teil | Aufgabe |
+|---|---|
+| `SoundStage` | Unter `Main`: richtet das Mischpult ein, blendet die Welt nach dem Laden ein, lässt Schaltflächen klicken |
+| `SoundMixer` | Tonkanäle, Lautstärken aus den Einstellungen, Dämpfung durch die Buswand |
+| `SoundSource` | Klangquelle im Raum: `hold()` führt eine Schleife, `strike()` spielt einen einzelnen Klang |
+| `BusSounds` | Fasst `EngineVoice`, `MotorVoice`, `RollingVoice`, `AirVoice` und `CockpitVoice` zusammen |
+| `Announcer`, `Speech` | Ansage zur rechten Zeit, gesprochen vom Betriebssystem |
+| `CabinSounds` | Gemurmel nach Zahl der Fahrgäste, Schritte, Fahrscheindrucker |
+| `Ambience`, `Birdsong`, `BellRinger` | Landschaft rund um die Kamera, Vögel nach Jahres- und Tageszeit, Turmuhr |
+
+Der Bus und die Welt wissen nichts vom Ton: Die Klangknoten lesen ihren Zustand und vergleichen ihn mit
+dem vorigen Bild. Die zehn Motorschleifen (fünf Drehzahlen, je Last und Schub) enthalten gleich viele
+Arbeitsspiele und laufen ständig mit. Nur so bleiben sie beim Überblenden im Takt.
+
+Kanäle enden auf `_OUTSIDE` oder `_INSIDE`, je nachdem, auf welcher Seite der Buswand ein Klang entsteht.
+`SoundMixer.set_listener()` dämpft, was auf der anderen Seite liegt; offene Türen heben das zum Teil auf.
+Die Sprachausgabe läuft am Mischpult vorbei und erhält ihre Lautstärke von `speech_level()`.
+
+- **Neuer Klang:** Rezept in `synth`, dazu Kennung und Zeile in `SoundLibrary`. Die Tests prüfen Pegel und
+  Übersteuerung von selbst. Schleifen brauchen `is_loop` in jedem Filter, sonst knackt die Naht.
+- **Neues Geräusch am Bus:** Quelle in der passenden Stimme anlegen und die Kennung in `BusSounds.needed()`
+  eintragen. Fehlt sie dort, rechnet der Hauptthread den Klang beim Losfahren und das Bild steht.
+- Tests, Messungen und Aufnahmen laufen stumm.
+
 ## Zeit und Wetter
 
 `Atmosphere` führt die Spielzeit und mischt beim Wetterwechsel zwei `Weather`-Zustände.
@@ -677,7 +713,9 @@ Linie fährt der Test so ab:
 
 - Die Mondbahn ist nicht geneigt; der Mond steht bis zu 5° neben seinem wahren Ort.
 - Die Abfahrtszeiten sind aus Strecke und Tempolimits gerechnet; OpenStreetMap enthält keine Fahrpläne.
-- Es fährt kein anderer Verkehr, und das Spiel hat keinen Ton.
+- Es fährt kein anderer Verkehr.
+- Bei Starkregen donnert es, aber es blitzt nicht.
+- Die Ansagen klingen so, wie die Stimme von Windows Ortsnamen ausspricht.
 - Hinter den Sperren am Weltrand geht jede Straße im Umland weiter, aber nur als Bild.
 - Fassaden, Gärten und Laternen sind plausibel erzeugt, nicht nach Fotos: OpenStreetMap
   enthält Grundrisse, aber kaum Angaben zum Aussehen.

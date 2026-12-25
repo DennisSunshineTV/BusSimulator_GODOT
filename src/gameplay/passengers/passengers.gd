@@ -4,6 +4,7 @@ extends Node3D
 ## Ausstieg am Halt und räumt auf, wer aus dem Blick ist.
 
 signal notice(text: String)
+signal paid(is_cash: bool)
 
 ## Ausgestiegene verschwinden erst, wenn sie weit weg oder außer Sicht sind.
 const _GONE_DISTANCE: float = 130.0
@@ -41,6 +42,7 @@ static func create(service: LineService, world: WorldData, index: WorldIndex, st
 	passengers._boarding = Boarding.create(passengers.cabin)
 	passengers._alighting = Alighting.create(passengers.cabin)
 	passengers._boarding.refused.connect(passengers._on_refused)
+	passengers._boarding.paid.connect(passengers.paid.emit)
 	passengers._alighting.door_needed.connect(passengers._on_door_needed)
 	passengers._random.seed = service.trip.departure
 	service.stop_left.connect(passengers._on_stop_left)
@@ -66,6 +68,10 @@ func _exit_tree() -> void:
 ## Alle für den Beginn der Fahrt stehen an ihrem Platz.
 func is_ready() -> bool:
 	return _expected.is_empty()
+
+
+func everyone() -> Array[Passenger]:
+	return _list
 
 
 func count_boarding() -> int:

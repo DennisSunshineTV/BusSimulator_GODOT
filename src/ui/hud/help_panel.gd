@@ -56,6 +56,7 @@ static func entries() -> Array[Array]:
 		["Alle Türen", [InputActions.ALL_DOORS]],
 		["Einzelne Türen", [InputActions.DOORS[0], InputActions.DOORS[1], InputActions.DOORS[2]]],
 		["Einstiegsseite absenken", [InputActions.KNEEL]],
+		["Hupe", [InputActions.HORN]],
 		["Blinker links / rechts", [InputActions.INDICATOR_LEFT, InputActions.INDICATOR_RIGHT]],
 		["Warnblinker", [InputActions.HAZARD]],
 		["Abblendlicht / Innenlicht", [InputActions.LOW_BEAM, InputActions.CABIN_LIGHT]],

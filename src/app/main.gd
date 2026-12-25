@@ -14,6 +14,7 @@ const _SCENES: Dictionary[String, String] = {
 
 func _ready() -> void:
 	GameLog.info("Start", "Version %s" % ProjectSettings.get_setting("application/config/version"))
+	add_child(SoundStage.new())
 	SceneLoader.setup(_scene_host, _loading_screen)
 	var options: LaunchOptions = LaunchOptions.current()
 	if options.is_automated() and Graphics.Quality.has(options.quality):
