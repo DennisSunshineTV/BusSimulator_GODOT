@@ -1,28 +1,36 @@
 class_name MainMenu
 extends GameScene
-## Hauptmenü: Bus und Starthaltestelle wählen, Bus auf dem Betriebshof ansehen.
+## Hauptmenü: links Linie, Abfahrt, Bus und Wetter, dahinter der Bus auf dem Betriebshof.
 
 const _WORLD: String = "res://src/world/game_world.tscn"
-const _PANEL_WIDTH: float = 470.0
 const _TURN_DEGREES_PER_SECOND: float = 3.0
 const _DRAG_DEGREES_PER_PIXEL: float = 0.25
 const _STICK_DEGREES_PER_SECOND: float = 110.0
 const _STICK_DEADZONE: float = 0.15
+const _SLIDE_SECONDS: float = 0.22
+const _SLIDE: float = 60.0
+const _BUS_VIEW: String = "menu_"
+const _PAGE_VIEW: String = "seite_"
 
 @onready var camera: Camera3D = $Camera
 @onready var environment_rig: EnvironmentRig = $EnvironmentRig
 
+var column: MenuColumn = MenuColumn.new()
+
 var _models: Array[BusModel] = []
-var _buttons: Array[Button] = []
-var _values: Dictionary[String, Label] = {}
-var _description: Label
-var _starts: OptionButton
+var _root: Control = Control.new()
+var _drawer: PanelContainer = PanelContainer.new()
+var _pages: Dictionary[MenuColumn.Page, MenuPage] = {}
+var _open_page: int = -1
+var _slide: Tween
+var _settings: SettingsMenu = SettingsMenu.new()
 var _yaw: float = 38.0
 var _pitch: float = 9.0
 var _zoom: float = 1.0
 var _distance: float = 14.0
+## Breite, die das Menü links verdeckt.
+var _covered: float = MenuColumn.WIDTH
 var _is_dragging: bool = false
-var _controls: ControlsMenu = ControlsMenu.new()
 
 
 func prepare(progress: LoadProgress) -> void:
@@ -39,8 +47,8 @@ func prepare(progress: LoadProgress) -> void:
 		Atmosphere.apply_settings()
 	environment_rig.refresh()
 	_build_interface()
-	_select(GameSession.bus)
-	_buttons[GameSession.bus].grab_focus(true)
+	_show_choice()
+	column.focus_start()
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
 	_distance = _wanted_distance()
@@ -63,7 +71,6 @@ func _create_models() -> void:
 		add_child(model)
 		# Der Bus steht mittig, damit die Kamera um ihn kreisen kann.
 		model.position.z = -model.spec.length * 0.5
-		model.display.show_text("350", "Koblenz Hauptbahnhof")
 		model.preview()
 		for index: int in model.bodies.size():
 			var segment: BusSpec.Segment = model.spec.segments[index]
@@ -77,143 +84,104 @@ func _create_models() -> void:
 func _build_interface() -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
 	add_child(layer)
-	var root: Control = Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.theme = UiStyle.theme()
-	layer.add_child(root)
-	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiStyle.flat(Color(UiStyle.PANEL, 0.86), 0, 40.0))
-	panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	panel.custom_minimum_size.x = _PANEL_WIDTH
-	root.add_child(panel)
-	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
-	panel.add_child(column)
-	column.add_child(UiStyle.label("Bus-Simulator", 42))
-	column.add_child(UiStyle.label("Ochtendung – Bassenheim", 19, UiStyle.TEXT_MUTED))
-	_add_gap(column, 18.0)
-	column.add_child(UiStyle.label("Bus", 17, UiStyle.TEXT_MUTED))
-	_add_bus_buttons(column)
-	_add_gap(column, 8.0)
-	_description = UiStyle.label("", 17)
-	_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_description.custom_minimum_size = Vector2(_PANEL_WIDTH - 80.0, 74.0)
-	column.add_child(_description)
-	_add_data_sheet(column)
-	_add_gap(column, 12.0)
-	column.add_child(UiStyle.label("Starthaltestelle", 17, UiStyle.TEXT_MUTED))
-	_starts = OptionButton.new()
-	for point: GameSession.StartPoint in GameSession.start_points():
-		_starts.add_item(point.title())
-	_starts.select(GameSession.start)
-	_starts.item_selected.connect(func(index: int) -> void: GameSession.start = index)
-	column.add_child(_starts)
-	var spacer: Control = Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(spacer)
-	var drive: Button = Button.new()
-	drive.text = "Fahrt starten"
-	drive.add_theme_font_size_override("font_size", 22)
-	UiStyle.make_primary(drive)
-	drive.pressed.connect(start_drive)
-	column.add_child(drive)
-	var controls: Button = Button.new()
-	controls.text = "Steuerung"
-	controls.pressed.connect(func() -> void:
-		root.visible = false
-		_controls.open())
-	column.add_child(controls)
-	_add_conditions(root)
-	add_child(_controls)
-	_controls.closed.connect(func() -> void:
-		root.visible = true
-		controls.grab_focus())
-	var leave: Button = Button.new()
-	leave.text = "Beenden"
-	leave.pressed.connect(func() -> void: get_tree().quit())
-	column.add_child(leave)
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.theme = UiStyle.theme()
+	layer.add_child(_root)
+	UiStyle.frost(_drawer, 0, 44.0)
+	UiStyle.add_right_edge(_drawer)
+	_drawer.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	_drawer.visible = false
+	_root.add_child(_drawer)
+	_root.add_child(column)
+	_pages = {
+		MenuColumn.Page.LINE: LinePage.new(),
+		MenuColumn.Page.DEPARTURE: DeparturePage.new(),
+		MenuColumn.Page.START: StartPage.new(),
+		MenuColumn.Page.BUS: BusPage.new(),
+		MenuColumn.Page.SKY: SkyPage.new(),
+	}
+	for page: MenuPage in _pages.values() as Array[MenuPage]:
+		page.visible = false
+		page.changed.connect(_show_choice)
+		_drawer.add_child(page)
+	column.page_requested.connect(_toggle_page)
+	column.mode_chosen.connect(_choose_mode)
+	column.start_requested.connect(start_drive)
+	column.settings_requested.connect(_open_settings)
+	add_child(_settings)
+	_settings.closed.connect(func() -> void:
+		_root.visible = true
+		column.focus_settings())
 
 
-## Wetter und Tageszeit wirken sofort auf den Hof hinter dem Menü.
-func _add_conditions(root: Control) -> void:
-	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiStyle.flat(Color(UiStyle.PANEL, 0.86), 12, 24.0))
-	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 32)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var conditions: ConditionsPanel = ConditionsPanel.new()
-	conditions.custom_minimum_size.x = 400.0
-	panel.add_child(conditions)
-	root.add_child(panel)
+func _open_settings() -> void:
+	_root.visible = false
+	_settings.open()
 
 
-func _add_gap(column: VBoxContainer, height: float) -> void:
-	var gap: Control = Control.new()
-	gap.custom_minimum_size.y = height
-	column.add_child(gap)
+func _choose_mode(mode: GameSession.Mode) -> void:
+	GameSession.mode = mode
+	if not Atmosphere.is_time_fixed:
+		Atmosphere.hours = Settings.get_float(SettingKeys.START_HOUR)
+	close_page()
+	_show_choice()
 
 
-func _add_bus_buttons(column: VBoxContainer) -> void:
-	var group: ButtonGroup = ButtonGroup.new()
-	for model: BusModel in _models:
-		var button: Button = Button.new()
-		button.toggle_mode = true
-		button.button_group = group
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.text = model.spec.display_name
-		var chosen: StyleBoxFlat = UiStyle.flat(Color(UiStyle.ACCENT, 0.2), 6)
-		chosen.border_color = UiStyle.ACCENT
-		chosen.border_width_left = 4
-		chosen.content_margin_left = 18.0
-		chosen.content_margin_top = 11.0
-		chosen.content_margin_bottom = 11.0
-		button.add_theme_stylebox_override("pressed", chosen)
-		button.add_theme_stylebox_override("hover_pressed", chosen)
-		var length: Label = UiStyle.label(_number(model.spec.length, 1) + " m", 17, UiStyle.TEXT_MUTED)
-		length.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
-		length.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		button.add_child(length)
-		button.pressed.connect(_select.bind(model.spec.id))
-		# Mit Gamepad und Pfeiltasten wechselt der Bus schon beim Durchgehen.
-		button.focus_entered.connect(_select.bind(model.spec.id))
-		column.add_child(button)
-		_buttons.append(button)
-
-
-func _add_data_sheet(column: VBoxContainer) -> void:
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 22)
-	grid.add_theme_constant_override("v_separation", 4)
-	column.add_child(grid)
-	for caption: String in ["Plätze", "Türen", "Antrieb", "Leistung", "Leergewicht", "Höchsttempo"]:
-		grid.add_child(UiStyle.label(caption, 16, UiStyle.TEXT_MUTED))
-		var value: Label = UiStyle.label("", 16)
-		grid.add_child(value)
-		_values[caption] = value
-
-
-## Zahl in deutscher Schreibweise.
-static func _number(value: float, digits: int) -> String:
-	return String.num(value, digits).pad_decimals(digits).replace(".", ",")
-
-
-func _select(which: BusSpec.Id) -> void:
-	GameSession.bus = which
+## Zeigt die Auswahl auf den Karten, am Bus und im Licht über dem Hof.
+func _show_choice() -> void:
+	var route: LineRoute = GameSession.current_start().route
+	if GameSession.mode == GameSession.Mode.LINE:
+		var trip: Trip = GameSession.trip()
+		route = trip.route
+		GameSession.departure = trip.departure
+		if not Atmosphere.is_time_fixed:
+			Atmosphere.hours = trip.departure / 60.0
 	for index: int in _models.size():
-		_models[index].visible = index == which
-	_buttons[which].button_pressed = true
-	var spec: BusSpec = _models[which].spec
-	_description.text = spec.description
-	_values["Plätze"].text = "%d Sitzplätze" % spec.seats
-	if spec.standing > 0:
-		_values["Plätze"].text += ", %d Stehplätze" % spec.standing
-	_values["Türen"].text = str(spec.doors.size())
-	_values["Antrieb"].text = spec.drive_label
-	_values["Leistung"].text = "%d kW (%d PS)" % [roundi(spec.power_kw), roundi(spec.power_kw * 1.36)]
-	_values["Leergewicht"].text = _number(spec.total_mass() / 1000.0, 1) + " t"
-	_values["Höchsttempo"].text = "%d km/h" % roundi(spec.top_speed_kmh)
+		_models[index].visible = index == GameSession.bus
+	_models[GameSession.bus].display.show_text(route.line, route.destination)
+	column.refresh()
+
+
+func _toggle_page(page: MenuColumn.Page) -> void:
+	if page == _open_page:
+		close_page()
+	else:
+		open_page(page)
+
+
+func open_page(page: MenuColumn.Page) -> void:
+	for candidate: MenuColumn.Page in _pages:
+		_pages[candidate].visible = candidate == page
+	_open_page = page
+	_pages[page].refresh()
+	column.mark(page)
+	_drawer.offset_right = _drawer.offset_left + _pages[page].extent
+	_drawer.offset_bottom = 0.0
+	_drawer.visible = true
+	_move_drawer(MenuColumn.WIDTH, 1.0)
+	_pages[page].first_focus().grab_focus()
+
+
+func close_page() -> void:
+	if _open_page < 0:
+		return
+	column.cards[_open_page as MenuColumn.Page].grab_focus()
+	_open_page = -1
+	column.mark(-1)
+	_move_drawer(MenuColumn.WIDTH - _SLIDE, 0.0)
+
+
+func _move_drawer(x: float, opacity: float) -> void:
+	if _slide != null:
+		_slide.kill()
+	elif opacity > 0.0:
+		_drawer.modulate.a = 0.0
+		_drawer.position.x = MenuColumn.WIDTH - _SLIDE
+	_slide = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_slide.tween_property(_drawer, "position:x", x, _SLIDE_SECONDS)
+	_slide.tween_property(_drawer, "modulate:a", opacity, _SLIDE_SECONDS)
+	_slide.chain().tween_callback(func() -> void: _drawer.visible = _open_page >= 0)
 
 
 func selected_bus() -> BusSpec.Id:
@@ -226,6 +194,10 @@ func start_drive() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_cancel") and _open_page >= 0:
+		close_page()
+		get_viewport().set_input_as_handled()
+		return
 	var button: InputEventMouseButton = event as InputEventMouseButton
 	if button != null:
 		match button.button_index:
@@ -241,40 +213,63 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pitch = clampf(_pitch + motion.screen_relative.y * _DRAG_DEGREES_PER_PIXEL, 2.0, 55.0)
 
 
+## Je schmaler der freie Bereich, desto weiter weicht die Kamera zurück.
 func _wanted_distance() -> float:
-	return (6.0 + _models[GameSession.bus].spec.length * 0.88) * _zoom
+	const MOST: float = 1.9
+	var screen: float = maxf(get_viewport().get_visible_rect().size.x, 1.0)
+	var narrow: float = (screen - MenuColumn.WIDTH) / maxf(screen - _wanted_cover(), 1.0)
+	return (8.0 + _models[GameSession.bus].spec.length) * _zoom * clampf(narrow, 1.0, MOST)
+
+
+func _wanted_cover() -> float:
+	return MenuColumn.WIDTH + (_pages[_open_page as MenuColumn.Page].extent if _open_page >= 0 else 0.0)
 
 
 func _process(delta: float) -> void:
-	if _models.is_empty() or null in _models or _buttons.is_empty():
+	if _pages.is_empty():
 		return
 	_models[GameSession.bus].show_parked(delta)
 	var look: Vector2 = ControlTuning.read(InputActions.LOOK_LEFT, InputActions.LOOK_RIGHT)
-	if absf(look.x + look.y) > _STICK_DEADZONE and not _controls.visible:
+	if absf(look.x + look.y) > _STICK_DEADZONE and not _settings.visible:
 		_yaw += (look.x + look.y) * _STICK_DEGREES_PER_SECOND * delta
 	elif not _is_dragging:
 		_yaw += _TURN_DEGREES_PER_SECOND * delta
 	_distance = lerpf(_distance, _wanted_distance(), 1.0 - exp(-5.0 * delta))
+	_covered = lerpf(_covered, _wanted_cover(), 1.0 - exp(-7.0 * delta))
+	_aim_camera()
+
+
+## Kreist um den Bus; die Bildmitte rückt in den freien Bereich neben dem Menü.
+func _aim_camera() -> void:
 	var turn: Basis = Basis(Vector3.UP, deg_to_rad(180.0 - _yaw)) * Basis(Vector3.RIGHT, deg_to_rad(-_pitch))
 	var center: Vector3 = Vector3(0.0, 0.6, 0.0)
 	camera.look_at_from_position(center + turn.z * _distance, center)
-	# Die Bildmitte rückt in den freien Bereich rechts der Leiste.
-	var free_share: float = _PANEL_WIDTH / maxf(get_viewport().get_visible_rect().size.x, 1.0)
-	camera.h_offset = -free_share * _distance * tan(deg_to_rad(camera.fov * 0.5)) * (
-		get_viewport().get_visible_rect().size.aspect() * 0.95
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	camera.h_offset = (
+		-_covered / maxf(view.x, 1.0) * _distance * tan(deg_to_rad(camera.fov * 0.5)) * view.aspect() * 0.95
 	)
 
 
 func test_views() -> Array[TestView]:
 	var result: Array[TestView] = []
 	for key: String in BusSpec.KEYS:
-		result.append(TestView.new("menu_" + key, Vector3.ZERO, Vector3.ZERO, 205.0))
+		result.append(TestView.new(_BUS_VIEW + key, Vector3.ZERO, Vector3.ZERO, 205.0))
+	for page: String in MenuColumn.Page.keys() as Array[String]:
+		result.append(TestView.new(_PAGE_VIEW + page.to_lower(), Vector3.ZERO, Vector3.ZERO, 205.0))
 	return result
 
 
 func show_view(view: TestView) -> void:
-	_select(BusSpec.id_of(view.id.trim_prefix("menu_")) as BusSpec.Id)
+	if view.id.begins_with(_PAGE_VIEW):
+		var page: MenuColumn.Page = MenuColumn.Page.get(view.id.trim_prefix(_PAGE_VIEW).to_upper())
+		_choose_mode(GameSession.Mode.FREE if page == MenuColumn.Page.START else GameSession.Mode.LINE)
+		open_page(page)
+	else:
+		close_page()
+		GameSession.bus = BusSpec.id_of(view.id.trim_prefix(_BUS_VIEW)) as BusSpec.Id
+		_show_choice()
 	_yaw = 38.0
 	_distance = _wanted_distance()
+	_covered = _wanted_cover()
 	set_process(true)
-	await get_tree().process_frame
+	await get_tree().create_timer(_SLIDE_SECONDS * 1.5).timeout

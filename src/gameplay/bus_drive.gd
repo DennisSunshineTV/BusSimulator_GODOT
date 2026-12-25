@@ -8,12 +8,14 @@ const _COLLISION_RADIUS: float = 90.0
 const _RESET_REACH: float = 60.0
 ## Unter das Gelände gefallen oder umgekippt.
 const _LOST_DEPTH: float = 12.0
+const _STANDING_KMH: float = 1.0
 
 var bus: Bus
 var camera: BusCamera = BusCamera.new()
 var driver: BusDriver = BusDriver.new()
 var hud: DrivingHud = DrivingHud.new()
 var pause_menu: PauseMenu = PauseMenu.new()
+var report_screen: ReportScreen = ReportScreen.new()
 var mirror_environment: Environment
 ## Dienst nach Fahrplan oder [code]null[/code] bei freier Fahrt.
 var duty: LineDuty
@@ -23,6 +25,8 @@ var _index: WorldIndex
 var _collision: WorldStreamer = WorldStreamer.new()
 var _is_waiting: bool = true
 var _autopilot: Autopilot
+## Auswertung, die erscheint, sobald der Bus steht.
+var _report: TripReport
 
 
 ## Baut den Bus auf und stellt ihn an die Starthaltestelle.
@@ -39,10 +43,11 @@ func prepare(
 	if GameSession.mode == GameSession.Mode.LINE:
 		duty = LineDuty.create(bus, world, index)
 		duty.notice.connect(hud.show_notice)
+		duty.finished.connect(_on_trip_finished)
 		duty.begin(GameSession.trip())
 		_show_destination(duty.trip.route.line, duty.trip.route.destination)
 	else:
-		_show_destination(GameSession.current_start().line, GameSession.current_start().destination)
+		_show_start_destination()
 	bus.place(_start_anchors())
 	if duty != null:
 		add_child(duty)
@@ -63,12 +68,17 @@ func prepare(
 	camera.make_current()
 	driver.bus = bus
 	add_child(driver)
-	hud.setup(bus)
+	hud.setup(bus, index, duty)
 	add_child(hud)
 	add_child(pause_menu)
 	pause_menu.resumed.connect(_capture_mouse.bind(true))
 	pause_menu.reset_requested.connect(reset_bus)
+	pause_menu.restart_requested.connect(func() -> void: begin_trip(duty.trip))
 	pause_menu.menu_requested.connect(menu_requested.emit)
+	add_child(report_screen)
+	report_screen.trip_requested.connect(begin_trip)
+	report_screen.free_drive_requested.connect(end_duty)
+	report_screen.menu_requested.connect(menu_requested.emit)
 	Bindings.gamepad_lost.connect(_on_gamepad_lost)
 
 
@@ -94,11 +104,15 @@ func _show_destination(line: String, destination: String) -> void:
 		bus.model.display.show_text(line, destination)
 
 
+func _show_start_destination() -> void:
+	var route: LineRoute = GameSession.current_start().route
+	_show_destination(route.line, route.destination)
+
+
 ## Aufstellung an der ersten Haltestelle der Fahrt oder am gewählten Startpunkt.
 func _start_anchors() -> PackedVector3Array:
-	var start: GameSession.StartPoint = GameSession.current_start()
 	var stop: BusStop = (
-		duty.first_stop() if duty != null else BusPlacement.find_stop(_world, start.stop_name, start.number)
+		duty.first_stop() if duty != null else _world.bus_stops[GameSession.current_start().stop.number]
 	)
 	return BusPlacement.anchors_at_stop(_index, bus.anchor_stations(), stop)
 
@@ -192,6 +206,8 @@ func _physics_process(_delta: float) -> void:
 			_is_waiting = false
 			bus.set_frozen(false)
 		return
+	if _report != null and bus.speed_kmh() < _STANDING_KMH:
+		_show_report()
 	var place: Vector3 = bus.focus()
 	var ground: float = _world.height_at(Vector2(place.x, place.z))
 	if place.y < ground - _LOST_DEPTH or bus.sections[0].global_basis.y.y < 0.2:
@@ -219,7 +235,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _pause() -> void:
 	_capture_mouse(false)
-	pause_menu.open()
+	pause_menu.open(duty)
 
 
 ## Ohne Gamepad soll der Bus nicht führerlos weiterfahren.
@@ -261,7 +277,7 @@ func reset_bus() -> void:
 
 ## Versetzt den Bus an den gewählten Startpunkt der freien Fahrt.
 func move_to_start() -> void:
-	_show_destination(GameSession.current_start().line, GameSession.current_start().destination)
+	_show_start_destination()
 	_move_to(_start_anchors())
 
 
@@ -270,6 +286,39 @@ func begin_trip(trip: Trip) -> void:
 	duty.begin(trip)
 	_show_destination(trip.route.line, trip.route.destination)
 	_move_to(_start_anchors())
+	_take_over()
+
+
+## Beendet den Dienst; der Fahrer fährt ohne Fahrplan und Fahrgäste weiter.
+func end_duty() -> void:
+	duty.queue_free()
+	duty = null
+	hud.show_duty(null)
+	_show_destination("", "Dienstfahrt")
+	_take_over()
+
+
+func _on_trip_finished(report: TripReport) -> void:
+	_report = report
+	if bus.speed_kmh() > _STANDING_KMH:
+		hud.show_notice("Fahrt beendet, bitte anhalten")
+
+
+## Der Bus bleibt stehen, während der Spieler die Auswertung liest.
+func _show_report() -> void:
+	report_screen.open(_report)
+	_report = null
+	driver.is_enabled = false
+	bus.controls.parking_brake = true
+	hud.visible = false
+	_capture_mouse(false)
+
+
+func _take_over() -> void:
+	driver.is_enabled = true
+	hud.visible = true
+	if not LaunchOptions.current().is_automated():
+		_capture_mouse(true)
 
 
 func _move_to(anchors: PackedVector3Array) -> void:

@@ -1,15 +1,26 @@
 class_name PauseMenu
 extends CanvasLayer
-## Hält das Spiel an und bietet die Rückkehr ins Hauptmenü.
+## Hält das Spiel an: links weiterfahren, einstellen oder beenden, daneben Fahrt und Wetter.
 
 signal resumed
 signal reset_requested
+signal restart_requested
 signal menu_requested
 
+const _SIDE_WIDTH: float = 510.0
+
+var settings: SettingsMenu = SettingsMenu.new()
+
+var _shade: ColorRect = ColorRect.new()
 var _first: Button
-var _controls: ControlsMenu = ControlsMenu.new()
-var _controls_button: Button
-var _conditions: ConditionsPanel = ConditionsPanel.new()
+var _restart: IconButton
+var _settings_button: IconButton
+var _line: HBoxContainer = HBoxContainer.new()
+var _badge: LineBadge = LineBadge.create("", 28.0)
+var _target: Label
+var _trip: VBoxContainer = VBoxContainer.new()
+var _stops: StopList = StopList.new()
+var _sky: SkyPicker = SkyPicker.new()
 
 
 func _init() -> void:
@@ -20,53 +31,97 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	var shade: ColorRect = ColorRect.new()
-	shade.color = Color(0.02, 0.025, 0.03, 0.62)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.theme = UiStyle.theme()
-	add_child(shade)
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.add_child(center)
-	var panel: PanelContainer = PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiStyle.flat(UiStyle.PANEL, 12, 32.0))
-	center.add_child(panel)
+	_shade.color = Color(0.02, 0.025, 0.03, 0.45)
+	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shade.theme = UiStyle.theme()
+	add_child(_shade)
 	var halves: HBoxContainer = HBoxContainer.new()
-	halves.add_theme_constant_override("separation", 48)
-	panel.add_child(halves)
+	halves.add_theme_constant_override("separation", 0)
+	halves.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	_shade.add_child(halves)
+	_build_column(halves)
+	_build_side(halves)
+	add_child(settings)
+	settings.closed.connect(func() -> void:
+		_shade.visible = true
+		_settings_button.grab_focus())
+
+
+func _add_panel(halves: HBoxContainer, width: float) -> VBoxContainer:
+	var panel: PanelContainer = PanelContainer.new()
+	UiStyle.frost(panel, 0, 44.0)
+	UiStyle.add_right_edge(panel)
+	panel.custom_minimum_size.x = width
+	halves.add_child(panel)
 	var column: VBoxContainer = VBoxContainer.new()
-	column.custom_minimum_size.x = 320.0
-	column.add_theme_constant_override("separation", 12)
-	halves.add_child(column)
-	_conditions.custom_minimum_size.x = 430.0
-	halves.add_child(_conditions)
-	column.add_child(UiStyle.label("Pause", 32))
-	_first = _add_button(column, "Weiterfahren", close)
-	UiStyle.make_primary(_first)
-	_add_button(column, "Bus auf die Straße stellen", _on_reset)
-	_controls_button = _add_button(column, "Steuerung", func() -> void:
-		center.visible = false
-		_controls.open())
-	_add_button(column, "Hauptmenü", _on_menu)
-	_add_button(column, "Beenden", func() -> void: get_tree().quit())
-	add_child(_controls)
-	_controls.closed.connect(func() -> void:
-		center.visible = true
-		_controls_button.grab_focus())
+	column.add_theme_constant_override("separation", 10)
+	panel.add_child(column)
+	return column
 
 
-func _add_button(column: VBoxContainer, text: String, action: Callable) -> Button:
-	var button: Button = Button.new()
-	button.text = text
+func _build_column(halves: HBoxContainer) -> void:
+	var column: VBoxContainer = _add_panel(halves, MenuColumn.WIDTH)
+	column.add_child(UiStyle.label("Pause", 46, UiStyle.TEXT, UiStyle.Weight.LIGHT))
+	_line.add_theme_constant_override("separation", 12)
+	column.add_child(_line)
+	_line.add_child(_badge)
+	_target = UiStyle.label("", 18, UiStyle.TEXT_MUTED)
+	_line.add_child(_target)
+	var gap: Control = Control.new()
+	gap.custom_minimum_size.y = 26.0
+	column.add_child(gap)
+	_first = Button.new()
+	_first.text = "Weiterfahren"
+	_first.theme_type_variation = &"Primary"
+	_first.custom_minimum_size.y = 58.0
+	_first.pressed.connect(close)
+	column.add_child(_first)
+	_add_button(column, "Bus auf die Straße stellen", Glyph.Kind.WHEEL, _leave_with.bind(reset_requested))
+	_restart = _add_button(column, "Fahrt neu beginnen", Glyph.Kind.RESET, _leave_with.bind(restart_requested))
+	_settings_button = _add_button(column, "Einstellungen", Glyph.Kind.SETTINGS, _open_settings)
+	var spacer: Control = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(spacer)
+	_add_button(column, "Hauptmenü", Glyph.Kind.BACK, _on_menu)
+	_add_button(column, "Beenden", Glyph.Kind.EXIT, func() -> void: get_tree().quit())
+
+
+func _build_side(halves: HBoxContainer) -> void:
+	var column: VBoxContainer = _add_panel(halves, _SIDE_WIDTH)
+	column.add_theme_constant_override("separation", 34)
+	_trip.add_theme_constant_override("separation", 14)
+	_trip.add_child(UiStyle.label("Fahrt", 28, UiStyle.TEXT, UiStyle.Weight.LIGHT))
+	_trip.add_child(_stops)
+	column.add_child(_trip)
+	var weather: VBoxContainer = VBoxContainer.new()
+	weather.add_theme_constant_override("separation", 14)
+	weather.add_child(UiStyle.label("Wetter", 28, UiStyle.TEXT, UiStyle.Weight.LIGHT))
+	weather.add_child(_sky)
+	column.add_child(weather)
+
+
+func _add_button(column: VBoxContainer, text: String, glyph: Glyph.Kind, action: Callable) -> IconButton:
+	var button: IconButton = IconButton.create(text, glyph)
+	button.custom_minimum_size.y = 50.0
 	button.pressed.connect(action)
 	column.add_child(button)
 	return button
 
 
-func open() -> void:
+## Öffnet das Menü; [param duty] ist [code]null[/code] bei freier Fahrt.
+func open(duty: LineDuty) -> void:
 	visible = true
 	get_tree().paused = true
-	_conditions.refresh()
+	var is_line: bool = duty != null
+	_badge.visible = is_line
+	_restart.visible = is_line
+	_trip.visible = is_line
+	_target.text = duty.trip.route.destination if is_line else "Freie Fahrt"
+	if is_line:
+		_badge.line = duty.trip.route.line
+		_stops.color = UiStyle.line_color(duty.trip.route.line)
+		_stops.show_rows(StopList.rows_of(duty.trip, duty.service.next))
+	_sky.show_clock(not is_line)
 	_first.grab_focus()
 
 
@@ -76,9 +131,14 @@ func close() -> void:
 	resumed.emit()
 
 
-func _on_reset() -> void:
+func _leave_with(wish: Signal) -> void:
 	close()
-	reset_requested.emit()
+	wish.emit()
+
+
+func _open_settings() -> void:
+	_shade.visible = false
+	settings.open()
 
 
 func _on_menu() -> void:
@@ -88,7 +148,7 @@ func _on_menu() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _controls.visible:
+	if not visible or settings.visible:
 		return
 	if InputActions.is_triggered(event, InputActions.PAUSE) or event.is_action_pressed(&"ui_cancel"):
 		close()

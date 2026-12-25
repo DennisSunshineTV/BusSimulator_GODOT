@@ -27,6 +27,7 @@ func test_a_line_is_served_from_first_to_last_stop() -> void:
 		rough.append("%s bei %.0f m" % [RideMonitor.Kind.find_key(kind), service.progress])
 	)
 	var pilot: LinePilot = LinePilot.new(service)
+	pilot.keeps_schedule = true
 	var most_seconds: float = (route.duration() + LineDuty.LEAD_MINUTES) * 60.0 * _PATIENCE
 	var seconds: float = 0.0
 	while service.phase != LineService.Phase.FINISHED and seconds < most_seconds:
@@ -43,7 +44,7 @@ func test_a_line_is_served_from_first_to_last_stop() -> void:
 	check_near(LineService.now() - start, seconds / 60.0, 0.3, "Die Uhr läuft in Echtzeit")
 	_check_stops(service)
 	_check_riders(service)
-	check(service.report.total() > 60.0, "Bewertung %.2f" % service.report.total())
+	check(service.report.total() > 88.0, "Bewertung %.2f" % service.report.total())
 	check(rough.size() <= 1, "Ruhige Fahrt: %s" % ", ".join(rough))
 	drive.free()
 	GameSession.departure = -1
@@ -69,3 +70,12 @@ func _check_riders(service: LineService) -> void:
 		return rider.state in UNFINISHED or rider.to <= last and rider.state != Rider.State.GONE
 	)
 	check_equal(forgotten.size(), 0, "Alle %d Fahrgäste ans Ziel gebracht" % riders.size())
+	var boarded: int = 0
+	var alighted: int = 0
+	for record: TripReport.StopRecord in service.report.records:
+		boarded += record.boarded
+		alighted += record.alighted
+	var aboard: int = riders.filter(func(rider: Rider) -> bool: return rider.from == Rider.ABOARD).size()
+	var beyond: int = riders.filter(func(rider: Rider) -> bool: return rider.to > last).size()
+	check_equal(boarded, riders.size() - aboard, "Eingestiegene gezählt")
+	check_equal(alighted, riders.size() - beyond, "Ausgestiegene gezählt")

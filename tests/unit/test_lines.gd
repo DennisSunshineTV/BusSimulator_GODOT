@@ -77,7 +77,7 @@ func test_route_finds_places_along_its_path() -> void:
 	var trip: Trip = Trip.create(route, 600)
 	for index: int in range(1, route.stops.size()):
 		var planned: float = trip.planned_at(route.stops[index].distance)
-		check_near(planned, trip.planned(index) - 0.4, 0.05, "Ankunft %s" % route.stops[index].name)
+		check_near(planned, trip.planned(index) - Trip.DWELL, 0.05, "Ankunft %s" % route.stops[index].name)
 	check(trip.planned_at(route.stops[1].distance - 200.0) < trip.planned(1), "Unterwegs früher als am Halt")
 
 

@@ -3,7 +3,7 @@ extends RefCounted
 ## Eine bestimmte Abfahrt einer Linie.
 
 ## Aufenthalt, der in der Fahrzeit zwischen zwei Halten steckt, in Minuten.
-const _DWELL: float = 0.4
+const DWELL: float = 0.3
 
 var route: LineRoute
 ## Abfahrt an der ersten Haltestelle in Minuten nach Mitternacht.
@@ -34,7 +34,7 @@ func planned_at(distance: float) -> float:
 	var from: float = route.seconds_at(route.stops[next - 1].distance)
 	var to: float = route.seconds_at(route.stops[next].distance)
 	var share: float = clampf((route.seconds_at(distance) - from) / maxf(to - from, 1.0), 0.0, 1.0)
-	return lerpf(planned(next - 1), planned(next) - _DWELL, share)
+	return lerpf(planned(next - 1), planned(next) - DWELL, share)
 
 
 func is_last(index: int) -> bool:

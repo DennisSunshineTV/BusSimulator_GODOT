@@ -39,6 +39,8 @@ var is_exchange_done: bool = true
 var speed_limit: float = 50.0
 
 var _age: float = 0.0
+## Kilometerstand zu Beginn der Fahrt, in Metern.
+var _started_at: float = 0.0
 
 
 static func create(p_trip: Trip, p_bus: Bus, p_demand: Demand) -> LineService:
@@ -52,6 +54,7 @@ static func create(p_trip: Trip, p_bus: Bus, p_demand: Demand) -> LineService:
 	service.report.events = service.monitor.counts
 	service.monitor.event.connect(service._on_ride_event)
 	service.progress = p_trip.route.stops[0].distance
+	service._started_at = p_bus.odometer
 	return service
 
 
@@ -97,7 +100,7 @@ func _physics_process(delta: float) -> void:
 		monitor.reset()
 		return
 	monitor.update(bus, speed_limit, delta)
-	report.distance_km = bus.odometer * 0.001
+	report.distance_km = (bus.odometer - _started_at) * 0.001
 	_age += delta
 	if _age < _TICK_SECONDS:
 		return
@@ -134,7 +137,8 @@ func door_position(index: int) -> Vector2:
 	return Vector2(-away.dot(ahead), away.dot(Vector2(-ahead.y, ahead.x)))
 
 
-func _is_standing_at(index: int) -> bool:
+## Ob der Bus so steht, dass an diesem Halt ein- und ausgestiegen werden kann.
+func is_standing_at(index: int) -> bool:
 	const STANDING_KMH: float = 0.6
 	if bus.speed_kmh() > STANDING_KMH:
 		return false
@@ -143,7 +147,7 @@ func _is_standing_at(index: int) -> bool:
 
 
 func _approach_stop() -> void:
-	if _is_standing_at(next) and not bus.equipment.are_doors_closed():
+	if is_standing_at(next) and not bus.equipment.are_doors_closed():
 		phase = Phase.AT_STOP
 		_record_arrival()
 		return
@@ -164,10 +168,11 @@ func _record_arrival() -> void:
 func _wait_at_stop() -> void:
 	const MOVED: float = 4.0
 	var record: TripReport.StopRecord = report.records[next]
-	if not record.was_served() and not bus.equipment.are_doors_closed() and _is_standing_at(next):
+	if not record.was_served() and not bus.equipment.are_doors_closed() and is_standing_at(next):
 		_record_arrival()
 	if trip.is_last(next):
 		if record.was_served() and is_exchange_done:
+			_count_exchange(next)
 			_finish()
 		return
 	if bus.equipment.are_doors_closed() and progress > route.stops[next].distance + record_offset() + MOVED:
@@ -175,9 +180,19 @@ func _wait_at_stop() -> void:
 		if not record.was_served():
 			record.was_missed = is_stop_needed()
 			_leave_behind(next)
+		_count_exchange(next)
 		phase = Phase.DRIVING
 		stop_left.emit(next)
 		next += 1
+
+
+func _count_exchange(index: int) -> void:
+	var record: TripReport.StopRecord = report.records[index]
+	for rider: Rider in demand.riders:
+		if rider.from == index and rider.state not in [Rider.State.WAITING, Rider.State.LEFT_BEHIND]:
+			record.boarded += 1
+		if rider.to == index and rider.state in [Rider.State.LEAVING, Rider.State.GONE]:
+			record.alighted += 1
 
 
 ## Wo der Bus an diesem Halt stand, relativ zum Haltepunkt.

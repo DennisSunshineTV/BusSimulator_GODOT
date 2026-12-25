@@ -24,6 +24,7 @@ const PAUSE: StringName = &"game_pause"
 const HELP: StringName = &"game_help"
 const RESET_BUS: StringName = &"game_reset_bus"
 const SWITCH_VIEW: StringName = &"game_switch_view"
+const TOGGLE_MAP: StringName = &"game_toggle_map"
 const LOOK_LEFT: StringName = &"game_look_left"
 const LOOK_RIGHT: StringName = &"game_look_right"
 const LOOK_UP: StringName = &"game_look_up"
@@ -156,6 +157,7 @@ static func _create() -> Array[InputAction]:
 		list, SWITCH_VIEW, "Fahrersicht / Außensicht", InputAction.Group.VIEW, KEY_C,
 		InputBinding.pad(JOY_BUTTON_Y)
 	)
+	_add(list, TOGGLE_MAP, "Karte vergrößern", InputAction.Group.VIEW, KEY_M)
 	_add(
 		list, LOOK_LEFT, "Nach links sehen", InputAction.Group.VIEW, KEY_KP_4,
 		InputBinding.axis(JOY_AXIS_RIGHT_X, -1)

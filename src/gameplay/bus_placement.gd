@@ -46,16 +46,6 @@ static func anchors_at_stop(
 	return anchors_at(index, stations, place, travel)
 
 
-static func find_stop(data: WorldData, stop_name: String, number: int) -> BusStop:
-	var found: int = 0
-	for stop: BusStop in data.bus_stops:
-		if stop.name == stop_name:
-			if found == number:
-				return stop
-			found += 1
-	return null
-
-
 ## Straßenrichtung, so gedreht, dass sie zu [param travel] passt.
 static func _along(spot: RoadSpot, travel: Vector2) -> Vector2:
 	var heading: Vector3 = spot.heading()

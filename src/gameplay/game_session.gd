@@ -3,21 +3,19 @@ extends RefCounted
 ## Auswahl des Spielers, die den Wechsel vom Hauptmenü in die Spielwelt übersteht.
 
 
+## Haltestelle, an der eine freie Fahrt beginnt, mit der Linie, nach der der Bus dort beschildert ist.
 class StartPoint:
 	extends RefCounted
-	var id: String
-	var village: String
-	var stop_name: String
-	## Wievielte Haltestelle dieses Namens.
-	var number: int
-	var line: String
-	var destination: String
+	var stop: LineStop
+	var route: LineRoute
 
 	func title() -> String:
-		return "%s, %s" % [village, stop_name]
+		return stop.full_name()
 
 
 enum Mode { LINE, FREE }
+
+const _FIRST_START: String = "Plaidter Straße"
 
 static var bus: BusSpec.Id = BusSpec.Id.SOLO
 static var mode: Mode = Mode.LINE
@@ -27,35 +25,52 @@ static var direction: int = 0
 ## Abfahrt in Minuten nach Mitternacht; -1 nimmt die nächste nach der eingestellten Uhrzeit.
 static var departure: int = -1
 ## Startpunkt der freien Fahrt.
-static var start: int = 0
+static var start: StartPoint
 ## Ob die Spielwelt mit Bus startet; sonst fliegt nur die freie Kamera.
 static var is_driving: bool = false
 
+static var _points: Array[StartPoint] = []
 
+
+## Alle Haltestellen der Spielwelt, jede einmal.
 static func start_points() -> Array[StartPoint]:
-	return [
-		_point("plaidter", "Ochtendung", "Plaidter Straße", 0, "350", "Koblenz Hauptbahnhof"),
-		_point("langenberg", "Ochtendung", "Langenbergstraße", 0, "350", "Mayen Obertor/Burg"),
-		_point("bahnhof", "Bassenheim", "Alter Bahnhof", 0, "350", "Mayen Obertor/Burg"),
-		_point("saessel", "Bassenheim", "Im Sässel", 1, "350", "Mayen Obertor/Burg"),
-	]
-
-
-static func _point(
-	id: String, village: String, stop_name: String, number: int, p_line: String, destination: String
-) -> StartPoint:
-	var point: StartPoint = StartPoint.new()
-	point.id = id
-	point.village = village
-	point.stop_name = stop_name
-	point.number = number
-	point.line = p_line
-	point.destination = destination
-	return point
+	if _points.is_empty():
+		var known: Dictionary[int, bool] = {}
+		for name: String in LineNetwork.shared().lines():
+			var routes: Array[LineRoute] = LineNetwork.shared().directions(name)
+			# Fahrten in die Stadt stehen vorn.
+			routes.reverse()
+			for candidate: LineRoute in routes:
+				for index: int in candidate.stops.size() - 1:
+					if candidate.stops[index].number not in known:
+						known[candidate.stops[index].number] = true
+						var point: StartPoint = StartPoint.new()
+						point.stop = candidate.stops[index]
+						point.route = candidate
+						_points.append(point)
+	return _points
 
 
 static func current_start() -> StartPoint:
-	return start_points()[start]
+	if start == null:
+		start = find_start(_FIRST_START)
+	return start
+
+
+## Startpunkt, in dessen Namen [param words] vorkommt, auf Wunsch in Richtung
+## [param destination]; sonst [code]null[/code]. Umlaute dürfen als „ae“, „oe“, „ue“ geschrieben sein.
+static func find_start(words: String, destination: String = "") -> StartPoint:
+	for point: StartPoint in start_points():
+		if (
+			_spelled_out(words) in _spelled_out(point.title())
+			and (destination.is_empty() or point.route.destination.containsn(destination))
+		):
+			return point
+	return null
+
+
+static func _spelled_out(text: String) -> String:
+	return text.to_lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
 
 
 static func route() -> LineRoute:
@@ -87,10 +102,10 @@ static func apply(options: LaunchOptions) -> void:
 	mode = Mode.FREE if options.line.is_empty() else Mode.LINE
 	if mode == Mode.LINE:
 		_choose_line(options)
-	var points: Array[StartPoint] = start_points()
-	for index: int in points.size():
-		if points[index].id == options.start:
-			start = index
+	if not options.start.is_empty():
+		start = find_start(options.start, options.direction)
+		if start == null:
+			GameLog.warning("Start", "Unbekannte Haltestelle: %s" % options.start)
 
 
 static func _choose_line(options: LaunchOptions) -> void:

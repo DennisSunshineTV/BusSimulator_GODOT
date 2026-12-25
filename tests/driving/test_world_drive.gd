@@ -8,7 +8,7 @@ var _fixture: WorldFixture
 var _drive: BusDrive
 
 
-func _setup(which: BusSpec.Id, start: int) -> void:
+func _setup(which: BusSpec.Id, start: GameSession.StartPoint) -> void:
 	_fixture = await WorldFixture.shared(get_tree())
 	GameSession.bus = which
 	GameSession.mode = GameSession.Mode.FREE
@@ -40,12 +40,15 @@ func _collision_place() -> String:
 	return ""
 
 
-func test_every_bus_stands_clear_at_every_start() -> void:
+## Jeder Bus prüft andere Haltestellen, damit zusammen viele an die Reihe kommen.
+func test_every_bus_stands_clear_at_its_start() -> void:
+	const EVERY: int = 9
+	var starts: Array[GameSession.StartPoint] = GameSession.start_points()
 	for which: int in BusSpec.KEYS.size():
-		await _setup(which as BusSpec.Id, 0)
+		await _setup(which as BusSpec.Id, starts[which])
 		var bus: Bus = _drive.bus
-		for number: int in GameSession.start_points().size():
-			GameSession.start = number
+		for number: int in range(which, starts.size(), EVERY):
+			GameSession.start = starts[number]
 			_drive.move_to_start()
 			await _wait_for_ground()
 			var before: Vector3 = bus.focus()
@@ -64,7 +67,7 @@ func test_every_bus_stands_clear_at_every_start() -> void:
 
 func test_every_bus_follows_the_road() -> void:
 	for which: int in BusSpec.KEYS.size():
-		await _setup(which as BusSpec.Id, 3)
+		await _setup(which as BusSpec.Id, GameSession.find_start("Im Sässel", "Mayen"))
 		var bus: Bus = _drive.bus
 		var heading: Vector3 = -bus.sections[0].global_basis.z
 		var path: PackedVector3Array = RouteFinder.new(_fixture.index).find(

@@ -25,6 +25,9 @@ func _ready() -> void:
 		if result == OK:
 			result = LineBuilder.save(world)
 			_step("Liniennetz: %s" % error_string(result))
+		if result == OK:
+			result = MapBuilder.save(world)
+			_step("Karte: %s" % error_string(result))
 	get_tree().quit(0 if result == OK else 1)
 
 

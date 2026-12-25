@@ -7,7 +7,6 @@ signal view_changed
 enum View { DRIVER, CHASE }
 
 const _DEGREES_PER_PIXEL: float = 0.1
-const _DRIVER_FOV: float = 68.0
 const _CHASE_FOV: float = 55.0
 const _OBSTACLES: int = 1 | 2 | 4
 ## Nach so vielen Sekunden ohne Maus folgt die Außenkamera wieder der Fahrtrichtung.
@@ -78,7 +77,7 @@ func toggle_view() -> void:
 
 
 func _apply_view() -> void:
-	fov = _DRIVER_FOV if view == View.DRIVER else _CHASE_FOV
+	fov = Settings.get_float(SettingKeys.FIELD_OF_VIEW) if view == View.DRIVER else _CHASE_FOV
 	_zoom = 1.0
 	if bus != null and bus.model != null:
 		bus.model.is_cockpit_visible = view == View.DRIVER
@@ -153,7 +152,7 @@ func _update_driver() -> void:
 	eye += Vector3(-sin(turned) * 0.09, 0.0, -0.05 * (cos(turned) - 1.0))
 	var look: Basis = Basis(Vector3.UP, turned) * Basis(Vector3.RIGHT, deg_to_rad(aim.y))
 	global_transform = body * Transform3D(look, eye)
-	fov = _DRIVER_FOV * _zoom
+	fov = Settings.get_float(SettingKeys.FIELD_OF_VIEW) * _zoom
 
 
 func _update_chase(delta: float) -> void:

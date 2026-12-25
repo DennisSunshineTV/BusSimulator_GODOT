@@ -8,9 +8,9 @@ const _DECELERATION: float = 0.8
 const _LATERAL: float = 1.3
 ## So viel des Tempolimits schöpft ein Fahrplan aus.
 const _LIMIT_SHARE: float = 0.88
-const _DWELL_SECONDS: float = 28.0
+const _DWELL_SECONDS: float = 20.0
 ## Zuschlag für Abbiegen, Gegenverkehr und Rangieren an der Haltestelle.
-const _RESERVE: float = 1.12
+const _RESERVE: float = 1.08
 const _TOP_SPEED: float = 80.0
 
 
@@ -91,3 +91,11 @@ static func departures(
 static func clock_text(minutes: float) -> String:
 	var whole: int = posmod(floori(minutes), 1440)
 	return "%02d:%02d" % [floori(whole / 60.0), whole % 60]
+
+
+## Abweichung vom Fahrplan in ganzen Minuten.
+static func delay_text(minutes: float) -> String:
+	var whole: int = roundi(minutes)
+	if whole == 0:
+		return "pünktlich"
+	return "%s%d min" % ["+" if whole > 0 else "−", absi(whole)]

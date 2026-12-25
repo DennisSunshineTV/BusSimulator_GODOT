@@ -52,7 +52,8 @@ static func create(p_trip: Trip) -> TripReport:
 func score(part: Part) -> float:
 	match part:
 		Part.PUNCTUALITY:
-			return _mean(records.map(_punctuality))
+			var last: StopRecord = records[-1]
+			return _mean(records.map(func(record: StopRecord) -> float: return _punctuality(record, record == last)))
 		Part.COMFORT:
 			var faults: float = (
 				_count(RideMonitor.Kind.HARD_BRAKE) * 1.2 + _count(RideMonitor.Kind.HARD_START)
@@ -84,12 +85,13 @@ func _count(kind: RideMonitor.Kind) -> int:
 	return events.get(kind, 0)
 
 
-## Zwei Minuten Verspätung gelten als pünktlich; zu frühe Abfahrt lässt Fahrgäste stehen.
-static func _punctuality(record: StopRecord) -> float:
+## Zwei Minuten Verspätung gelten als pünktlich. Zu frühe Abfahrt lässt Fahrgäste stehen; an der
+## letzten Haltestelle schadet es niemandem, früher da zu sein.
+static func _punctuality(record: StopRecord, is_last: bool) -> float:
 	if is_nan(record.actual):
 		return NAN
 	var delay: float = record.delay()
-	if delay < 0.0:
+	if delay < 0.0 and not is_last:
 		return clampf(100.0 + (delay + 0.5) * 60.0, 0.0, 100.0)
 	return clampf(100.0 - (delay - 2.0) * 14.0, 0.0, 100.0)
 

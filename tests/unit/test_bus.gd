@@ -170,11 +170,11 @@ func test_kneeling_ends_when_driving_off() -> void:
 
 func test_session_takes_bus_and_start_from_command_line() -> void:
 	var bus: BusSpec.Id = GameSession.bus
-	var start: int = GameSession.start
+	var start: GameSession.StartPoint = GameSession.start
 	GameSession.apply(LaunchOptions.parse(["--bus=doppelgelenk", "--start=saessel"]))
 	check(GameSession.is_driving, "Fahrt gewünscht")
 	check_equal(GameSession.bus, BusSpec.Id.DOUBLE_ARTICULATED, "Bus")
-	check_equal(GameSession.current_start().id, "saessel", "Start")
+	check_equal(GameSession.current_start().stop.name, "Im Sässel", "Start")
 	GameSession.apply(LaunchOptions.parse([]))
 	check(not GameSession.is_driving, "Ohne Angabe keine Fahrt")
 	GameSession.bus = bus

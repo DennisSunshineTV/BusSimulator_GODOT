@@ -6,7 +6,7 @@ extends RefCounted
 enum Kind { CLEAR, FAIR, OVERCAST, RAIN, DOWNPOUR, FOG, SNOW }
 
 const NAMES: PackedStringArray = [
-	"Sonnig", "Wechselnd bewölkt", "Bedeckt", "Regen", "Starkregen", "Nebel", "Schnee",
+	"Sonnig", "Heiter", "Bedeckt", "Regen", "Starkregen", "Nebel", "Schnee",
 ]
 
 ## Bedeckter Anteil des Himmels, 0 bis 1.

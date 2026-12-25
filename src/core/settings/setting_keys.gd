@@ -7,6 +7,12 @@ const VSYNC: StringName = &"display/vsync"
 const FPS_LIMIT: StringName = &"display/fps_limit"
 const GRAPHICS_PROFILE: StringName = &"graphics/profile"
 const RENDER_SCALE: StringName = &"graphics/render_scale"
+const FIELD_OF_VIEW: StringName = &"display/field_of_view"
+const HUD_SCALE: StringName = &"interface/hud_scale"
+const SHOW_MAP: StringName = &"interface/show_map"
+const MAP_NORTH_UP: StringName = &"interface/map_north_up"
+const STOP_ASSIST: StringName = &"interface/stop_assist"
+const HINTS: StringName = &"interface/hints"
 const START_HOUR: StringName = &"world/start_hour"
 const SEASON: StringName = &"world/season"
 const WEATHER: StringName = &"world/weather"
@@ -24,7 +30,9 @@ const LOOK_SPEED: StringName = &"controls/look_speed"
 const MOUSE_SENSITIVITY: StringName = &"controls/mouse_sensitivity"
 const INVERT_LOOK: StringName = &"controls/invert_look"
 
-## Einstellungen des Steuerungsmenüs in Anzeigereihenfolge.
+## Einstellungen je Menüseite in Anzeigereihenfolge.
+const GRAPHICS: Array[StringName] = [GRAPHICS_PROFILE, RENDER_SCALE, WINDOW_MODE, VSYNC, FPS_LIMIT]
+const INTERFACE: Array[StringName] = [HUD_SCALE, SHOW_MAP, MAP_NORTH_UP, STOP_ASSIST, HINTS, FIELD_OF_VIEW]
 const STEERING: Array[StringName] = [STEER_DEADZONE, STEER_SENSITIVITY, STEER_SMOOTHING, KEY_STEER_SPEED]
 const PEDALS: Array[StringName] = [PEDAL_DEADZONE, PEDAL_SENSITIVITY, PEDAL_SMOOTHING, KEY_PEDAL_SPEED]
 const LOOK: Array[StringName] = [MOUSE_SENSITIVITY, LOOK_SPEED, LOOK_DEADZONE, INVERT_LOOK]
@@ -32,6 +40,7 @@ const LOOK: Array[StringName] = [MOUSE_SENSITIVITY, LOOK_SPEED, LOOK_DEADZONE, I
 
 static func create_definitions() -> Array[SettingDefinition]:
 	var result: Array[SettingDefinition] = _display()
+	result.append_array(_interface())
 	result.append_array(_world())
 	result.append_array(_controls())
 	for action: InputAction in InputActions.all():
@@ -45,17 +54,46 @@ static func create_definitions() -> Array[SettingDefinition]:
 static func _display() -> Array[SettingDefinition]:
 	return [
 		SettingDefinition.choice(
-			WINDOW_MODE, "Fenstermodus", 0, ["Fenster", "Randloses Vollbild", "Exklusives Vollbild"]
+			WINDOW_MODE, "Fenster", 0, ["Fenster", "Randlos", "Vollbild"]
+		).described("", "Randlos lässt andere Programme erreichbar, Vollbild ist etwas schneller."),
+		SettingDefinition.choice(VSYNC, "Bildsynchronisation", 1, ["Aus", "Ein", "Adaptiv", "Mailbox"]).described(
+			"", "Verhindert zerrissene Bilder. Mailbox reagiert schneller, braucht aber mehr Leistung."
 		),
-		SettingDefinition.choice(VSYNC, "VSync", 1, ["Aus", "Ein", "Adaptiv", "Mailbox"]),
-		SettingDefinition.integer(FPS_LIMIT, "Bildratenlimit (0 = aus)", 0, 0, 360),
+		SettingDefinition.integer(FPS_LIMIT, "Höchste Bildrate", 0, 0, 360).described(
+			"fps", "Eine Grenze spart Strom und hält den Rechner leise."
+		),
 		SettingDefinition.choice(
 			GRAPHICS_PROFILE,
 			"Grafikqualität",
 			0,
-			["Automatisch", "Niedrig", "Mittel", "Hoch", "Ultra"]
+			["Auto", "Niedrig", "Mittel", "Hoch", "Ultra"]
+		).described("", "Bestimmt Sichtweite, Schatten, Spiegelungen und Pflanzendichte. Auto richtet sich nach der Grafikkarte."),
+		SettingDefinition.decimal(RENDER_SCALE, "Auflösung der Spielwelt", 1.0, 0.5, 1.5, 0.05).described(
+			"%", "Unter 100 % läuft das Spiel flüssiger, darüber wird das Bild ruhiger."
 		),
-		SettingDefinition.decimal(RENDER_SCALE, "Auflösungsskalierung", 1.0, 0.5, 1.5, 0.05),
+	]
+
+
+static func _interface() -> Array[SettingDefinition]:
+	return [
+		SettingDefinition.decimal(HUD_SCALE, "Größe der Fahranzeige", 1.0, 0.7, 1.4, 0.05).described(
+			"%", "Tempo, Karte und Fahrplan während der Fahrt."
+		),
+		SettingDefinition.boolean(SHOW_MAP, "Karte", true).described(
+			"", "Kleine Karte unten links. Die große Übersicht bleibt per Taste erreichbar."
+		),
+		SettingDefinition.boolean(MAP_NORTH_UP, "Karte nach Norden ausrichten", false).described(
+			"", "Aus: Die Karte dreht sich mit, die Fahrtrichtung zeigt nach oben."
+		),
+		SettingDefinition.boolean(STOP_ASSIST, "Haltehilfe", true).described(
+			"", "Zeigt vor Haltestellen den Abstand zum Haltepunkt und zum Bordstein."
+		),
+		SettingDefinition.boolean(HINTS, "Bedienhinweise", true).described(
+			"", "Nennt im Stand den nächsten Handgriff mit seiner Taste."
+		),
+		SettingDefinition.decimal(FIELD_OF_VIEW, "Sichtfeld des Fahrers", 68.0, 55.0, 90.0, 1.0).described(
+			"°", "Weiter zeigt mehr Straße und Spiegel, enger zeigt Entferntes größer."
+		),
 	]
 
 
