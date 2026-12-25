@@ -1,6 +1,7 @@
 class_name WorldStreamer
 extends Node3D
-## Lädt und entlädt Weltkacheln abhängig vom Standort des Betrachters.
+## Lädt und entlädt Weltkacheln abhängig vom Standort des Betrachters. Jede Ebene teilt die Welt in
+## Stücke aus einer oder mehreren Kacheln ([member TileLayer.span]).
 
 
 class Entry:
@@ -8,6 +9,8 @@ class Entry:
 	var job: BackgroundJob
 	var node: Node3D
 	var loaded: bool = false
+	## Kacheln des Stücks, die eine feinere Ebene ersetzt, siehe [method TileLayer.cover].
+	var covered: int = 0
 
 
 const TILE_SIZE: float = 256.0
@@ -24,12 +27,14 @@ var follow: Callable = Callable()
 var _layers: Array[TileLayer] = []
 var _entries: Array[Dictionary] = []
 var _tiles: Rect2i
+## Stücke ganz in diesem Rechteck bleiben leer.
+var _hole: Rect2
 var _distance_scale: float = 1.0
 var _last_focus: Vector3 = Vector3.INF
 ## Standort je Ebene bei ihrer letzten Bewertung.
 var _centers: PackedVector2Array = []
 var _turn: int = 0
-## Angeforderte und davon noch nicht fertige Kacheln.
+## Angeforderte und davon noch nicht fertige Stücke.
 var _requested: int = 0
 var _open: int = 0
 
@@ -72,7 +77,8 @@ func _exit_tree() -> void:
 				entry.job.cancel()
 
 
-func setup(area: Rect2, layers: Array[TileLayer]) -> void:
+func setup(area: Rect2, layers: Array[TileLayer], hole: Rect2 = Rect2()) -> void:
+	_hole = hole
 	var first: Vector2i = tile_of(area.position)
 	var last: Vector2i = tile_of(area.end - Vector2.ONE)
 	_tiles = Rect2i(first, last - first + Vector2i.ONE)
@@ -123,18 +129,22 @@ func is_idle() -> bool:
 	return _requested > 0 and _open == 0
 
 
-## Anteil der angeforderten Kacheln im Umkreis von [param reach] Metern, die fertig sind (0–1).
+func open_count() -> int:
+	return _open
+
+
+## Anteil der angeforderten Stücke im Umkreis von [param reach] Metern, die fertig sind (0–1).
 func progress(reach: float = INF) -> float:
 	if is_inf(reach):
 		return 1.0 - _open / float(_requested) if _requested > 0 else 0.0
 	var total: int = 0
 	var loaded: int = 0
 	for index: int in _entries.size():
-		var tiles: Dictionary = _entries[index]
-		for tile: Vector2i in tiles:
-			if _distance(tile, _centers[index]) <= reach:
+		var pieces: Dictionary = _entries[index]
+		for piece: Vector2i in pieces:
+			if _distance(_layers[index], piece, _centers[index]) <= reach:
 				total += 1
-				loaded += 1 if (tiles[tile] as Entry).loaded else 0
+				loaded += 1 if (pieces[piece] as Entry).loaded else 0
 	return loaded / float(total) if total > 0 else 0.0
 
 
@@ -142,84 +152,112 @@ func loaded_tile_count() -> int:
 	return _requested
 
 
-static func _distance(tile: Vector2i, center: Vector2) -> float:
-	var rect: Rect2 = tile_rect(tile)
+## Ob rund um eine Stelle im Umkreis von [param reach] Metern alles fertig dasteht.
+func is_complete(center: Vector2, reach: float) -> bool:
+	for index: int in _layers.size():
+		var layer: TileLayer = _layers[index]
+		for piece: Vector2i in _pieces_around(layer, center, reach):
+			var entry: Entry = _entries[index].get(piece)
+			if entry == null or not entry.loaded:
+				return false
+			if entry.node != null and not layer.is_settled(entry.node):
+				return false
+	return true
+
+
+## Stücke einer Ebene im Umkreis, ohne das Loch in der Mitte.
+func _pieces_around(layer: TileLayer, center: Vector2, reach: float) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var extent: Vector2 = Vector2(reach, reach)
+	var low: Vector2i = layer.piece_of(tile_of(center - extent).max(_tiles.position))
+	var high: Vector2i = layer.piece_of(tile_of(center + extent).min(_tiles.end - Vector2i.ONE))
+	for x: int in range(low.x, high.x + 1):
+		for y: int in range(low.y, high.y + 1):
+			var piece: Vector2i = Vector2i(x, y)
+			if _distance(layer, piece, center) <= reach and not _hole.encloses(layer.rect_of(piece)):
+				result.append(piece)
+	return result
+
+
+static func _distance(layer: TileLayer, piece: Vector2i, center: Vector2) -> float:
+	var rect: Rect2 = layer.rect_of(piece)
 	return center.clamp(rect.position, rect.end).distance_to(center)
 
 
 func _request_near(index: int, center: Vector2) -> void:
 	var layer: TileLayer = _layers[index]
-	var tiles: Dictionary = _entries[index]
-	var radius: float = _radius_of(layer)
-	var extent: Vector2 = Vector2(radius, radius)
-	var low: Vector2i = tile_of(center - extent).max(_tiles.position)
-	var high: Vector2i = tile_of(center + extent).min(_tiles.end - Vector2i.ONE)
-	for x: int in range(low.x, high.x + 1):
-		for y: int in range(low.y, high.y + 1):
-			var tile: Vector2i = Vector2i(x, y)
-			var distance: float = _distance(tile, center)
-			if distance > radius:
-				continue
-			if tiles.has(tile):
-				var known: Entry = tiles[tile]
-				if not known.loaded:
-					known.job.priority = distance * layer.priority_factor
-				continue
-			var entry: Entry = Entry.new()
-			tiles[tile] = entry
-			_requested += 1
-			_open += 1
-			entry.job = Jobs.submit(
-				layer.build.bind(tile), _on_built.bind(index, tile), distance * layer.priority_factor
-			)
+	var pieces: Dictionary = _entries[index]
+	for piece: Vector2i in _pieces_around(layer, center, _radius_of(layer)):
+		var priority: float = _distance(layer, piece, center) * layer.priority_factor
+		if pieces.has(piece):
+			var known: Entry = pieces[piece]
+			if not known.loaded:
+				known.job.priority = priority
+			continue
+		var entry: Entry = Entry.new()
+		pieces[piece] = entry
+		_requested += 1
+		_open += 1
+		entry.job = Jobs.submit(layer.build.bind(piece), _on_built.bind(index, piece), priority)
 
 
 func _unload_distant(index: int, center: Vector2) -> void:
-	var tiles: Dictionary = _entries[index]
-	for tile: Vector2i in tiles.keys():
-		if _distance(tile, center) <= _radius_of(_layers[index]) + _UNLOAD_MARGIN:
+	var layer: TileLayer = _layers[index]
+	var pieces: Dictionary = _entries[index]
+	for piece: Vector2i in pieces.keys():
+		if _distance(layer, piece, center) <= _radius_of(layer) + _UNLOAD_MARGIN:
 			continue
-		var entry: Entry = tiles[tile]
+		var entry: Entry = pieces[piece]
 		entry.job.cancel()
 		if entry.node != null:
 			entry.node.queue_free()
-		tiles.erase(tile)
+		pieces.erase(piece)
 		_requested -= 1
 		_open -= 0 if entry.loaded else 1
-		_refresh_coarse(index, tile)
+		_refresh_coarse(index, layer.tiles_of(piece))
 
 
-func _on_built(data: Variant, index: int, tile: Vector2i) -> void:
-	var entry: Entry = _entries[index][tile]
+func _on_built(data: Variant, index: int, piece: Vector2i) -> void:
+	var layer: TileLayer = _layers[index]
+	var entry: Entry = _entries[index][piece]
 	entry.loaded = true
 	_open -= 1
 	if data == null:
 		return
-	entry.node = _layers[index].instantiate(data)
+	entry.node = layer.instantiate(data)
 	if entry.node == null:
 		return
-	var rect: Rect2 = tile_rect(tile)
+	var rect: Rect2 = layer.rect_of(piece)
 	entry.node.position = Vector3(rect.position.x, 0.0, rect.position.y)
-	entry.node.visible = not _is_replaced(index, tile)
+	var tiles: Array[Vector2i] = layer.tiles_of(piece)
+	for number: int in tiles.size():
+		entry.covered |= int(_is_replaced(index, tiles[number])) << number
+	layer.cover(entry.node, entry.covered)
 	add_child(entry.node)
-	_refresh_coarse(index, tile)
+	_refresh_coarse(index, tiles)
 
 
-func _refresh_coarse(index: int, tile: Vector2i) -> void:
+## Blendet die gröberen Ebenen an der Stelle dieser Kacheln aus oder wieder ein.
+func _refresh_coarse(index: int, tiles: Array[Vector2i]) -> void:
 	var coarse: int = _layers.find(_layers[index].replaces)
 	if coarse < 0:
 		return
-	var entry: Entry = _entries[coarse].get(tile)
-	if entry != null and entry.node != null:
-		entry.node.visible = not _is_replaced(coarse, tile)
-	_refresh_coarse(coarse, tile)
+	var layer: TileLayer = _layers[coarse]
+	for tile: Vector2i in tiles:
+		var entry: Entry = _entries[coarse].get(layer.piece_of(tile))
+		if entry == null or entry.node == null:
+			continue
+		var bit: int = 1 << layer.place_of(tile)
+		entry.covered = entry.covered | bit if _is_replaced(coarse, tile) else entry.covered & ~bit
+		layer.cover(entry.node, entry.covered)
+	_refresh_coarse(coarse, tiles)
 
 
 ## Ob bereits eine feinere Ebene an dieser Stelle steht.
 func _is_replaced(index: int, tile: Vector2i) -> bool:
 	for finer: int in _layers.size():
 		if _layers[finer].replaces == _layers[index]:
-			var entry: Entry = _entries[finer].get(tile)
+			var entry: Entry = _entries[finer].get(_layers[finer].piece_of(tile))
 			if entry != null and entry.node != null:
 				return true
 			if _is_replaced(finer, tile):

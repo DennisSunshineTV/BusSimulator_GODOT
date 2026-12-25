@@ -32,17 +32,14 @@ func build_surfaces(tile: Vector2i) -> YardMesher:
 
 func build(tile: Vector2i) -> Variant:
 	var mesher: YardMesher = build_surfaces(tile)
-	var mesh: ArrayMesh = mesher.to_mesh(_materials) if mesher != null else ArrayMesh.new()
+	var mesh: TileMesh = mesher.to_mesh(_materials) if mesher != null else TileMesh.new()
 	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
 	var lines: SurfaceBuilder = SurfaceBuilder.new()
 	for court: CourtData in WorldIndex.items(_index.courts, tile):
 		CourtMesher.add(lines, court, _index, Vector3(corner.x, 0.0, corner.y))
-	lines.append_to(mesh, _materials.court_lines)
-	return mesh if mesh.get_surface_count() > 0 else null
+	mesh.add_flat(lines, _materials.court_lines)
+	return mesh if not mesh.is_empty() else null
 
 
 func instantiate(data: Variant) -> Node3D:
-	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = data
-	node.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-	return node
+	return (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)

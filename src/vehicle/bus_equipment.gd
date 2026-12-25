@@ -33,6 +33,8 @@ var kneel_wanted: bool = false
 var kneel: float = 0.0
 var line: String = ""
 var destination: String = ""
+## Fahrt nach Fahrplan oder [code]null[/code] ohne Liniendienst.
+var route_info: RouteInfo
 ## Haltewunsch, bis die Türen öffnen.
 var is_stop_wanted: bool = false
 ## Lichtschranke je Tür: Solange jemand in der Tür steht, schließt sie nicht.

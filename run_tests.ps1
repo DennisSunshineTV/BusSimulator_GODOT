@@ -13,10 +13,14 @@ $parts = @(
     @{ Suite = "unit"; Only = ""; Share = "3/3" }
     @{ Suite = "integration"; Only = "test_application" }
     @{ Suite = "integration"; Only = "test_drive" }
+    @{ Suite = "integration"; Only = "test_line_play" }
     @{ Suite = "integration"; Only = "test_scene_loading" }
     @{ Suite = "driving"; Only = "test_driving" }
     @{ Suite = "driving"; Only = "test_world_drive" }
+    @{ Suite = "driving"; Only = "test_road_drive" }
     @{ Suite = "driving"; Only = "test_line_trip" }
+    @{ Suite = "driving"; Only = "test_ride" }
+    @{ Suite = "driving"; Only = "test_border_drive" }
     @{ Suite = "rendering"; Only = "" }
 )
 # Eine neue Datei in einer aufgeteilten Gruppe darf nicht unbemerkt fehlen.

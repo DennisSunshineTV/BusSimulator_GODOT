@@ -30,7 +30,7 @@ func refresh() -> void:
 		_shown = trip.route
 		_origin.text = "ab %s" % trip.route.stops[0].full_name()
 		_fill()
-	_buttons[trip.departure].set_pressed_no_signal(true)
+	_buttons[trip.departure].button_pressed = true
 
 
 func _fill() -> void:

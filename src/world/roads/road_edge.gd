@@ -12,6 +12,8 @@ var sidewalks: PackedFloat32Array = []
 var along: PackedFloat32Array = []
 ## Höhe des Bordsteins im Verhältnis zum normalen.
 var kerbs: PackedFloat32Array = []
+## Um so viel liegt der innere Rand der Rinne höher als der Bordstein; ohne Angabe gleich hoch.
+var gutter_rises: PackedFloat32Array = []
 ## 1, wo ein Hof anschließt und die Böschung entfällt.
 var joined: PackedByteArray = []
 var character: StreetCharacter

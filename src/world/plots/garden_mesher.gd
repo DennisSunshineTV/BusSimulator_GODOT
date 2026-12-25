@@ -9,12 +9,14 @@ const _LIDS: Array[Color] = [
 	Color(0.13, 0.14, 0.14), Color(0.08, 0.2, 0.42), Color(0.72, 0.56, 0.06), Color(0.3, 0.2, 0.12)
 ]
 
-var _canvas: PlotCanvas = PlotCanvas.new(Vector3.ZERO)
+var _canvas: PlotCanvas
 var _random: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
-static func build(thing: Plot.Thing, look: int) -> PlotCanvas:
+## [param is_coarse]: schlichte Fassung für die Ferne.
+static func build(thing: Plot.Thing, look: int, is_coarse: bool = false) -> PlotCanvas:
 	var mesher: GardenMesher = GardenMesher.new()
+	mesher._canvas = PlotCanvas.new(Vector3.ZERO, is_coarse)
 	mesher._random.seed = hash(thing * 31 + look)
 	mesher._add(thing, look)
 	return mesher._canvas
@@ -114,6 +116,8 @@ func _add_table(place: Transform3D) -> void:
 func _add_chair(place: Transform3D, color: Color) -> void:
 	_timber(place, Vector3(0.0, 0.44, 0.0), Vector3(0.23, 0.015, 0.22), color)
 	_timber(place, Vector3(0.0, 0.72, 0.22), Vector3(0.23, 0.17, 0.014), color)
+	if _canvas.is_coarse:
+		return
 	for x: float in [-0.2, 0.2] as Array[float]:
 		_timber(place, Vector3(x, 0.22, -0.19), Vector3(0.018, 0.22, 0.018), color)
 		_timber(place, Vector3(x, 0.36, 0.21), Vector3(0.018, 0.36, 0.018), color)
@@ -149,16 +153,16 @@ func _add_swing(place: Transform3D) -> void:
 
 func _add_trampoline(place: Transform3D) -> void:
 	const RADIUS: float = 1.5
-	const SIDES: int = 16
 	const TOP: float = 0.72
+	var sides: int = 8 if _canvas.is_coarse else 16
 	var pad: Color = Color(0.09, 0.22, 0.45) if _random.randf() < 0.6 else Color(0.12, 0.32, 0.16)
 	var paint: SurfaceBuilder = _canvas.paint
 	var up: Vector3 = Vector3.UP
 	var center: int = paint.add_vertex(
 		place * Vector3(0.0, TOP - 0.03, 0.0) - _canvas.origin, up, Vector2.ZERO, Color(0.05, 0.05, 0.05)
 	)
-	for side: int in SIDES + 1:
-		var angle: float = TAU * side / SIDES
+	for side: int in sides + 1:
+		var angle: float = TAU * side / sides
 		var rim: Vector3 = Vector3(sin(angle), 0.0, cos(angle))
 		paint.add_vertex(
 			place * (rim * (RADIUS - 0.28) + up * (TOP - 0.03)) - _canvas.origin, up, Vector2.ZERO,
@@ -166,7 +170,7 @@ func _add_trampoline(place: Transform3D) -> void:
 		)
 		paint.add_vertex(place * (rim * (RADIUS - 0.28) + up * TOP) - _canvas.origin, up, Vector2.ZERO, pad)
 		paint.add_vertex(place * (rim * RADIUS + up * TOP) - _canvas.origin, up, Vector2.ZERO, pad)
-	for side: int in SIDES:
+	for side: int in sides:
 		var at: int = center + 1 + side * 3
 		paint.add_triangle(center, at + 3, at)
 		paint.add_triangle(at + 1, at + 4, at + 5)
@@ -220,6 +224,11 @@ func _add_wood_stack(place: Transform3D) -> void:
 	const PITCH: float = 0.15
 	const DEPTH: float = 0.24
 	const LOG_SIDES: int = 6
+	if _canvas.is_coarse:
+		# Scheite und dunkle Fugen als mittlerer Farbton.
+		_box(place, Vector3(0.0, 0.56, 0.0), Vector3(0.98, 0.54, DEPTH), Color(0.6, 0.46, 0.31))
+		_box(place, Vector3(0.0, 1.13, 0.03), Vector3(1.12, 0.015, DEPTH + 0.12), Color(0.42, 0.43, 0.44))
+		return
 	for row: int in 7:
 		for column: int in 13 - row % 2:
 			var center: Vector3 = Vector3(
@@ -296,10 +305,13 @@ func _add_mailbox(place: Transform3D) -> void:
 func _add_rain_barrel(place: Transform3D) -> void:
 	var local: Transform3D = place
 	local.origin -= _canvas.origin
-	ShapeKit.lathe(_canvas.paint, local, [
+	var profile: PackedVector2Array = [
 		Vector2(0.0, 0.94), Vector2(0.3, 0.92), Vector2(0.32, 0.88), Vector2(0.31, 0.6), Vector2(0.29, 0.3),
 		Vector2(0.25, 0.0)
-	], 12, Color(0.1, 0.24, 0.15))
+	]
+	if _canvas.is_coarse:
+		profile = [Vector2(0.0, 0.94), Vector2(0.32, 0.9), Vector2(0.25, 0.0)]
+	ShapeKit.lathe(_canvas.paint, local, profile, 12, Color(0.1, 0.24, 0.15))
 
 
 func _add_sandbox(place: Transform3D) -> void:

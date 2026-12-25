@@ -53,7 +53,7 @@ func build(tile: Vector2i) -> Variant:
 	var surfaces: RoadSurfaces = _index.road_surfaces(tile)
 	var ground: PackedVector3Array = _terrain.build_surface(tile).faces()
 	ground.append_array(surfaces.parts[RoadSurfaces.Part.VERGE].faces())
-	ground.append_array(_index.stream_surfaces(tile).banks.faces())
+	ground.append_array(_index.water_surfaces(tile).banks.faces())
 	ground.append_array(_gardens.paving_faces(tile))
 	var road: PackedVector3Array = []
 	for part: SurfaceBuilder in surfaces.paved():
@@ -86,6 +86,10 @@ func instantiate(data: Variant) -> Node3D:
 	if Jobs.frame_budget_usec >= Jobs.LOADING_BUDGET_USEC:
 		tile.flush()
 	return tile
+
+
+func is_settled(node: Node3D) -> bool:
+	return (node as CollisionTile).pending.is_empty()
 
 
 static func _split(pieces: Array[Piece], layer: int, faces: PackedVector3Array) -> void:

@@ -5,17 +5,29 @@ extends RefCounted
 ## abgelegt.
 
 var origin: Vector3
+## Gebaut wird die schlichte Fassung für die Ferne.
+var is_coarse: bool
 ## Mauerwerk, Putz und Holz aus dem Fassadenmaterial.
-var solid: SurfaceBuilder = SurfaceBuilder.new()
+var solid: SurfaceBuilder
 ## Lackierte Teile; Farbe aus den Eckpunkten.
-var paint: SurfaceBuilder = SurfaceBuilder.new()
-var glass: SurfaceBuilder = SurfaceBuilder.new()
-var lens: SurfaceBuilder = SurfaceBuilder.new()
+var paint: SurfaceBuilder
+var glass: SurfaceBuilder
+var lens: SurfaceBuilder
 var parts: PartBatches = PartBatches.new()
 
 
-func _init(p_origin: Vector3) -> void:
+func _init(p_origin: Vector3, p_is_coarse: bool = false) -> void:
 	origin = p_origin
+	is_coarse = p_is_coarse
+	solid = create_builder(false)
+	paint = create_builder(true)
+	glass = create_builder(false)
+	lens = create_builder(false)
+
+
+## [param is_two_sided]: Das Material der Oberfläche zeigt auch deren Rückseite.
+func create_builder(is_two_sided: bool) -> SurfaceBuilder:
+	return CoarseBuilder.new(is_two_sided) if is_coarse else SurfaceBuilder.new()
 
 
 ## Oberflächen, die auch vorgefertigte Teile haben dürfen.
@@ -25,12 +37,15 @@ func surfaces(materials: WorldMaterials) -> Dictionary[ShaderMaterial, SurfaceBu
 	}
 
 
-## Alle Oberflächen als ein Mesh; ohne Inhalt bleibt es leer.
-func to_mesh(materials: WorldMaterials) -> ArrayMesh:
-	var mesh: ArrayMesh = ArrayMesh.new()
+## Alle Oberflächen; ohne Inhalt bleibt das Ergebnis leer.
+func to_mesh(materials: WorldMaterials) -> TileMesh:
+	var mesh: TileMesh = TileMesh.new()
 	var content: Dictionary[ShaderMaterial, SurfaceBuilder] = surfaces(materials)
 	for material: ShaderMaterial in content:
-		content[material].append_to(mesh, material)
+		if content[material] in [solid, paint]:
+			mesh.add_raised(content[material], material)
+		else:
+			mesh.add_flat(content[material], material)
 	return mesh
 
 
@@ -41,9 +56,15 @@ func place(part: int, at: Transform3D, color: Color = Color.WHITE) -> void:
 ## Ergänzt die Baustoffangaben aller neuen Eckpunkte. [param top] ist die Oberkante für
 ## Regenfahnen, [param shade] verschiebt die Textur.
 func finish(layer: BuildingStyle.Layer, shade: float, top: float = 100.0) -> void:
-	var missing: int = solid.vertices.size() - floori(solid.custom.size() / 4.0)
+	describe(solid, layer, shade, top)
+
+
+static func describe(
+	target: SurfaceBuilder, layer: BuildingStyle.Layer, shade: float, top: float = 100.0
+) -> void:
+	var missing: int = target.vertices.size() - floori(target.custom.size() / 4.0)
 	for _vertex: int in missing:
-		solid.add_custom(Vector4(layer, shade, top, -100.0))
+		target.add_custom(Vector4(layer, shade, top, -100.0))
 
 
 ## Quader aus einem Baustoff; [param hidden] siehe [method SurfaceBuilder.add_box].
@@ -68,6 +89,11 @@ func beam(
 
 func painted_box(center: Vector3, basis: Basis, color: Color) -> void:
 	paint.add_box(center - origin, basis, color)
+
+
+## Wie [method painted_box], aber gerade ausgerichtet; [param half] sind die halben Maße.
+func box(center: Vector3, half: Vector3, color: Color) -> void:
+	painted_box(center, Basis.from_scale(half), color)
 
 
 func tube(from: Vector3, to: Vector3, radius: float, sides: int, color: Color) -> void:

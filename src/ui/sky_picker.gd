@@ -82,7 +82,7 @@ func show_clock(is_shown: bool) -> void:
 
 
 func refresh() -> void:
-	tiles[Settings.get_int(SettingKeys.WEATHER)].set_pressed_no_signal(true)
+	tiles[Settings.get_int(SettingKeys.WEATHER)].button_pressed = true
 	_seasons.select(Settings.get_int(SettingKeys.SEASON))
 	_speeds.select(Settings.get_int(SettingKeys.TIME_SPEED))
 	_clock.set_value_no_signal(Atmosphere.hours)

@@ -128,21 +128,26 @@ func _create_rows(keys: Array[StringName], page: Page, width: float = 520.0) -> 
 
 ## Regler mit einer Kennlinie, die Stick und Tasten live zeigt.
 func _create_driving_page() -> Control:
-	const NARROW: float = 330.0
 	var page: VBoxContainer = VBoxContainer.new()
-	page.add_theme_constant_override("separation", 26)
-	for section: Array in [
-		[SettingKeys.STEERING, ResponsePreview.steering()], [SettingKeys.PEDALS, ResponsePreview.pedals()],
-	] as Array[Array]:
-		var keys: Array[StringName] = section[0]
-		var preview: ResponsePreview = section[1]
-		var line: HBoxContainer = HBoxContainer.new()
-		line.add_theme_constant_override("separation", 36)
-		page.add_child(line)
-		line.add_child(_create_rows(keys, Page.DRIVING, NARROW))
-		preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		line.add_child(preview)
+	page.add_theme_constant_override("separation", 10)
+	_add_response(page, "Lenkung", SettingKeys.STEERING, ResponsePreview.steering())
+	_add_response(page, "Gas und Bremse", SettingKeys.PEDALS, ResponsePreview.pedals())
 	return page
+
+
+func _add_response(
+	page: VBoxContainer, title: String, keys: Array[StringName], preview: ResponsePreview
+) -> void:
+	const NARROW: float = 330.0
+	page.add_child(UiStyle.label(title, 17, UiStyle.ACCENT))
+	var line: HBoxContainer = HBoxContainer.new()
+	line.add_theme_constant_override("separation", 36)
+	page.add_child(line)
+	var rows: VBoxContainer = _create_rows(keys, Page.DRIVING, NARROW)
+	rows.add_theme_constant_override("separation", 7)
+	line.add_child(rows)
+	preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(preview)
 
 
 func open() -> void:
@@ -160,7 +165,7 @@ func close() -> void:
 func show_page(page: Page) -> void:
 	_current = page
 	_title.text = _TITLES[page]
-	_tabs[page].set_pressed_no_signal(true)
+	_tabs[page].button_pressed = true
 	for candidate: Page in _pages:
 		_pages[candidate].visible = candidate == page
 	if visible:

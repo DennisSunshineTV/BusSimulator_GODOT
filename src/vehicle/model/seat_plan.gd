@@ -1,7 +1,6 @@
 class_name SeatPlan
 extends RefCounted
-## Verteilt die Fahrgastsitze nach dem Grundriss des Busses. Die Plätze dienen dem
-## Modell und später den Fahrgästen.
+## Verteilt die Sitze nach dem Grundriss des Busses, für das Modell und die Fahrgäste.
 
 
 class Seat:

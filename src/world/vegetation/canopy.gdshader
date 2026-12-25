@@ -4,6 +4,7 @@ render_mode cull_back;
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/streaming/merged.gdshaderinc"
 
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
 uniform vec3 broadleaf : source_color = vec3(0.25, 0.33, 0.14);
@@ -14,6 +15,7 @@ varying vec3 world_position;
 varying vec3 world_normal;
 
 void vertex() {
+	TAKE_TILE
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }

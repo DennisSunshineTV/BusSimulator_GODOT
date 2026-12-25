@@ -28,8 +28,10 @@ func _init() -> void:
 	_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map.shows_names = true
 	_map.has_bus = true
+	var stops: Array[LineStop] = []
 	for point: GameSession.StartPoint in GameSession.start_points():
-		_map.stops.append(point.stop)
+		stops.append(point.stop)
+	_map.show_stops(stops)
 	_map.resized.connect(_center_map)
 	halves.add_child(_map)
 
@@ -62,7 +64,7 @@ func _choose(point: GameSession.StartPoint) -> void:
 
 func refresh() -> void:
 	var point: GameSession.StartPoint = GameSession.current_start()
-	_rows[point].set_pressed_no_signal(true)
+	_rows[point].button_pressed = true
 	_map.next_stop = _map.stops.find(point.stop)
 	_center_map()
 

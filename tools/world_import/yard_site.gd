@@ -45,7 +45,7 @@ func _init(p_planner: YardPlanner, p_pieces: Array[YardData]) -> void:
 
 
 ## Teilstücke eines Platzes, die nur durch Nähte getrennt sind, gehören zusammen.
-static func split(p_planner: YardPlanner, source: YardPlanner.Site) -> Array[YardSite]:
+static func split(p_planner: YardPlanner, source: YardSiteFinder.Site) -> Array[YardSite]:
 	var open: Array[int] = []
 	open.assign(source.pieces)
 	var result: Array[YardSite] = []

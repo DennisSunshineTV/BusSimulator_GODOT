@@ -7,6 +7,8 @@ const _DARK: Color = Color(0.075, 0.077, 0.08)
 const GLASS_OVERLAP: float = 0.047
 const _PORTAL_HALF: float = 1.02
 const PORTAL_TOP: float = 2.32
+## Abstand der Radhaus-Innenwand von der Fahrzeugmitte. Eingeschlagen reicht das Rad fast bis dorthin.
+const WHEEL_WELL: float = 0.56
 
 var _plan: BodyPlan
 var _spec: BusSpec
@@ -97,7 +99,7 @@ func _add_wheel_wells() -> void:
 		var hub: Vector3 = Vector3(0.0, _spec.wheel_radius, _plan.z(arch.station))
 		for side: float in [-1.0, 1.0] as Array[float]:
 			var outer: float = side * (BodyShape.HALF_WIDTH - 0.004)
-			var inner: float = side * wheel_well_depth()
+			var inner: float = side * WHEEL_WELL
 			var points: PackedVector2Array = [Vector2(radius, BodyShape.BOTTOM - _spec.wheel_radius)]
 			for step: int in SEGMENTS + 1:
 				points.append(Vector2.from_angle(PI * step / SEGMENTS) * radius)
@@ -120,11 +122,6 @@ func _add_wheel_wells() -> void:
 			)
 
 
-## Abstand der Radhaus-Innenwand von der Fahrzeugmitte.
-static func wheel_well_depth() -> float:
-	return 0.56
-
-
 func _add_underbody() -> void:
 	var target: SurfaceBuilder = _parts.on(PartSet.TRIM)
 	var radius: float = _spec.wheel_radius + BodyPlan.ARCH_GAP
@@ -132,11 +129,23 @@ func _add_underbody() -> void:
 	var end: float = _plan.segment.back - (0.1 if _plan.is_last() else 0.0)
 	for axle: BusSpec.Axle in _plan.segment.axles:
 		_add_bottom(target, from, axle.station - radius, 1.22)
-		_add_bottom(target, axle.station - radius, axle.station + radius, wheel_well_depth())
+		_add_bottom(target, axle.station - radius, axle.station + radius, WHEEL_WELL)
 		from = axle.station + radius
 		var hub: Vector3 = Vector3(0.0, _spec.wheel_radius - 0.06, _plan.z(axle.station))
-		target.add_tube(hub - Vector3.RIGHT * 0.95, hub + Vector3.RIGHT * 0.95, 0.09, 0.09, 10, _DARK)
+		_add_axle(target, hub, axle.steered)
 	_add_bottom(target, from, end, 1.22)
+
+
+## Achse in den Radhäusern; dazwischen liegt der Wagenboden tiefer als die Radmitte. Am gelenkten Rad
+## ist sie schlank, weil der eingeschlagene Reifen dicht daran vorbeischwenkt.
+func _add_axle(target: SurfaceBuilder, hub: Vector3, is_steered: bool) -> void:
+	const THICK: float = 0.09
+	var slim: float = 0.035 if is_steered else THICK
+	for side: Vector3 in [Vector3.LEFT, Vector3.RIGHT] as Array[Vector3]:
+		var from: Vector3 = hub + side * WHEEL_WELL
+		var to: Vector3 = from + side * 0.1
+		target.add_tube(from, to, THICK, slim, 10, _DARK)
+		target.add_tube(to, hub + side * 1.0, slim, slim, 10, _DARK)
 
 
 func _add_bottom(target: SurfaceBuilder, from: float, to: float, half: float) -> void:

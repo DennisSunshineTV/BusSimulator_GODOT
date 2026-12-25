@@ -29,12 +29,12 @@ func build(tile: Vector2i) -> Variant:
 		pose.origin -= origin
 		var kind: Fixture.Kind = _world.fixture_kinds[number] as Fixture.Kind
 		batches.place(FixtureKit.part(kind, hash(number)), pose, Color.WHITE)
-	return _materials.fixture_kit().atlas.collect(batches.buffers)
+	return PartSorter.collect(_materials.fixture_kit().atlas, batches.buffers)
 
 
 func instantiate(data: Variant) -> Node3D:
 	var node: Node3D = Node3D.new()
-	PartAtlas.add_nodes(node, data as Array[PartAtlas.Batch])
+	PartSorter.add_nodes(node, data as Array[PartSorter.Batch])
 	return node
 
 

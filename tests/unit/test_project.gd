@@ -38,6 +38,19 @@ func test_all_scenes_load() -> void:
 			check(scene != null and scene.can_instantiate(), "Lädt nicht: " + path)
 
 
+## Fehler landen beim [ErrorCollector]. Was erst die Grafikkarte bemängelt, prüft test_shaders.gd.
+func test_all_shaders_parse() -> void:
+	var count: int = 0
+	for path: String in _collect_files("res://src"):
+		if path.ends_with(".gdshader"):
+			var shader: Shader = load(path) as Shader
+			# Erst die Frage nach den Uniforms lässt Godot ohne Bildausgabe den Quelltext lesen.
+			var is_silent: bool = shader.get_shader_uniform_list().is_empty()
+			check(not is_silent or not shader.code.contains("\nuniform "), "Fehlerhaft: " + path)
+			count += 1
+	check(count > 40, "Shader gefunden (%d)" % count)
+
+
 ## Compute-Shader übersetzt schon der Import; seine Fehler stehen in der Ressource.
 func test_all_compute_shaders_compile() -> void:
 	var count: int = 0
@@ -69,6 +82,18 @@ func test_imported_compute_shaders_are_current() -> void:
 				FileAccess.get_modified_time(IMPORTED + file_name) >= newest,
 				"%s ist veraltet: .godot/imported/*.glsl-* löschen und neu importieren" % file_name
 			)
+
+
+## Verworfene Texturfelder bringen Godot 4.8 zum Absturz, siehe
+## [method MaterialLibrary.create_texture_array]. Drei Felder anzulegen und nur eines zu behalten,
+## fällt im Quelltext kaum auf und stürzt nur bei jedem zwölften Ladevorgang ab.
+func test_no_texture_array_is_thrown_away() -> void:
+	var picked: RegEx = RegEx.create_from_string("create_texture_arrays\\([^\\n]*\\)\\s*\\[")
+	check(picked.search("library.create_texture_arrays(bare)[0]") != null, "Suchmuster greift")
+	for path: String in _collect_files("res://src"):
+		if path.ends_with(".gd"):
+			var found: RegExMatch = picked.search(FileAccess.get_file_as_string(path))
+			check(found == null, "%s legt Texturfelder an, die niemand braucht" % path)
 
 
 func test_strict_typing_is_enforced() -> void:

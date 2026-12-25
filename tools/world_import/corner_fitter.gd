@@ -158,3 +158,18 @@ static func curve(arm: JunctionArm, next: JunctionArm, tangent: float) -> Packed
 		)
 		line.append(Vector3(flat[index].x, height, flat[index].y))
 	return line
+
+
+## Gehwege an einer Ecke. Liegt in einer spitzen Ecke gleich die nächste Kreuzung, passt dort keiner
+## hin: Er zeigte auf die andere Fahrbahn.
+static func walks_around(corner: PackedVector3Array, arm: JunctionArm, next: JunctionArm) -> Vector2:
+	const OPPOSITE: float = -0.7
+	var directions: PackedVector3Array = RoadEdge.corner_directions(corner)
+	var first: Vector2 = Vector2(directions[0].x, directions[0].z).normalized()
+	var last: Vector2 = Vector2(directions[-1].x, directions[-1].z).normalized()
+	if (
+		first.dot(JunctionArm.left_of(arm.outward)) < OPPOSITE
+		or last.dot(-JunctionArm.left_of(next.outward)) < OPPOSITE
+	):
+		return Vector2.ZERO
+	return Vector2(arm.sidewalk_left, next.sidewalk_right)

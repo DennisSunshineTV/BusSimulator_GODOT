@@ -82,6 +82,19 @@ func add_crossing_sign(foot: Vector3, front: Vector3) -> void:
 	)
 
 
+## Verbot für Fahrzeuge aller Art (Zeichen 250) mit Zusatztafel vor einer Sperre.
+func add_closed(foot: Vector3, front: Vector3) -> void:
+	var basis: Basis = Basis(Vector3.UP.cross(front), Vector3.UP, front)
+	_add_post(foot, 2.45)
+	var center: Vector3 = foot + Vector3.UP * 2.1
+	_plate(_circle(0.3, 28), center, basis, _RED, 0)
+	_plate(_circle(0.215, 28), center, basis, _WHITE, 1)
+	var board: Vector3 = foot + Vector3.UP * 1.6
+	_plate(_rectangle(0.62, 0.26), board, basis, _BLACK, 0)
+	_plate(_rectangle(0.595, 0.235), board, basis, _WHITE, 1)
+	write(LabelSpec.create("gesperrt", board + basis.z * _TEXT_LIFT, basis, 0.085, 0.5))
+
+
 ## Haltestellenschild (Zeichen 224) mit Namen und Linien.
 func add_bus_stop(foot: Vector3, front: Vector3, stop_name: String, lines: String) -> void:
 	_metal.add_tube(foot - _origin, foot + Vector3.UP * 3.1 - _origin, 0.038, 0.038, 8)

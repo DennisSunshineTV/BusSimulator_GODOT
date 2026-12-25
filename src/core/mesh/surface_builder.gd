@@ -5,8 +5,11 @@ extends RefCounted
 ## Dreiecke werden von vorn gesehen im Uhrzeigersinn erwartet (Godot-Konvention).
 
 ## Seiten eines Quaders, die [method add_box] weglassen kann.
+const ABOVE: int = 1 << 2
 const BELOW: int = 1 << 3
+const FRONT: int = 1 << 4
 const BACK: int = 1 << 5
+const ALL: int = (1 << 6) - 1
 
 var vertices: PackedVector3Array = []
 var normals: PackedVector3Array = []
@@ -16,6 +19,8 @@ var colors: PackedColorArray = []
 var custom: PackedFloat32Array = []
 ## Zweite Texturkoordinate; fehlt sie, gilt (0, 0).
 var second_uvs: PackedVector2Array = []
+## Nummer der Kachel je Eckpunkt in Meshes aus mehreren Kacheln (CUSTOM1 im Shader).
+var tiles: PackedFloat32Array = []
 var indices: PackedInt32Array = []
 
 
@@ -44,6 +49,14 @@ func add_second_uv(value: Vector2) -> void:
 	second_uvs[-1] = value
 
 
+## Ordnet alle seit dem letzten Aufruf ergänzten Punkte einer Kachel zu.
+func assign_tile(number: int) -> void:
+	var added: PackedFloat32Array = []
+	added.resize(vertices.size() - tiles.size())
+	added.fill(number)
+	tiles.append_array(added)
+
+
 func add_triangle(a: int, b: int, c: int) -> void:
 	indices.append(a)
 	indices.append(b)
@@ -64,7 +77,7 @@ func add_quad(
 
 
 ## Quader; [param basis] enthält die halben Kantenlängen als Achsen. [param hidden] nennt
-## unsichtbare Seiten: [constant BELOW] unter -y, [constant BACK] hinter -z.
+## unsichtbare Seiten: [constant ABOVE] bei +y, [constant FRONT] bei +z und so weiter.
 func add_box(center: Vector3, basis: Basis, color: Color = Color.WHITE, hidden: int = 0) -> void:
 	for axis: int in 3:
 		var n: Vector3 = basis[axis]
@@ -75,6 +88,21 @@ func add_box(center: Vector3, basis: Basis, color: Color = Color.WHITE, hidden: 
 			add_quad(center + n - u + v, center + n + u + v, center + n + u - v, center + n - u - v, size, color)
 		if hidden & 2 << axis * 2 == 0:
 			add_quad(center - n + u + v, center - n - u + v, center - n - u - v, center - n + u - v, size, color)
+
+
+## Übernimmt alle Dreiecke einer anderen Oberfläche mit denselben Angaben, um [param offset] verschoben.
+func append_moved(other: SurfaceBuilder, offset: Vector3) -> void:
+	var base: int = vertices.size()
+	vertices.append_array(Transform3D(Basis.IDENTITY, offset) * other.vertices)
+	normals.append_array(other.normals)
+	uvs.append_array(other.uvs)
+	colors.append_array(other.colors)
+	custom.append_array(other.custom)
+	if not other.second_uvs.is_empty():
+		second_uvs.resize(base)
+		second_uvs.append_array(other.second_uvs)
+	for index: int in other.indices:
+		indices.append(base + index)
 
 
 func append_to(mesh: ArrayMesh, material: Material, with_tangents: bool = false) -> void:
@@ -91,6 +119,9 @@ func append_to(mesh: ArrayMesh, material: Material, with_tangents: bool = false)
 	if not custom.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM0] = custom
 		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not tiles.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM1] = tiles
+		flags |= Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
 	if not second_uvs.is_empty():
 		second_uvs.resize(vertices.size())
 		arrays[Mesh.ARRAY_TEX_UV2] = second_uvs
@@ -142,6 +173,11 @@ func faces() -> PackedVector3Array:
 	for index: int in indices.size():
 		result[index] = vertices[indices[index]]
 	return result
+
+
+## Seitenzahl für eine Rundung; [CoarseBuilder] kommt mit weniger aus.
+func round_sides(_radius: float, sides: int) -> int:
+	return sides
 
 
 ## Runder Stab mit gleichmäßig verteilten Seiten, an den Enden offen.

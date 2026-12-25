@@ -88,7 +88,8 @@ func test_street_furniture_keeps_carriageway_free() -> void:
 	for point: WorldPoint in _world.points:
 		if point.kind in [
 			WorldTypes.PointKind.CROSSING, WorldTypes.PointKind.TREE,
-			WorldTypes.PointKind.POWER_POLE, WorldTypes.PointKind.POWER_TOWER
+			WorldTypes.PointKind.POWER_POLE, WorldTypes.PointKind.POWER_TOWER,
+			WorldTypes.PointKind.CLOSURE
 		]:
 			continue
 		var place: Vector2 = Vector2(point.position.x, point.position.z)

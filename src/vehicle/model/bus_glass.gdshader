@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode blend_premul_alpha, cull_disabled, depth_draw_never;
+// Ohne Schatten: Auf fast durchsichtigem Glas sieht man sie nicht, sie kosten aber so viel wie auf Beton.
+render_mode blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
 // Verklebte Scheibe: getönt, mit schwarzem Siebdruckrand und Punktverlauf. Bei Niederschlag
 // liegen Tropfen darauf, die das Bild dahinter brechen; die Wischer räumen sie ab.
 // UV in Metern ab der Ecke oben links, COLOR.rg = Größe in Metern / 10.
@@ -7,7 +8,7 @@ render_mode blend_premul_alpha, cull_disabled, depth_draw_never;
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform vec3 tint : source_color = vec3(0.02, 0.03, 0.03);
 uniform float opacity = 0.45;
-uniform float border = 0.05;
+const float BORDER = 0.05;
 // Wasser auf ungewischten Flächen und Stärke des Niederschlags.
 uniform float water = 0.0;
 uniform float rate = 0.0;
@@ -101,13 +102,13 @@ void fragment() {
 	vec2 inside = min(UV, size - UV);
 	float edge = min(inside.x, inside.y);
 	float blur = max(fwidth(edge), 0.0005);
-	float frame = 1.0 - smoothstep(border - blur, border, edge);
+	float frame = 1.0 - smoothstep(BORDER - blur, BORDER, edge);
 	// Punktraster läuft nach innen aus; aus der Ferne wird es zum Grauverlauf.
-	float fade = clamp(1.0 - (edge - border) / 0.035, 0.0, 1.0);
+	float fade = clamp(1.0 - (edge - BORDER) / 0.035, 0.0, 1.0);
 	vec2 cell = fract(UV / 0.007) - 0.5;
 	float dots = 1.0 - smoothstep(0.0, 0.12, length(cell) - 0.55 * fade);
 	float coarse = clamp(max(fwidth(UV.x), fwidth(UV.y)) / 0.004, 0.0, 1.0);
-	frame = max(frame, step(border, edge) * step(0.001, fade) * mix(dots, fade * 0.6, coarse));
+	frame = max(frame, step(BORDER, edge) * step(0.001, fade) * mix(dots, fade * 0.6, coarse));
 	float facing = abs(dot(NORMAL, VIEW));
 	float fresnel = pow(1.0 - facing, 5.0);
 	vec3 color = mix(tint, vec3(0.012), frame);
@@ -154,5 +155,6 @@ void fragment() {
 	ALPHA = alpha;
 	PREMUL_ALPHA_FACTOR = alpha;
 	ROUGHNESS = 0.03;
-	SPECULAR = 0.55;
+	// Von innen spiegelt sich nur der dunkle Wagen in der Scheibe, nicht der Himmel darüber.
+	SPECULAR = FRONT_FACING ? 0.55 : 0.12;
 }

@@ -10,14 +10,14 @@ const _TONES: Array[Color] = [
 	Color(0.27, 0.19, 0.14), Color(0.33, 0.22, 0.15), Color(0.37, 0.18, 0.13), Color(0.22, 0.17, 0.14),
 ]
 
-var _canvas: PartCanvas
+var _canvas: DetailCanvas
 var _model: BuildingModel
 var _wall: BuildingModel.Wall
 var _color: Color
 var _number: int = 0
 
 
-static func add(canvas: PartCanvas, model: BuildingModel) -> void:
+static func add(canvas: DetailCanvas, model: BuildingModel) -> void:
 	var frame: TimberFrame = TimberFrame.new()
 	frame._canvas = canvas
 	frame._model = model
@@ -48,14 +48,13 @@ func _add_beam(from: Vector2, to: Vector2) -> void:
 	var middle: Vector2 = (from + to) * 0.5
 	var place: Vector2 = _wall.point(middle.x, _DEPTH * 0.5)
 	_number += 1
-	_canvas.block(
+	_canvas.add_trim(
 		Vector3(place.x, _model.floor_height + middle.y, place.y),
 		Basis(
 			(right * run.y - Vector3.UP * run.x) * _HALF,
 			(right * run.x + Vector3.UP * run.y) * length * 0.5, out * _DEPTH
 		),
-		_color * (0.9 + 0.05 * (_number % 5)), BuildingStyle.Layer.WOOD, FencePanels.board(_number),
-		SurfaceBuilder.BACK
+		_color * (0.9 + 0.05 * (_number % 5)), BuildingStyle.Layer.WOOD, FencePanels.board(_number)
 	)
 
 

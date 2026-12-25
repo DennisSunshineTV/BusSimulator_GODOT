@@ -4,6 +4,8 @@ extends RefCounted
 ## entlang der Grenze aneinandergereiht; Drehung und Höhe verbergen die Wiederholung.
 
 const _SEGMENT: float = 1.1
+## In der Ferne deckt ein glattes Stück so viele Segmente ab.
+const _FAR_STEPS: int = 6
 const _HALF_WIDTH: float = 0.32
 ## Nennhöhen der vorgefertigten Stücke; dazwischen wird gestreckt.
 const _HEIGHTS: Array[float] = [1.0, 1.65]
@@ -66,6 +68,26 @@ func build_body() -> SurfaceBuilder:
 			target.add_triangle(at, at + count + 1, at + 1)
 	_add_cap(target, _rings[0], Vector3.LEFT)
 	_add_cap(target, _rings[-1], Vector3.RIGHT)
+	return target
+
+
+## Glattes Stück von x = -0,5 bis 0,5 ohne Mulden, an beiden Enden geschlossen.
+func build_far_body() -> SurfaceBuilder:
+	const KEPT: PackedInt32Array = [0, 2, 3, 4, 5, 7]
+	var target: SurfaceBuilder = SurfaceBuilder.new()
+	var ends: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]
+	for index: int in KEPT:
+		for end: int in 2:
+			var point: Vector3 = _rings[0][index]
+			point.x = end - 0.5
+			ends[end].append(point)
+			target.add_vertex(point, _normals[index], Vector2(point.x, point.y))
+	for index: int in KEPT.size() - 1:
+		var at: int = index * 2
+		target.add_triangle(at, at + 1, at + 3)
+		target.add_triangle(at, at + 3, at + 2)
+	_add_cap(target, ends[0], Vector3.LEFT)
+	_add_cap(target, ends[1], Vector3.RIGHT)
 	return target
 
 
@@ -147,3 +169,13 @@ static func plant(canvas: PlotCanvas, ground: GroundLevel, border: Plot.Border) 
 		canvas.place(PlotKit.HEDGE + variant, stand, tint)
 		canvas.place(PlotKit.SPRIGS + variant, stand, Color(random.randf_range(0.7, 1.0), 1.0, 1.0))
 		from = to
+	for first: int in range(0, steps, _FAR_STEPS):
+		var last: int = mini(first + _FAR_STEPS, steps)
+		var start: Vector3 = ground.at(border.from.lerp(border.to, first / float(steps)))
+		var along: Vector3 = ground.at(border.from.lerp(border.to, last / float(steps))) - start
+		canvas.place(PlotKit.FAR_HEDGE + variant, Transform3D(
+			Basis(
+				along, Vector3.UP * border.height / _HEIGHTS[level],
+				Vector3(-along.z, 0.0, along.x).normalized() * width
+			), start + along * 0.5
+		), _TINTS[kind] * 0.99)

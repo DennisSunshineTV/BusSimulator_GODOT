@@ -21,7 +21,7 @@ func plan() -> void:
 	if _style.has_chimney:
 		var at: Vector2 = main.point(main.half_length * _style.between(-0.5, 0.5), 0.55)
 		_model.chimneys.append(Vector3(at.x, main.rise + _style.between(0.7, 1.1), at.y))
-	if _style.kind not in PlotPlanner.DWELLINGS or main.rise < 2.6 or main.half_length < 3.0:
+	if _style.kind not in WorldTypes.DWELLINGS or main.rise < 2.6 or main.half_length < 3.0:
 		return
 	var south: float = 1.0 if main.across().y > 0.0 else -1.0
 	var slope: float = main.rise / main.half_width

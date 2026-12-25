@@ -15,7 +15,7 @@ const _STEPS: Array[Color] = [
 ]
 const _SURROUND_WIDTH: float = 0.14
 
-var canvas: PartCanvas
+var canvas: DetailCanvas
 ## Beschriftungen in Kachelkoordinaten.
 var labels: Array[LabelSpec] = []
 
@@ -27,7 +27,7 @@ var _step_color: Color
 
 
 func _init(origin: Vector3, index: WorldIndex) -> void:
-	canvas = PartCanvas.new(origin)
+	canvas = DetailCanvas.new(origin)
 	_index = index
 
 
@@ -93,14 +93,14 @@ func _add_surround(panel: BuildingModel.WallPanel) -> void:
 	var out: Vector3 = _out_of(panel) * depth
 	var side: Vector3 = panel.right * _SURROUND_WIDTH * 0.5
 	for x: float in [-_SURROUND_WIDTH * 0.5, panel.size.x + _SURROUND_WIDTH * 0.5] as Array[float]:
-		canvas.block(
+		canvas.add_trim(
 			panel.at(x, panel.size.y * 0.5), Basis(side, Vector3.UP * panel.size.y * 0.5, out),
-			_style.surround_color, layer, _shade, SurfaceBuilder.BACK
+			_style.surround_color, layer, _shade
 		)
-	canvas.block(
+	canvas.add_trim(
 		panel.at(panel.size.x * 0.5, panel.size.y + lintel * 0.5),
 		Basis(panel.right * (panel.size.x * 0.5 + _SURROUND_WIDTH), Vector3.UP * lintel * 0.5, out),
-		_style.surround_color, layer, _shade, SurfaceBuilder.BACK
+		_style.surround_color, layer, _shade
 	)
 
 
@@ -120,13 +120,13 @@ func _add_sill(panel: BuildingModel.WallPanel) -> void:
 	var is_stone: bool = _style.surround == BuildingStyle.Surround.STONE
 	var reach: float = _SURROUND_WIDTH if is_stone else 0.05
 	var half_height: float = 0.055 if is_stone else 0.018
-	canvas.block(
+	canvas.add_trim(
 		panel.at(panel.size.x * 0.5, -half_height, 0.05),
 		Basis(
 			panel.right * (panel.size.x * 0.5 + reach), Vector3.UP * half_height, _out_of(panel) * 0.07
 		),
 		_style.surround_color if is_stone else _SILL, BuildingStyle.Layer.CONCRETE, _shade,
-		SurfaceBuilder.BACK
+		SurfaceBuilder.FRONT | SurfaceBuilder.ABOVE
 	)
 
 
@@ -140,7 +140,7 @@ func _add_steps(panel: BuildingModel.WallPanel) -> void:
 	if drop < 0.08 or drop > 2.5:
 		return
 	var steps: int = ceili(drop / _STEP_HEIGHT) - 1
-	var room: float = _room_before(middle, out, _LANDING_DEPTH + steps * _STEP_DEPTH)
+	var room: float = _model.room_before(middle, out, _LANDING_DEPTH + steps * _STEP_DEPTH)
 	var bottom: float = -drop - 0.4
 	if room < _LANDING_DEPTH + steps * _STEP_DEPTH:
 		_add_side_steps(panel, middle, half, minf(room, _LANDING_DEPTH), steps, bottom)
@@ -178,25 +178,6 @@ func _add_handrail(from: Vector3, to: Vector3) -> void:
 		canvas.tube(end + Vector3.DOWN * 0.1, end + Vector3.UP * HEIGHT, 0.016, 6, steel)
 
 
-## Freier Platz vor der Wand bis zum Fahrbahnrand, höchstens [param wanted] Meter.
-func _room_before(middle: Vector3, out: Vector3, wanted: float) -> float:
-	const PROBE: float = 0.25
-	var nearest: RoadSpot = _index.road_spot(Vector2(middle.x, middle.z), 8.0)
-	if (
-		nearest == null
-		or absf(nearest.offset) - nearest.half() - 0.2 > wanted
-	):
-		return wanted
-	var room: float = 0.0
-	while room < wanted:
-		var place: Vector3 = middle + out * (room + PROBE)
-		var spot: RoadSpot = _index.road_spot(Vector2(place.x, place.z), 8.0)
-		if spot != null and absf(spot.offset) < spot.half() + 0.2:
-			return room
-		room += PROBE
-	return wanted
-
-
 ## Enge Straße: Die Stufen führen seitlich an der Wand hinab statt auf die Fahrbahn.
 func _add_side_steps(
 	panel: BuildingModel.WallPanel, middle: Vector3, half: float, depth: float, steps: int,
@@ -221,19 +202,25 @@ func _add_side_steps(
 
 func _add_porch(panel: BuildingModel.WallPanel) -> void:
 	const DEPTH: float = 1.05
+	const LEAST_DEPTH: float = 0.5
+	if _style.porch == BuildingStyle.Porch.NONE:
+		return
 	var out: Vector3 = _out_of(panel)
 	var half: float = panel.size.x * 0.5 + 0.38
 	var top: Vector3 = panel.at(panel.size.x * 0.5, panel.size.y + 0.28)
+	var depth: float = _model.overhang_before(top, out, DEPTH)
+	if depth < LEAST_DEPTH:
+		return
 	match _style.porch:
 		BuildingStyle.Porch.SLAB:
 			canvas.block(
-				top + out * DEPTH * 0.5, Basis(panel.right * half, Vector3.UP * 0.05, out * DEPTH * 0.5),
+				top + out * depth * 0.5, Basis(panel.right * half, Vector3.UP * 0.05, out * depth * 0.5),
 				Color(0.8, 0.79, 0.77), BuildingStyle.Layer.CONCRETE, _shade
 			)
 		BuildingStyle.Porch.GLASS:
-			_add_glass_porch(panel, top, half, DEPTH)
+			_add_glass_porch(panel, top, half, depth)
 		BuildingStyle.Porch.TILED:
-			_add_tiled_porch(panel, top, half, DEPTH)
+			_add_tiled_porch(panel, top, half, depth)
 
 
 func _add_glass_porch(
@@ -334,13 +321,13 @@ func _add_downpipe(at: Vector3, out: Vector3) -> void:
 		return
 	var bend: Vector3 = Vector3(wall.x, top - 0.3, wall.z)
 	var foot: Vector3 = Vector3(wall.x, ground, wall.z)
-	canvas.tube(at + out * _GUTTER_RADIUS + Vector3.DOWN * 0.06, bend, RADIUS, 8, _ZINC)
-	canvas.tube(bend, foot, RADIUS, 8, _ZINC)
+	canvas.add_pipe(at + out * _GUTTER_RADIUS + Vector3.DOWN * 0.06, bend, RADIUS, _ZINC)
+	canvas.add_pipe(bend, foot, RADIUS, _ZINC)
 	# Standrohr aus Gusseisen, darüber Rohrschellen.
-	canvas.tube(foot + Vector3.UP * 1.1, foot, RADIUS + 0.01, 8, Color(0.24, 0.24, 0.25))
+	canvas.add_pipe(foot + Vector3.UP * 1.1, foot, RADIUS + 0.01, Color(0.24, 0.24, 0.25))
 	var height: float = ground + 2.6
 	while height < bend.y - 0.3:
-		canvas.painted_box(
+		canvas.add_fitting(
 			Vector3(wall.x, height, wall.z) - out * 0.03,
 			Basis(out.cross(Vector3.UP) * 0.058, Vector3.UP * 0.016, out * 0.075), _ZINC * 0.85
 		)

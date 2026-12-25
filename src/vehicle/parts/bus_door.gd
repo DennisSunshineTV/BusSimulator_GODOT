@@ -121,6 +121,12 @@ func setup(p_draft: Draft, materials: BusMaterials) -> void:
 		_leaves.append(leaf)
 
 
+## Siehe [method PartSet.fade_cabin_light].
+func fade_cabin_light(from: Vector2) -> void:
+	for leaf: Node3D in _leaves:
+		PartSet.fade_cabin_light(leaf, from)
+
+
 ## Stellung der Tür: 0 geschlossen, 1 offen.
 func set_opening(share: float) -> void:
 	for index: int in _leaves.size():

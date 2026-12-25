@@ -86,14 +86,29 @@ static func _add_spotlights(canvas: PartCanvas, top: Vector3, span: Vector3, out
 
 
 static func _add_awnings(canvas: PartCanvas, model: BuildingModel) -> void:
+	const LEAST_REACH: float = 0.45
 	const COLORS: Array[Color] = [
 		Color(0.5, 0.1, 0.09), Color(0.12, 0.3, 0.18), Color(0.72, 0.6, 0.4), Color(0.16, 0.22, 0.38)
 	]
 	var color: Color = COLORS[absi(model.building.variation >> 9) % COLORS.size()]
-	for panel: BuildingModel.WallPanel in model.panels:
-		if panel.kind != BuildingModel.Opening.SHOP or not panel.wall.is_front:
-			continue
+	# Vor engen Gehwegen sind Markisen nur halb ausgefahren oder fehlen ganz.
+	var reach: float = 1.0
+	for panel: BuildingModel.WallPanel in _shop_panels(model):
+		var middle: Vector3 = panel.at(panel.size.x * 0.5, panel.size.y)
+		var depth: float = model.overhang_before(
+			middle, panel.right.cross(panel.up), BuildingKit.AWNING_DEPTH
+		)
+		reach = minf(reach, depth / BuildingKit.AWNING_DEPTH)
+	if reach < LEAST_REACH:
+		return
+	for panel: BuildingModel.WallPanel in _shop_panels(model):
 		canvas.place(BuildingKit.Part.AWNING, Transform3D(
-			Basis(panel.right * (panel.size.x + 0.16), panel.up, panel.right.cross(panel.up)),
+			Basis(panel.right * (panel.size.x + 0.16), panel.up, panel.right.cross(panel.up) * reach),
 			panel.at(-0.08, panel.size.y + 0.05)
 		), color)
+
+
+static func _shop_panels(model: BuildingModel) -> Array[BuildingModel.WallPanel]:
+	return model.panels.filter(func(panel: BuildingModel.WallPanel) -> bool:
+		return panel.kind == BuildingModel.Opening.SHOP and panel.wall.is_front
+	)

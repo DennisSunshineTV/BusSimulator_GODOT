@@ -18,8 +18,14 @@ var is_inside: bool = false:
 	set(value):
 		is_inside = value
 		for part: MeshInstance3D in _parts:
-			part.layers = PartSet.INTERIOR_LAYER if value else 1
+			part.layers = RenderLayers.INTERIOR if value else RenderLayers.WORLD
 			part.set_instance_shader_parameter(&"sheltered", 1.0 if value else 0.0)
+## Schritt zur Seite in Metern, quer zum Bezugssystem und unabhängig vom eigentlichen Weg.
+var sidestep: float = 0.0:
+	set(value):
+		if value != sidestep or value != 0.0:
+			sidestep = value
+			_skeleton.position = basis.inverse() * Vector3(value, 0.0, 0.0)
 ## Neigung des Oberkörpers gegen Fahrbewegungen in Grad: nach vorn und nach rechts.
 var lean: Vector2 = Vector2.ZERO
 var clip: StringName = &""

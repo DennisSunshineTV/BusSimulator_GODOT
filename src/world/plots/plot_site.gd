@@ -143,10 +143,24 @@ func street_edge(x: float) -> float:
 	return nearest
 
 
+## Wie [method street_edge], aber 0 ohne Straße davor.
+func front_edge(x: float) -> float:
+	var edge: float = street_edge(x)
+	return 0.0 if is_nan(edge) else edge
+
+
 ## Platz zwischen Gehweg und Haus.
 func front_gap() -> float:
-	var edge: float = street_edge(house.get_center().x)
-	return house.position.y - (edge if not is_nan(edge) else 0.0)
+	return house.position.y - front_edge(house.get_center().x)
+
+
+## Ob an einer Stelle in eigenen Koordinaten schon Pflaster oder ein Beet liegt.
+func is_paved(local: Vector2) -> bool:
+	var place: Vector2 = plot.to_world(local)
+	for patch: Plot.Patch in plot.patches:
+		if Geometry2D.is_point_in_polygon(place, patch.corners):
+			return true
+	return false
 
 
 ## Viereck in eigenen Koordinaten; [code]null[/code], wenn es über das Grundstück hinausragt
@@ -175,12 +189,34 @@ func add_rect(from: Vector2, to: Vector2, paving: Plot.Paving) -> Plot.Patch:
 	return add_patch([from, Vector2(to.x, from.y), to, Vector2(from.x, to.y)], paving, false)
 
 
-## Zufahrt oder Weg vom Gehweg bis zu den hinteren Ecken.
+## Zufahrt oder Weg vom Gehweg bis zu den hinteren Ecken; [code]null[/code], wo keine gerade
+## Fläche dorthin führt.
 func add_entry(back_left: Vector2, back_right: Vector2, paving: Plot.Paving) -> Plot.Patch:
-	return add_patch([
-		Vector2(back_left.x, street_edge(back_left.x)),
-		Vector2(back_right.x, street_edge(back_right.x)), back_right, back_left
-	], paving, true)
+	const SPECK: float = 0.05
+	var left: Vector2 = Vector2(back_left.x, street_edge(back_left.x))
+	var right: Vector2 = Vector2(back_right.x, street_edge(back_right.x))
+	# An Straßenecken liegt der Gehweg teils neben oder hinter dem Haus.
+	if left.y > back_left.y + SPECK or right.y > back_right.y + SPECK:
+		return null
+	if _crosses_lane(left, right, back_right, back_left):
+		return null
+	return add_patch([left, right, back_right, back_left], paving, true)
+
+
+## Ob ein Viereck in eigenen Koordinaten über eine Fahrbahn reicht.
+func _crosses_lane(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
+	const PROBES: int = 3
+	const LEVEL: float = 3.0
+	if is_nan(a.y) or is_nan(b.y):
+		return false
+	var hits: int = 0
+	for across: int in PROBES:
+		for along: int in PROBES:
+			var share: Vector2 = Vector2(across + 0.5, along + 0.5) / PROBES
+			var place: Vector2 = plot.to_world(a.lerp(b, share.x).lerp(d.lerp(c, share.x), share.y))
+			if _index.lane_at(Vector3(place.x, _world.height_at(place), place.y), null, LEVEL) != null:
+				hits += 1
+	return hits > 1
 
 
 ## Ob ein Gebäude in das Vieleck ragt.

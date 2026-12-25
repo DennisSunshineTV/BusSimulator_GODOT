@@ -21,6 +21,14 @@ const _FOLLOW_RATE: float = 1.6
 const _COLOR_ADAPTATION: float = 0.32
 ## Unter dieser Himmelshelligkeit beginnt die Dämmerung, an die sich das Auge gewöhnt.
 const _TWILIGHT_LEVEL: float = 0.15
+## Schatten in den Spiegeln: zwei Karten bis zu dieser Entfernung, die erste für den Bus selbst.
+const _MIRROR_SHADOW_DISTANCE: float = 110.0
+const _MIRROR_SHADOW_SPLIT: float = 0.24
+## Mehr Schattenauflösung ist in den kleinen Spiegelbildern nicht zu sehen.
+const _MIRROR_SHADOW_SIZE: int = 4096
+
+## Trübung, in der Lichtkegel nachts sichtbar werden.
+const _LAMP_HAZE: float = 0.00012
 
 ## Mittlere Leuchtdichte des Himmels über der Szene.
 var ambient: Vector3 = Vector3.ONE
@@ -34,6 +42,10 @@ var _sky: ShaderMaterial = ShaderMaterial.new()
 var _environment: Environment
 ## Umgebungen der Spiegel; sie folgen Nebel und Himmel des Hauptbilds.
 var _plain: Array[Environment] = []
+## Zweite Sonne für die Spiegel: gleiches Licht, aber halb so viele Schattenkarten.
+var _mirror_sun: DirectionalLight3D
+## Dunkle Lichter, die sich mit [member _mirror_sun] die Schattenkarte teilen.
+var _mirror_fillers: Array[DirectionalLight3D] = []
 var _precipitation: Precipitation = Precipitation.new()
 var _cloud_shadows: CloudShadows = CloudShadows.new()
 var _age: float = INF
@@ -53,6 +65,13 @@ func _ready() -> void:
 	_sky.set_shader_parameter(&"cloud_shape", field.shape)
 	_sky.set_shader_parameter(&"cloud_detail", field.detail)
 	_environment.sky.sky_material = _sky
+	_sun.layers = RenderLayers.SUN
+	_mirror_sun = _sun.duplicate()
+	_mirror_sun.layers = RenderLayers.MIRROR
+	_mirror_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_mirror_sun.directional_shadow_split_1 = _MIRROR_SHADOW_SPLIT
+	_mirror_sun.light_angular_distance = 0.0
+	add_child(_mirror_sun)
 	add_child(_precipitation)
 	add_child(_cloud_shadows)
 	Graphics.profile_changed.connect(_apply_profile)
@@ -160,7 +179,6 @@ func _apply_light() -> void:
 	color /= maxf(strongest, 1e-6)
 	sunshine = energy
 	var up: Vector3 = Vector3.FORWARD if absf(source.y) > 0.999 else Vector3.UP
-	_sun.basis = Basis.looking_at(-source, up)
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	_cloud_shadows.update(
 		source, weather, Atmosphere.cloud_drift,
@@ -170,11 +188,17 @@ func _apply_light() -> void:
 	var balance: Vector3 = _color_balance(ambient + color * energy * 0.4)
 	var tint: Vector3 = color * balance
 	var tint_peak: float = maxf(tint.x, maxf(tint.y, tint.z))
-	_sun.light_color = Color(tint.x / tint_peak, tint.y / tint_peak, tint.z / tint_peak).linear_to_srgb()
-	_sun.light_energy = energy * tint_peak
-	_sun.visible = energy > 0.0004
-	# Hinter dünnen Wolken wird die Lichtquelle größer und die Schatten weicher.
-	_sun.light_angular_distance = lerpf(2.5, 0.53, _cloud_gap)
+	var place: Basis = Basis.looking_at(-source, up)
+	var sun_color: Color = Color(tint.x / tint_peak, tint.y / tint_peak, tint.z / tint_peak).linear_to_srgb()
+	for sun: DirectionalLight3D in [_sun, _mirror_sun] as Array[DirectionalLight3D]:
+		sun.basis = place
+		sun.light_color = sun_color
+		sun.light_energy = energy * tint_peak
+		sun.visible = energy > 0.0004
+	# Hinter dünnen Wolken wird die Lichtquelle größer und die Schatten weicher. Weiche Halbschatten
+	# sind aufwendig; im Mondlicht und in den Spiegeln sieht man sie nicht.
+	_sun.light_angular_distance = lerpf(2.5, 0.53, _cloud_gap) if is_day else 0.0
+	Graphics.set_moonlit(not is_day)
 
 	var received: Vector3 = ambient + color * energy * maxf(source.y, 0.0)
 	_sky.set_shader_parameter(&"balance", balance)
@@ -259,9 +283,12 @@ func _apply_fog(received: Vector3, shade: Vector3, haze: float) -> void:
 	var fog: Vector3 = received.lerp(shade, 0.35) * lerpf(0.8, 0.95, thick)
 	var density: float = haze
 	if _environment.volumetric_fog_enabled:
-		# Im Nahbereich übernimmt der räumliche Nebel einen Teil der Trübung.
-		_environment.volumetric_fog_density = maxf(0.00012, haze * 0.4)
+		# Im Nahbereich übernimmt der räumliche Nebel einen Teil der Trübung. Nachts bleibt immer etwas
+		# Dunst, in dem die Lichtkegel zu sehen sind.
+		_environment.volumetric_fog_density = maxf(_LAMP_HAZE * Atmosphere.lamp_level(), haze * 0.4)
 		_environment.volumetric_fog_ambient_inject = lerpf(0.3, 1.0, thick)
+		# Dichter Nebel steht auch vor dem Himmel, sonst hebt sich die ferne Landschaft hell davon ab.
+		_environment.volumetric_fog_sky_affect = thick
 		density *= lerpf(1.0, 0.62, thick)
 	for target: Environment in [_environment] + _plain:
 		target.fog_density = density if target == _environment else haze
@@ -299,9 +326,33 @@ func _apply_profile(profile: GraphicsProfile) -> void:
 	_sky.set_shader_parameter(&"cloud_steps", profile.cloud_steps)
 	_precipitation.configure(profile.precipitation_count)
 
+	# Ohne Überblendung der Schattenkarten: Sie tastet jeden Bildpunkt doppelt ab, und an den Grenzen
+	# ist ein Texel der gröberen Karte ohnehin kaum größer als ein Bildpunkt.
 	_sun.directional_shadow_max_distance = profile.directional_shadow_distance
-	_sun.shadow_normal_bias = profile.shadow_normal_bias
-	_sun.directional_shadow_blend_splits = (
-		profile.shadow_filter >= RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM
-	)
-	_sun.shadow_contact_shadows_allow = profile.contact_shadows
+	_mirror_sun.directional_shadow_max_distance = _MIRROR_SHADOW_DISTANCE
+	for sun: DirectionalLight3D in [_sun, _mirror_sun] as Array[DirectionalLight3D]:
+		sun.shadow_normal_bias = profile.shadow_normal_bias
+		sun.shadow_contact_shadows_allow = profile.contact_shadows
+	_share_mirror_shadows(profile.directional_shadow_size)
+
+
+## Die Schattenkarte ist für alle Ansichten gleich groß. Mehrere Lichter teilen sie unter sich auf;
+## vier lassen der Sonne der Spiegel nur ein Viertel, das schneller gezeichnet und gelesen ist.
+func _share_mirror_shadows(size: int) -> void:
+	for filler: DirectionalLight3D in _mirror_fillers:
+		filler.queue_free()
+	_mirror_fillers.clear()
+	if size <= _MIRROR_SHADOW_SIZE:
+		return
+	for number: int in 3:
+		var filler: DirectionalLight3D = DirectionalLight3D.new()
+		filler.light_energy = 0.0
+		filler.light_cull_mask = 0
+		filler.layers = RenderLayers.MIRROR
+		filler.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		filler.shadow_enabled = true
+		filler.shadow_caster_mask = 0
+		filler.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		filler.directional_shadow_max_distance = 1.0
+		add_child(filler)
+		_mirror_fillers.append(filler)

@@ -16,6 +16,8 @@ const _MOST_SWAY: float = 7.0
 ## So lange lässt er anderen den Vortritt; danach drängt er sich vorbei.
 const _PATIENCE: float = 1.4
 const _SQUEEZE_SECONDS: float = 2.5
+## Meter je Sekunde beim Ausweichen im Gang.
+const _SIDESTEP_SPEED: float = 0.55
 
 var rider: Rider
 var person: Person
@@ -195,7 +197,8 @@ func _go_under_strap() -> void:
 func _settle() -> void:
 	stage = Stage.RIDING
 	rider.state = Rider.State.RIDING
-	person.play(PersonClips.SIT if place.is_seat else PersonClips.HOLD, 0.3)
+	var can_hold: bool = place.has_strap and PersonClips.holds_strap(person.model.shape)
+	person.play(PersonClips.SIT if place.is_seat else PersonClips.HOLD if can_hold else PersonClips.IDLE, 0.3)
 
 
 ## Bleibt stehen, solange jemand im Weg ist, aber nicht endlos.
@@ -214,6 +217,18 @@ func sway(acceleration: Vector2) -> void:
 	var push: Vector2 = -acceleration.rotated(-person.rotation.y) * (_SWAY.x if is_seated else _SWAY.y)
 	push = push.limit_length(_MOST_SWAY)
 	person.lean = Vector2(push.y, push.x) if person.is_inside else Vector2.ZERO
+
+
+## Tritt im Gang zur Seite, damit ein anderer vorbeikommt.
+func step_aside(wanted: float, delta: float) -> void:
+	person.sidestep = move_toward(person.sidestep, wanted, _SIDESTEP_SPEED * delta)
+
+
+## Wagenteil, in dem er sich aufhält.
+func current_section() -> int:
+	if place != null:
+		return place.section
+	return _cabin.map.section_of(_cabin.map.spec.doors[maxi(door, 0)].station)
 
 
 func is_aboard() -> bool:

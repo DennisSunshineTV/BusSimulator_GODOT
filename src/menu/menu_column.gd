@@ -40,7 +40,7 @@ func _init() -> void:
 	column.add_child(_modes)
 	_add_gap(column, 6.0)
 	for page: Page in _CAPTIONS:
-		var card: ChoiceCard = ChoiceCard.create(_CAPTIONS[page])
+		var card: ChoiceCard = ChoiceCard.new(_CAPTIONS[page])
 		card.pressed.connect(page_requested.emit.bind(page))
 		column.add_child(card)
 		cards[page] = card

@@ -69,10 +69,18 @@ static func create(meeting: JunctionArms) -> JunctionRelief:
 	return relief
 
 
-## Die Arme der Hauptstraße; ohne eindeutige Hauptstraße die beiden, die am ehesten eine bilden.
+## Die Arme der Hauptstraße, wie schon beim Höhenverlauf; ohne Vorgabe die mit Leitlinien oder die
+## beiden, die am ehesten eine bilden.
 static func _main_pair(meeting: JunctionArms) -> PackedInt32Array:
 	const BEND_COST: float = 1.5
-	var known: PackedInt32Array = meeting.through()
+	var known: PackedInt32Array = []
+	for number: int in meeting.arms.size():
+		var arm: JunctionArms.Arm = meeting.arms[number]
+		var ends: int = arm.geometry.segment.get_meta(RoadNetworkBuilder.THROUGH, 0)
+		if ends & (2 if arm.at_end else 1):
+			known.append(number)
+	if known.size() != 2:
+		known = meeting.through()
 	if not known.is_empty():
 		return known
 	var best: float = INF

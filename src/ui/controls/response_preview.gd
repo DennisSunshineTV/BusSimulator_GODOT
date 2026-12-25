@@ -38,7 +38,7 @@ static func pedals() -> ResponsePreview:
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(300.0, 300.0)
+	custom_minimum_size = Vector2(270.0, 270.0)
 
 
 func _add_input(label: String, color: Color, source: Callable) -> void:

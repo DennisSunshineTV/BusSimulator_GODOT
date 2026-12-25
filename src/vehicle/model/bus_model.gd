@@ -36,10 +36,18 @@ var is_cockpit_visible: bool = false:
 
 ## Links, rechts und seltener innen.
 const _MIRROR_ORDER: Array[int] = [0, 1, 0, 1, 2]
+const _INSIDE_MIRROR: int = 2
+const _REVEALING_BEND: float = deg_to_rad(5.0)
 const _CLUSTER_SECONDS: float = 1.0 / 30.0
+const _SCREEN_SECONDS: float = 0.25
+## Zwischen diesen Stellen hinter der Front nimmt die Deckenbeleuchtung zu.
+const _CABIN_LIGHT: Vector2 = Vector2(0.2, 3.6)
 
 var _cluster_view: SubViewport = SubViewport.new()
 var _cluster_age: float = 0.0
+var _screen: PassengerScreen = PassengerScreen.new()
+var _screen_view: SubViewport = SubViewport.new()
+var _screen_age: float = 0.0
 var _mirror_turn: int = 0
 var _lights: BusLights
 var _wheels: Array[Node3D] = []
@@ -85,7 +93,8 @@ static func create(blueprint: Blueprint) -> BusModel:
 	model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	model.add_child(model.display)
 	model.materials.display_content = model.display.get_texture()
-	model._add_cluster()
+	model._add_view(model._cluster_view, model.cluster, InstrumentPanel.SIZE, PartSet.CLUSTER)
+	model._add_view(model._screen_view, model._screen, PassengerScreen.EXTENT, PartSet.SCREEN)
 	for index: int in blueprint.plans.size():
 		model._add_body(blueprint, index)
 	model._lights = BusLights.create(blueprint.plans, model)
@@ -105,16 +114,17 @@ func _add_body(blueprint: Blueprint, index: int) -> void:
 	_add_plates(plan, body)
 	# Das Cockpit steht in der Liste direkt hinter dem ersten Innenraum.
 	var first: int = 0 if index == 0 else index + 1
+	var lit_from: Vector2 = Vector2(plan.z(_CABIN_LIGHT.x), plan.z(_CABIN_LIGHT.y))
 	for part: int in range(first, index + 2):
-		body.add_child(
-			blueprint.interiors[part].instantiate(materials, true, PartSet.INTERIOR_LAYER)
-		)
+		var interior: Node3D = blueprint.interiors[part].instantiate(materials, true, _interior_layer(index))
+		if index == 0:
+			PartSet.fade_cabin_light(interior, lit_from)
+		body.add_child(interior)
 	if index == 0:
-		_steering_wheel = blueprint.steering_wheel.instantiate(
-			materials, true, PartSet.INTERIOR_LAYER
-		)
+		_steering_wheel = blueprint.steering_wheel.instantiate(materials, true, RenderLayers.INTERIOR)
 		_steering_wheel.transform = SteeringWheelMesher.place(plan)
 		_steering_rest = _steering_wheel.basis
+		PartSet.fade_cabin_light(_steering_wheel, lit_from)
 		body.add_child(_steering_wheel)
 		_add_wipers(blueprint, body)
 		for side: float in [-1.0, 1.0] as Array[float]:
@@ -132,8 +142,14 @@ func _add_body(blueprint: Blueprint, index: int) -> void:
 		if spec.segment_of(sheet.door.station) == index:
 			var door: BusDoor = BusDoor.new()
 			door.setup(sheet, materials)
+			if index == 0:
+				door.fade_cabin_light(lit_from)
 			body.add_child(door)
 			doors.append(door)
+
+
+static func _interior_layer(section: int) -> int:
+	return RenderLayers.CAB if section == 0 else RenderLayers.INTERIOR
 
 
 func _add_wipers(blueprint: Blueprint, body: Node3D) -> void:
@@ -208,18 +224,25 @@ func _add_seats(blueprint: Blueprint, plan: BodyPlan, body: Node3D) -> void:
 			instances.set_instance_transform(number, Transform3D(Basis.IDENTITY, place))
 		var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		node.multimesh = instances
-		node.layers = PartSet.INTERIOR_LAYER
+		node.layers = _interior_layer(plan.index)
 		node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		body.add_child(node)
 
 
-func _add_cluster() -> void:
-	_cluster_view.size = Vector2i(InstrumentPanel.SIZE)
-	_cluster_view.disable_3d = true
-	_cluster_view.render_target_update_mode = SubViewport.UPDATE_ONCE
-	_cluster_view.add_child(cluster)
-	add_child(_cluster_view)
-	materials.set_cluster(_cluster_view.get_texture())
+func _add_view(view: SubViewport, content: Control, extent: Vector2, id: StringName) -> void:
+	view.size = Vector2i(extent)
+	view.disable_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	view.add_child(content)
+	add_child(view)
+	materials.set_screen(id, view.get_texture())
+
+
+## Beschildert den Bus außen und innen.
+func show_route(line: String, destination: String) -> void:
+	display.show_text(line, destination)
+	if _screen.show_route(line, destination):
+		_screen_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## Beschriftet die Kennzeichen; das hintere gehört zum letzten Wagenteil.
@@ -260,6 +283,11 @@ func show_state(bus: Bus, delta: float) -> void:
 	show_weather(bus.equipment.wipers, bus.speed)
 	for spray: BusSpray in _spray:
 		spray.update(bus.speed, Atmosphere.ground)
+	_screen_age += delta
+	if _screen_age >= _SCREEN_SECONDS:
+		_screen_age = 0.0
+		if _screen.show_state(bus.equipment):
+			_screen_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if not is_cockpit_visible:
 		return
 	_cluster_age += delta
@@ -270,7 +298,18 @@ func show_state(bus: Bus, delta: float) -> void:
 		_cluster_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	# Je Bild ein Spiegel hält die Kosten niedrig.
 	_mirror_turn = (_mirror_turn + 1) % _MIRROR_ORDER.size()
-	mirrors[_MIRROR_ORDER[_mirror_turn]].render(bus.sections[0].get_global_transform_interpolated())
+	var mirror: BusMirror = mirrors[_MIRROR_ORDER[_mirror_turn]]
+	mirror.shows_interior = _MIRROR_ORDER[_mirror_turn] == _INSIDE_MIRROR or _is_bent(bus)
+	mirror.render(bus.sections[0].get_global_transform_interpolated())
+
+
+## Ob die hinteren Wagenteile so schräg stehen, dass man im Außenspiegel durch ihre Fenster sieht.
+static func _is_bent(bus: Bus) -> bool:
+	var ahead: Vector3 = bus.sections[0].global_basis.z
+	for index: int in range(1, bus.sections.size()):
+		if ahead.angle_to(bus.sections[index].global_basis.z) > _REVEALING_BEND:
+			return true
+	return false
 
 
 ## Beleuchtung und nasse Scheiben eines abgestellten Busses nach Tageszeit und Wetter.

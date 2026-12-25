@@ -37,6 +37,9 @@ var width: float
 var is_widened: bool
 var has_shelter: bool
 
+## Breite des Gehwegs, der an beiden Enden anschließt.
+var _usual_width: float
+
 
 ## Warteplatz an der Straße oder [code]null[/code], wenn keine in der Nähe ist.
 static func create(p_stop: BusStop, index: WorldIndex) -> StopPlatform:
@@ -53,6 +56,7 @@ static func create(p_stop: BusStop, index: WorldIndex) -> StopPlatform:
 	platform.side = 1.0 if spot.offset > 0.0 else -1.0
 	var segment: RoadSegment = spot.geometry.segment
 	platform.width = segment.sidewalk_right if platform.side > 0.0 else segment.sidewalk_left
+	platform._usual_width = platform.width
 	platform.is_widened = platform.width < _LEAST_WIDTH
 	if platform.is_widened:
 		platform.width = _WIDTH
@@ -97,6 +101,13 @@ static func _is_free(outline: PackedVector2Array, index: WorldIndex) -> bool:
 	return true
 
 
+## Breite an einer Stelle der Straße. An den Enden läuft der Warteplatz in den Gehweg aus; ohne
+## Gehweg senkt er sich dort bis auf die Fahrbahn.
+func width_at(at: float) -> float:
+	var past: float = maxf(from - at, at - to)
+	return lerpf(width, _usual_width, clampf(past / KerbPlan.SLOPE, 0.0, 1.0))
+
+
 ## Fahrtrichtung, waagerecht.
 func ahead_at(along: float) -> Vector3:
 	var out: Vector3 = outward_at(along)
@@ -115,7 +126,8 @@ func place_at(along: float, beyond: float) -> Vector3:
 	var past: float = maxf(from - at, at - to)
 	var kerb: float = lerpf(KerbPlan.RAISED, 1.0, clampf(past / KerbPlan.SLOPE, 0.0, 1.0))
 	place.y = geometry.sample(at, 0.0).y
-	return place + Vector3.UP * RoadsideMesher.walk_height(width, kerb, minf(beyond, width))
+	var walk: float = width_at(at)
+	return place + Vector3.UP * RoadsideMesher.walk_height(walk, kerb, minf(beyond, walk))
 
 
 ## Abstand des Masts vom Bordstein; er steht hinter dem Leitstreifen.
@@ -134,14 +146,17 @@ func areas(margin: float) -> Array[PackedVector2Array]:
 
 
 func _platform_area(margin: float) -> PackedVector2Array:
-	const PARTS: int = 8
+	const PARTS: int = 6
+	var stations: PackedFloat32Array = [from - KerbPlan.SLOPE]
+	for step: int in PARTS + 1:
+		stations.append(lerpf(from, to, step / float(PARTS)))
+	stations.append(to + KerbPlan.SLOPE)
 	var outline: PackedVector2Array = []
-	for corner: int in (PARTS + 1) * 2:
-		var is_outside: bool = corner > PARTS
-		var step: int = PARTS * 2 + 1 - corner if is_outside else corner
-		var at: float = lerpf(from - KerbPlan.SLOPE, to + KerbPlan.SLOPE, step / float(PARTS))
+	for corner: int in stations.size() * 2:
+		var is_outside: bool = corner >= stations.size()
+		var at: float = stations[stations.size() * 2 - 1 - corner if is_outside else corner]
 		var place: Vector3 = geometry.sample(
-			at, side * (geometry.half_at(at) + (width + margin if is_outside else 0.0))
+			at, side * (geometry.half_at(at) + (width_at(at) + margin if is_outside else 0.0))
 		)
 		outline.append(Vector2(place.x, place.z))
 	return outline

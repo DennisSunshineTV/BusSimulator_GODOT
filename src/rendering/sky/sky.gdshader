@@ -39,6 +39,8 @@ uniform float fog_height = 900.0;
 const float CLOUD_BASE = 1300.0;
 const float CLOUD_SPAN = 9500.0;
 const float CLOUD_EXTINCTION = 0.032;
+const float CLOUD_BEND_FROM = 9000.0;
+const float CLOUD_BEND = 90000.0;
 
 float cloud_thickness() {
 	return mix(500.0, 1900.0, cloud_depth);
@@ -50,18 +52,31 @@ float shell(float cosine, float height) {
 	return c / (b + sqrt(b * b + c));
 }
 
-float cloud_density(vec3 p, float height, bool fine) {
+// Seitliche Verschiebung des Musters in der Ferne, siehe CloudField.bend().
+vec2 cloud_bend(vec2 heading, float away) {
+	float beyond = max(away - CLOUD_BEND_FROM, 0.0);
+	return vec2(-heading.y, heading.x) * beyond * beyond / CLOUD_BEND;
+}
+
+// Grundform der Wolken, ohne feine Ränder.
+float cloud_body(vec3 p, float height) {
 	float profile = smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(mix(0.25, 0.75, cloud_cover), 1.0, height));
-	float value = clamp((texture(cloud_shape, p / CLOUD_SPAN).r - 1.0 + cloud_cover * profile) / 0.3, 0.0, 1.0);
-	if (fine && value > 0.0) {
-		float cells = texture(cloud_detail, p / 1900.0).r * 0.5 + texture(cloud_detail, p / 700.0 + 0.3).r * 0.32
-			+ texture(cloud_detail, p / 240.0 + 0.7).r * 0.18;
-		// Unten zerfasert, oben blumenkohlartig.
-		float erosion = mix(1.0 - cells, cells, smoothstep(0.05, 0.3, height));
-		erosion = smoothstep(0.15, 0.85, erosion);
-		value = clamp((value - erosion * 0.62 * (1.0 - value * 0.5)) * 2.2, 0.0, 1.0);
+	return clamp((texture(cloud_shape, p / CLOUD_SPAN).r - 1.0 + cloud_cover * profile) / 0.3, 0.0, 1.0);
+}
+
+// Dichte, nachdem feines Rauschen die Grundform angefressen hat.
+float cloud_density(float body, vec3 p, float height, float away) {
+	// Was in der Ferne kleiner als ein Bildpunkt ist, würde dort nur flimmern.
+	float finest = 0.18 * (1.0 - smoothstep(3000.0, 11000.0, away));
+	float cells = texture(cloud_detail, p / 1900.0).r * 0.5 + texture(cloud_detail, p / 700.0 + 0.3).r * 0.32
+		+ 0.5 * (0.18 - finest);
+	if (finest > 0.0) {
+		cells += texture(cloud_detail, p / 240.0 + 0.7).r * finest;
 	}
-	return value;
+	// Unten zerfasert, oben blumenkohlartig.
+	float erosion = mix(1.0 - cells, cells, smoothstep(0.05, 0.3, height));
+	erosion = smoothstep(0.15, 0.85, erosion);
+	return clamp((body - erosion * 0.62 * (1.0 - body * 0.5)) * 2.2, 0.0, 1.0);
 }
 
 float interleaved(vec2 pixel) {
@@ -76,8 +91,8 @@ vec4 clouds(vec3 view, vec3 air, float jitter, int steps) {
 	float thickness = cloud_thickness();
 	float from = shell(view.y, CLOUD_BASE);
 	float to = shell(view.y, CLOUD_BASE + thickness);
-	to = min(to, from + thickness * 6.0);
-	// Grobe Schritte im Leeren, feine in der Wolke und an ihrem Rand.
+	to = min(to, from + thickness * 16.0);
+	// Grobe Schritte im Leeren, feine überall dort, wo eine Wolke sein könnte.
 	float coarse = (to - from) / float(steps) * 1.8;
 	float fine = coarse * 0.3;
 	float at = from + jitter * fine;
@@ -93,10 +108,11 @@ vec4 clouds(vec3 view, vec3 air, float jitter, int steps) {
 	for (int i = 0; i < steps * 2 && at < to; i++) {
 		// Die Erdkrümmung hebt die Schicht am Horizont an.
 		float height = at * view.y + at * at / (2.0 * PLANET) - CLOUD_BASE;
-		vec3 p = vec3(view.x * at, height + CLOUD_BASE, view.z * at) - drift;
+		vec2 place = view.xz * at + cloud_bend(view.xz, at);
+		vec3 p = vec3(place.x, height + CLOUD_BASE, place.y) - drift;
 		float level = height / thickness;
-		float density = cloud_density(p, level, true);
-		if (density <= 0.002) {
+		float body = cloud_body(p, level);
+		if (body <= 0.0) {
 			stride = min(stride * 1.35, coarse);
 			at += stride;
 			continue;
@@ -107,10 +123,15 @@ vec4 clouds(vec3 view, vec3 air, float jitter, int steps) {
 			continue;
 		}
 		stride = fine;
+		float density = cloud_density(body, p, level, at);
+		if (density <= 0.002) {
+			at += stride;
+			continue;
+		}
 		float shade = 0.0;
 		for (int j = 1; j <= 4; j++) {
 			vec3 q = p + cloud_light_direction * light_stride * float(j * j) * 0.4;
-			shade += cloud_density(q, q.y / thickness, false) * light_stride * float(2 * j - 1) * 0.4;
+			shade += cloud_body(q, q.y / thickness) * light_stride * float(2 * j - 1) * 0.4;
 		}
 		shade *= extinction;
 		// Drei Ordnungen der Vielfachstreuung nach Wrenninge.

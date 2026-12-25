@@ -7,7 +7,8 @@ extends RefCounted
 ## Große Hallen werden samt Umkreis durch eine glatte Fläche ersetzt, einzelne Dächer
 ## verschwinden durch morphologisches Öffnen und Glätten.
 
-const STEP: float = 20.0
+## Übliche Rasterweite; das Umland rechnet gröber.
+const _STEP: float = 20.0
 const _SMOOTHING_PASSES: int = 3
 const _FOREST_SMOOTHING_PASSES: int = 8
 const _POISSON_PASSES: int = 500
@@ -17,8 +18,10 @@ var _raster: Raster
 var _heights: PackedFloat32Array
 
 
-func _init(source: GeoTiff, projection: GeoProjection, area: Rect2) -> void:
-	_raster = Raster.new(area, STEP)
+func _init(
+	source: GeoTiff, projection: GeoProjection, area: Rect2, step: float = _STEP
+) -> void:
+	_raster = Raster.new(area, step)
 	_heights.resize(_raster.cell_count())
 	for row: int in _raster.size.y:
 		for column: int in _raster.size.x:
@@ -55,7 +58,8 @@ func _inner_cells(mask: PackedByteArray) -> PackedInt32Array:
 ## Löst die Poisson-Gleichung in den Zellen; ihre Nachbarn geben den Rand vor.
 func _relax(inner: PackedInt32Array, divergence: PackedFloat32Array) -> void:
 	var width: int = _raster.size.x
-	for _pass: int in _POISSON_PASSES:
+	# Auf einem groben Raster pflanzt sich der Rand mit weniger Durchgängen fort.
+	for _pass: int in ceili(_POISSON_PASSES * _STEP / _raster.step):
 		for index: int in inner.size():
 			var cell: int = inner[index]
 			var target: float = 0.25 * (
@@ -98,7 +102,7 @@ func remove_buildings() -> void:
 
 ## Kubisch interpoliert (B-Spline), damit keine Rasterkanten sichtbar werden.
 func height_at(position: Vector2) -> float:
-	var local: Vector2 = (position - _raster.origin) / STEP
+	var local: Vector2 = (position - _raster.origin) / _raster.step
 	var column: int = floori(local.x)
 	var row: int = floori(local.y)
 	var weights_x: Vector4 = _spline_weights(local.x - column)
@@ -113,13 +117,12 @@ func height_at(position: Vector2) -> float:
 	return total
 
 
-
 ## Füllt eine ganze Rasterzeile. Die Y-Richtung wird dabei nur einmal ausgewertet.
 func sample_row(
 	start: Vector2, step: float, count: int, target: PackedFloat32Array, target_row: int
 ) -> void:
 	var width: int = _raster.size.x
-	var local: Vector2 = (start - _raster.origin) / STEP
+	var local: Vector2 = (start - _raster.origin) / _raster.step
 	var row: int = floori(local.y)
 	var weights: Vector4 = _spline_weights(local.y - row)
 	var line: PackedFloat32Array = []
@@ -131,12 +134,13 @@ func sample_row(
 			line[column] += _heights[offset + column] * weight
 	var at: int = target_row * count
 	for index: int in count:
-		var x: float = local.x + index * step / STEP
+		var x: float = local.x + index * step / _raster.step
 		var column: int = clampi(floori(x), 1, width - 3)
 		var w: Vector4 = _spline_weights(x - column)
 		target[at + index] = (
 			line[column - 1] * w.x + line[column] * w.y + line[column + 1] * w.z + line[column + 2] * w.w
 		)
+
 
 static func _spline_weights(t: float) -> Vector4:
 	var s: float = 1.0 - t

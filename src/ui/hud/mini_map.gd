@@ -21,7 +21,11 @@ var street: String = ""
 var _bus: Bus
 var _service: LineService
 var _view: MapView = MapView.new()
-var _frame: Control = Control.new()
+var _rim: DrawLayer = DrawLayer.create(_draw_rim)
+var _north: DrawLayer = DrawLayer.create(_draw_north)
+var _plate: DrawLayer = DrawLayer.create(_draw_street)
+## Bereich der ganzen Linie.
+var _route_area: Rect2
 var _share: float = 0.0
 var _zoom: float = _NEAR_ZOOM
 var _turn: float = 0.0
@@ -35,10 +39,9 @@ func _init() -> void:
 func _ready() -> void:
 	_view.has_bus = true
 	add_child(_view)
-	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_frame.draw.connect(_draw_frame)
-	_view.add_child(_frame)
+	for layer: DrawLayer in [_rim, _north, _plate] as Array[DrawLayer]:
+		_view.add_child(layer)
+	_rim.set_anchors_preset(Control.PRESET_FULL_RECT)
 
 
 func setup(bus: Bus) -> void:
@@ -50,11 +53,13 @@ func show_service(service: LineService) -> void:
 	if service == null:
 		_view.show_route(null, UiStyle.ACCENT)
 		_view.next_stop = -1
-		_view.stops.assign(GameSession.start_points().map(
-			func(point: GameSession.StartPoint) -> LineStop: return point.stop
-		))
+		var stops: Array[LineStop] = []
+		for point: GameSession.StartPoint in GameSession.start_points():
+			stops.append(point.stop)
+		_view.show_stops(stops)
 	else:
 		_view.show_route(service.route, UiStyle.line_color(service.route.line))
+		_route_area = MapView.area_of(service.route)
 
 
 func _process(delta: float) -> void:
@@ -82,7 +87,10 @@ func _process(delta: float) -> void:
 		_view.next_stop = _service.next
 		_view.set_passed(_service.progress)
 	_view.refresh()
-	_frame.queue_redraw()
+	_north.position = _north_place()
+	_rim.show_state([_view.size])
+	_plate.visible = not street.is_empty() and not is_large
+	_plate.show_state([street, _view.size])
 
 
 ## Das Fenster wächst von seiner Ecke zur Bildmitte.
@@ -96,42 +104,42 @@ func _place(grown: float) -> void:
 func _overview() -> Rect2:
 	if _service == null:
 		return Rect2(_view.bus_place - _FREE_AREA * 0.5, _FREE_AREA)
-	return MapView.area_of(_service.route)
+	return _route_area
 
 
-func _draw_frame() -> void:
+func _draw_rim(layer: DrawLayer) -> void:
 	var rim: StyleBoxFlat = UiStyle.flat(Color.TRANSPARENT, roundi(_view.corner))
 	rim.draw_center = false
 	rim.border_color = Color(1.0, 1.0, 1.0, 0.16)
 	rim.set_border_width_all(1)
-	_frame.draw_style_box(rim, Rect2(Vector2.ZERO, _frame.size))
-	_draw_north()
-	if not street.is_empty() and not is_large:
-		_draw_street()
+	layer.draw_style_box(rim, Rect2(Vector2.ZERO, layer.size))
 
 
-## „N“ am Kartenrand in Nordrichtung.
-func _draw_north() -> void:
+## Stelle am Kartenrand, die nach Norden zeigt.
+func _north_place() -> Vector2:
 	const INSET: float = 18.0
-	var half: Vector2 = _frame.size * 0.5 - Vector2.ONE * INSET
+	var half: Vector2 = _view.size * 0.5 - Vector2.ONE * INSET
 	var way: Vector2 = Vector2.UP.rotated(_view.turn)
-	var place: Vector2 = _frame.size * 0.5 + way * minf(
+	return _view.size * 0.5 + way * minf(
 		half.x / maxf(absf(way.x), 0.001), half.y / maxf(absf(way.y), 0.001)
 	)
-	_frame.draw_circle(place, 12.0, Color(UiStyle.BACKGROUND, 0.75), true, -1.0, true)
+
+
+static func _draw_north(layer: DrawLayer) -> void:
+	layer.draw_circle(Vector2.ZERO, 12.0, Color(UiStyle.BACKGROUND, 0.75), true, -1.0, true)
 	UiStyle.write(
-		_frame, "N", place - Vector2(12.0, UiStyle.height_of(14) * 0.5), 24.0, 14, UiStyle.TEXT_MUTED,
+		layer, "N", Vector2(-12.0, UiStyle.height_of(14) * -0.5), 24.0, 14, UiStyle.TEXT_MUTED,
 		UiStyle.Weight.STRONG, HORIZONTAL_ALIGNMENT_CENTER
 	)
 
 
-func _draw_street() -> void:
+func _draw_street(layer: DrawLayer) -> void:
 	const LETTERS: int = 16
 	const HEIGHT: float = 32.0
-	var width: float = minf(UiStyle.width_of(street, LETTERS) + 28.0, _frame.size.x - 16.0)
-	var area: Rect2 = Rect2(8.0, _frame.size.y - HEIGHT - 8.0, width, HEIGHT)
-	_frame.draw_style_box(UiStyle.flat(Color(UiStyle.BACKGROUND, 0.85), 8), area)
+	var width: float = minf(UiStyle.width_of(street, LETTERS) + 28.0, _view.size.x - 16.0)
+	var area: Rect2 = Rect2(8.0, _view.size.y - HEIGHT - 8.0, width, HEIGHT)
+	layer.draw_style_box(UiStyle.flat(Color(UiStyle.BACKGROUND, 0.85), 8), area)
 	UiStyle.write(
-		_frame, street, area.position + Vector2(14.0, (HEIGHT - UiStyle.height_of(LETTERS)) * 0.5),
+		layer, street, area.position + Vector2(14.0, (HEIGHT - UiStyle.height_of(LETTERS)) * 0.5),
 		width - 26.0, LETTERS
 	)

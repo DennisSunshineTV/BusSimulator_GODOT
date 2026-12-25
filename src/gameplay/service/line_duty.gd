@@ -7,7 +7,7 @@ signal finished(report: TripReport)
 
 ## So früh vor der Abfahrt steht der Bus an der ersten Haltestelle.
 const LEAD_MINUTES: float = 2.0
-const _LIMIT_SECONDS: float = 0.5
+const _UPDATE_SECONDS: float = 0.5
 
 var trip: Trip
 var service: LineService
@@ -17,7 +17,7 @@ var _bus: Bus
 var _world: WorldData
 var _index: WorldIndex
 var _stock: PeopleStock
-var _limit_age: float = 0.0
+var _age: float = 0.0
 
 
 static func create(bus: Bus, world: WorldData, index: WorldIndex) -> LineDuty:
@@ -40,9 +40,7 @@ func begin(p_trip: Trip) -> void:
 		Atmosphere.hours = fposmod(trip.departure - LEAD_MINUTES, 1440.0) / 60.0
 	if _stock == null:
 		_stock = PeopleStock.new(Atmosphere.temperature(), Atmosphere.day * 97 + trip.departure)
-	var demand: Demand = Demand.create(
-		trip, _bus.spec.seats, Atmosphere.weather, hash("%s %d" % [trip.route.title(), trip.departure])
-	)
+	var demand: Demand = Demand.create(trip, _bus.spec.seats, Atmosphere.weather)
 	service = LineService.create(trip, _bus, demand)
 	service.notice.connect(notice.emit)
 	service.finished.connect(finished.emit)
@@ -50,11 +48,8 @@ func begin(p_trip: Trip) -> void:
 	passengers = Passengers.create(service, _world, _index, _stock)
 	passengers.notice.connect(notice.emit)
 	add_child(passengers)
-
-
-## Mast der ersten Haltestelle.
-func first_stop() -> BusStop:
-	return _world.bus_stops[trip.route.stops[0].number]
+	_bus.equipment.route_info = RouteInfo.new()
+	_update_info()
 
 
 func is_ready() -> bool:
@@ -63,12 +58,27 @@ func is_ready() -> bool:
 
 func _exit_tree() -> void:
 	Atmosphere.is_real_time = false
+	_bus.equipment.route_info = null
 
 
 func _physics_process(delta: float) -> void:
-	_limit_age += delta
-	if service == null or _limit_age < _LIMIT_SECONDS:
+	_age += delta
+	if service == null or _age < _UPDATE_SECONDS:
 		return
-	_limit_age = 0.0
+	_age = 0.0
 	if not service.is_off_route():
 		service.speed_limit = trip.route.limit_at(service.progress)
+	_update_info()
+
+
+## Versorgt Bordrechner und Fahrgastbildschirme.
+func _update_info() -> void:
+	var info: RouteInfo = _bus.equipment.route_info
+	info.stops.clear()
+	info.times.clear()
+	for index: int in range(service.next, mini(service.next + RouteInfo.SHOWN, trip.route.stops.size())):
+		info.stops.append(trip.route.stops[index].name)
+		info.times.append(trip.planned_text(index))
+	info.delay = service.delay()
+	info.delay_text = Timetable.delay_text(info.delay)
+	info.is_at_stop = service.phase != LineService.Phase.DRIVING

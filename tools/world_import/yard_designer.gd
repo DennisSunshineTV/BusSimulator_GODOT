@@ -24,7 +24,7 @@ func _init(planner: YardPlanner) -> void:
 
 
 func design_all() -> void:
-	for source: YardPlanner.Site in _planner.sites:
+	for source: YardSiteFinder.Site in _planner.sites:
 		for site: YardSite in YardSite.split(_planner, source):
 			_design(site)
 

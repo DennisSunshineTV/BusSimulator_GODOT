@@ -140,20 +140,20 @@ func _add_sandpit() -> void:
 	for side: float in [-1.0, 1.0] as Array[float]:
 		timber(Vector3(0.0, -0.05, side * HALF), Vector3(HALF + 0.1, 0.31, 0.1), random.randf_range(0.85, 1.0))
 		timber(Vector3(side * HALF, -0.05, 0.0), Vector3(0.1, 0.31, HALF - 0.1), random.randf_range(0.85, 1.0))
-	const CELLS: int = 6
+	var cells: int = 2 if canvas.is_coarse else 6
 	var points: PackedVector3Array = []
-	for row: int in CELLS + 1:
-		for column: int in CELLS + 1:
-			var place: Vector2 = Vector2(column, row) / CELLS * 2.0 - Vector2.ONE
+	for row: int in cells + 1:
+		for column: int in cells + 1:
+			var place: Vector2 = Vector2(column, row) / cells * 2.0 - Vector2.ONE
 			var rise: float = random.randf_range(-0.05, 0.05) + 0.1 * maxf(0.0, 1.0 - place.distance_to(Vector2(0.4, -0.3)) * 2.2)
 			points.append(Vector3(place.x * (HALF - 0.08), 0.13 + rise, place.y * (HALF - 0.08)))
-	for row: int in CELLS:
-		for column: int in CELLS:
-			var corner: int = row * (CELLS + 1) + column
+	for row: int in cells:
+		for column: int in cells:
+			var corner: int = row * (cells + 1) + column
 			canvas.solid.add_quad(
-				at * points[corner], at * points[corner + 1], at * points[corner + CELLS + 2],
-				at * points[corner + CELLS + 1],
-				Rect2(points[corner].x, points[corner].z, HALF * 2.0 / CELLS, HALF * 2.0 / CELLS), SAND
+				at * points[corner], at * points[corner + 1], at * points[corner + cells + 2],
+				at * points[corner + cells + 1],
+				Rect2(points[corner].x, points[corner].z, HALF * 2.0 / cells, HALF * 2.0 / cells), SAND
 			)
 	canvas.finish(BuildingStyle.Layer.PLASTER, 0.4)
 	cone(Vector3(-0.7, 0.14, 0.5), 0.17, 0.07, 0.095, _COLORS[0], 9, false)

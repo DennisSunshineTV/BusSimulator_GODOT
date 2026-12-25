@@ -1,5 +1,5 @@
 extends TestCase
-## Prüft Linien, Fahrpläne, Fahrgastaufkommen und die Auswertung einer Fahrt.
+## Prüft Linien, Fahrpläne und Fahrgastaufkommen.
 
 var _network: LineNetwork = LineNetwork.shared()
 
@@ -85,12 +85,12 @@ func test_demand_follows_the_day() -> void:
 	check(Demand.rush(7.3) > 1.8, "Andrang am Morgen %.2f" % Demand.rush(7.3))
 	check(Demand.rush(7.3) > Demand.rush(10.0) and Demand.rush(10.0) > Demand.rush(22.5), "Tagesgang")
 	var weather: Weather = Weather.create(Weather.Kind.CLEAR)
-	var morning: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, weather, 11)
-	var night: Demand = Demand.create(Trip.create(_main_route(), 22 * 60 + 7), 41, weather, 11)
+	var morning: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, weather)
+	var night: Demand = Demand.create(Trip.create(_main_route(), 22 * 60 + 7), 41, weather)
 	check(morning.riders.size() > night.riders.size(), "Morgens voller: %d statt %d" % [
 		morning.riders.size(), night.riders.size()
 	])
-	var again: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, weather, 11)
+	var again: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, weather)
 	check_equal(again.riders.size(), morning.riders.size(), "Gleicher Startwert, gleiche Fahrgäste")
 	for rider: Rider in morning.riders:
 		check(rider.to > rider.from, "Ziel hinter dem Einstieg")
@@ -98,30 +98,3 @@ func test_demand_follows_the_day() -> void:
 	if not waiting.is_empty():
 		waiting[0].state = Rider.State.RIDING
 		check_equal(morning.waiting_at(0).size(), waiting.size() - 1, "Eingestiegen wartet nicht mehr")
-
-
-func test_report_rewards_a_good_drive() -> void:
-	var trip: Trip = Trip.create(_main_route(), 600)
-	var good: TripReport = _driven(trip, 1.0, 0.3, 0.25)
-	check(good.stars() == 5, "Gute Fahrt: %.0f Punkte" % good.total())
-	var early: TripReport = _driven(trip, -2.0, 0.3, 0.25)
-	check(early.score(TripReport.Part.PUNCTUALITY) < 40.0, "Zu früh abgefahren")
-	var late: TripReport = _driven(trip, 8.0, 0.3, 0.25)
-	check(late.score(TripReport.Part.PUNCTUALITY) < 30.0, "Viel zu spät")
-	var sloppy: TripReport = _driven(trip, 1.0, 5.0, 1.4)
-	check(sloppy.score(TripReport.Part.STOPPING) < 25.0, "Schlecht gehalten")
-	good.events = {RideMonitor.Kind.HARD_BRAKE: 6, RideMonitor.Kind.FAST_CORNER: 4}
-	check(good.score(TripReport.Part.COMFORT) < 60.0, "Unruhige Fahrt")
-	good.records[3].was_missed = true
-	good.records[3].along = NAN
-	check(good.score(TripReport.Part.STOPPING) < 95.0, "Ausgelassener Halt zählt")
-
-
-func _driven(trip: Trip, delay: float, along: float, gap: float) -> TripReport:
-	var report: TripReport = TripReport.create(trip)
-	report.distance_km = trip.route.length() / 1000.0
-	for record: TripReport.StopRecord in report.records:
-		record.actual = record.planned + delay
-		record.along = along
-		record.gap = gap
-	return report

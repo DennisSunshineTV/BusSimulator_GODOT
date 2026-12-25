@@ -41,7 +41,7 @@ float sheet_profile(float phase) {
 
 void vertex() {
 	surface = CUSTOM0;
-	TAKE_PART
+	TAKE_RIGID_PART
 #ifdef FROM_PARTS
 	surface = vec4(part.extra, 100.0, -100.0);
 #endif

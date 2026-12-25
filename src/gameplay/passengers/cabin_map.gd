@@ -14,7 +14,11 @@ class Place:
 	## Blickrichtung als Drehung um die Hochachse; 0 schaut nach vorn.
 	var yaw: float = 0.0
 	var is_seat: bool
-	## Der Sitz am Gang, an dem man vorbeimuss, und umgekehrt der Fensterplatz daneben.
+	## Unter einer Halteschlaufe; sonst lehnt man an der Wand.
+	var has_strap: bool
+	## Wie ungern man hier steht, im Vergleich zu einem Sitz.
+	var dislike: float = 0.0
+	## Der Platz am Gang, an dem man vorbeimuss, und umgekehrt der Platz am Fenster dahinter.
 	var beside: Place
 	var window: Place
 	var rider: Rider
@@ -47,19 +51,28 @@ var places: Array[Place] = []
 static func create(p_spec: BusSpec) -> CabinMap:
 	var map: CabinMap = CabinMap.new()
 	map.spec = p_spec
-	map._add_seats()
+	var seats: SeatPlan = SeatPlan.create(p_spec)
+	map._add_seats(seats)
 	if not map.is_coach():
-		map._add_standing()
+		map.places.append_array(StandingRoom.create(p_spec, seats))
 	return map
+
+
+## Nachbarplätze verweisen aufeinander und hielten sich sonst nach der Fahrt gegenseitig im Speicher.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for place: Place in places:
+			place.beside = null
+			place.window = null
 
 
 func is_coach() -> bool:
 	return spec.id == BusSpec.Id.COACH
 
 
-func _add_seats() -> void:
+func _add_seats(plan: SeatPlan) -> void:
 	var window: Place = null
-	for seat: SeatPlan.Seat in SeatPlan.create(spec).seats:
+	for seat: SeatPlan.Seat in plan.seats:
 		# In der Mitte der letzten Reihe fehlt eine Lehne nach vorn; der Platz bleibt frei.
 		if is_zero_approx(seat.place.x):
 			continue
@@ -88,66 +101,43 @@ func _has_no_legroom(seat: SeatPlan.Seat) -> bool:
 	)
 
 
-## Stehplätze unter den Halteschlaufen: zuerst die Mehrzweckfläche, dann der Gang.
-func _add_standing() -> void:
-	for section: int in spec.segments.size():
-		var is_left_out: bool = false
-		for strap: float in InteriorMesher.strap_stations(spec, section):
-			if absf(strap - 0.24 - spec.doors[1].station) < 0.5:
-				_add_stand(section, Vector3(-InteriorMesher.RAIL_X, 0.0, strap), _RIGHT_YAW)
-				continue
-			is_left_out = not is_left_out
-			if is_left_out or _is_at_door(strap):
-				continue
-			_add_stand(section, Vector3(InteriorMesher.RAIL_X, 0.0, strap), 0.0)
-
-
-func _is_at_door(station: float) -> bool:
-	return spec.doors.any(func(door: BusSpec.Door) -> bool: return absf(door.station - station) < 0.9)
-
-
-## Stehplatz so, dass die rechte Hand eine Schlaufe erreicht.
-func _add_stand(section: int, strap: Vector3, yaw: float) -> void:
-	var place: Place = Place.new()
-	place.section = section
-	place.point = strap_stand(strap, yaw)
-	place.yaw = yaw
-	places.append(place)
-
-
-func strap_stand(strap: Vector3, yaw: float) -> Vector3:
-	var reach: Vector3 = Basis(Vector3.UP, yaw) * PersonClips.HOLD_STRAP
-	return Vector3(strap.x - reach.x, spec.floor_height, strap.z - reach.z)
-
-
-## Freier Platz für einen Fahrgast. Wer früher aussteigt, sitzt am Gang; so muss nie jemand
-## über einen anderen steigen.
+## Freier Platz für einen Fahrgast. Wer früher aussteigt, bekommt den Platz am Gang; so muss nie
+## jemand über einen anderen steigen.
 func find_place(rider: Rider, shape: PersonShape, random: RandomNumberGenerator) -> Place:
 	var best: Place = null
 	var least: float = INF
 	var is_old: bool = shape.age == PersonShape.Age.SENIOR
 	for place: Place in places:
-		if place.rider != null or (not place.is_seat and not PersonClips.holds_strap(shape)):
+		if place.rider != null or (place.beside != null and place.beside.rider != null):
 			continue
 		var cost: float = place.point.z * (0.45 if is_old else 0.16) + random.randf() * 2.5
-		if not place.is_seat:
-			cost += 14.0 if place.yaw == 0.0 else 7.0
-		elif place.beside != null:
-			if place.beside.rider != null:
+		cost += place.dislike + _misfit(place, shape)
+		if place.window != null:
+			if place.window.rider != null and place.window.rider.to < rider.to:
 				continue
-		elif place.window != null:
-			if place.window.rider == null:
-				cost += 3.0
-			elif place.window.rider.to < rider.to:
-				continue
-			else:
-				cost += 1.5
+			cost += 3.0 if place.window.rider == null else 1.5
 		if place.is_seat and place.point.y > spec.floor_height + 0.1:
 			cost += 4.0 if is_old else 0.8
 		if cost < least:
 			least = cost
 			best = place
 	return best
+
+
+## Wie schlecht ein Stehplatz zu jemandem passt: Kinder erreichen keine Schlaufe, und ein Rucksack
+## stößt an die Wand oder an den, der dahinter steht.
+static func _misfit(place: Place, shape: PersonShape) -> float:
+	const OUT_OF_REACH: float = 12.0
+	const PACK_IN_THE_WAY: float = 20.0
+	if place.is_seat:
+		return 0.0
+	var result: float = 0.0
+	if place.has_strap and not PersonClips.holds_strap(shape):
+		result += OUT_OF_REACH
+	var is_tight: bool = not place.has_strap or (place.window != null and place.window.rider != null)
+	if is_tight and shape.bag == PersonShape.Bag.BACKPACK:
+		result += PACK_IN_THE_WAY
+	return result
 
 
 func free_seats() -> int:
@@ -265,7 +255,7 @@ func door_stands(door: int) -> PackedVector3Array:
 	var station: float = spec.doors[door].station
 	var result: PackedVector3Array = []
 	for strap: float in InteriorMesher.strap_stations(spec, section_of(station)):
-		var stand: Vector3 = strap_stand(Vector3(InteriorMesher.RAIL_X, 0.0, strap), _RIGHT_YAW)
+		var stand: Vector3 = StandingRoom.below_strap(spec, Vector3(InteriorMesher.RAIL_X, 0.0, strap), _RIGHT_YAW)
 		if absf(stand.z - station) < REACH:
 			result.append(stand)
 	return result

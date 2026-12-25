@@ -29,6 +29,8 @@ enum Part { PUNCTUALITY, COMFORT, STOPPING, SPEED }
 const PART_NAMES: PackedStringArray = ["Pünktlichkeit", "Fahrweise", "Haltestellen", "Tempo"]
 const GRADES: PackedStringArray = ["Übungsfahrt", "Ausbaufähig", "Solide", "Gut", "Ausgezeichnet"]
 const _WEIGHTS: PackedFloat32Array = [0.3, 0.3, 0.25, 0.15]
+## Punkte, ab denen es zwei, drei, vier und fünf Sterne gibt.
+const _STARS: Array[float] = [40.0, 60.0, 75.0, 90.0]
 
 var trip: Trip
 var records: Array[StopRecord] = []
@@ -74,7 +76,8 @@ func total() -> float:
 
 ## Ein bis fünf Sterne.
 func stars() -> int:
-	return clampi(floori(total() / 20.0) + 1, 1, 5)
+	var points: float = total()
+	return 1 + _STARS.filter(func(least: float) -> bool: return points >= least).size()
 
 
 func grade() -> String:

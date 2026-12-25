@@ -62,6 +62,20 @@ func write(at: Vector2, text: String, font_size: int, color: Color, width: float
 	)
 
 
+## Schreibt von [param at] nach rechts. Was breiter ist als [param width], wird erst schmaler gesetzt
+## und dann gekürzt.
+func write_from(at: Vector2, text: String, font_size: int, color: Color, width: float = -1.0) -> void:
+	const LEAST: float = 0.75
+	var extent: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	if width > 0.0 and extent > width:
+		font_size = floori(font_size * maxf(width / extent, LEAST))
+	var line: TextLine = TextLine.new()
+	line.add_string(text, _font, font_size)
+	line.width = width
+	line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	line.draw(get_canvas_item(), at - Vector2(0.0, line.get_size().y * 0.5), color)
+
+
 func symbol(center: Vector2, extent: float, which: SymbolSheet.Symbol, color: Color) -> void:
 	draw_texture_rect_region(
 		SymbolSheet.texture(), Rect2(center - Vector2.ONE * extent * 0.5, Vector2.ONE * extent),

@@ -59,12 +59,12 @@ static func create(
 	var yards: Array = WorldIndex.items(index.yards, p_tile)
 	for yard: YardData in yards:
 		detail._draw_heights(
-			tops, YardMesher.verge_faces(world, level, yard, WorldStreamer.tile_rect(p_tile).grow(4.0)), 0
+			tops, YardRimMesher.faces(level, yard, WorldStreamer.tile_rect(p_tile).grow(4.0)), 0
 		)
 	detail._store_lifts(tops)
 	for x: int in range(-1, 2):
 		for y: int in range(-1, 2):
-			detail._draw_streams(index.stream_surfaces(p_tile + Vector2i(x, y)))
+			detail._draw_waters(index.water_surfaces(p_tile + Vector2i(x, y)))
 	for part: Vector3i in parts:
 		detail._pave_road(index.geometries[part.x], part.y, part.z)
 	for junction: RoadJunction in junctions:
@@ -127,10 +127,10 @@ func fill(outline: PackedVector2Array, cover: Cover) -> void:
 				data[(row * CELLS + column) * BYTES] = cover
 
 
-func _draw_streams(streams: StreamSurfaces) -> void:
-	for outline: PackedVector2Array in streams.shores:
+func _draw_waters(waters: WaterSurfaces) -> void:
+	for outline: PackedVector2Array in waters.shores:
 		fill(outline, Cover.SHORE)
-	for outline: PackedVector2Array in streams.beds:
+	for outline: PackedVector2Array in waters.beds:
 		fill(outline, Cover.PAVED)
 
 

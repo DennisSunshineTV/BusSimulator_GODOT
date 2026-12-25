@@ -114,8 +114,8 @@ func _fence_street(edge: Plot.Edge) -> void:
 ## Die Grenze zum Nachbarn baut nur einer von beiden.
 func _fence_neighbour(edge: Plot.Edge) -> void:
 	var house: BuildingData = _site.plot.house
-	var is_dwelling: bool = edge.neighbour.kind in PlotPlanner.DWELLINGS
-	if is_dwelling and PlotPlanner.precedes(edge.neighbour, house):
+	var is_dwelling: bool = edge.neighbour.kind in WorldTypes.DWELLINGS
+	if is_dwelling and PlotBorder.precedes(edge.neighbour, house):
 		return
 	if not _is_enclosed(house) and not (is_dwelling and _is_enclosed(edge.neighbour)):
 		return

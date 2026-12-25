@@ -80,7 +80,7 @@ func height_at(road: int, is_right: bool, distance: float) -> float:
 func walk_at(road: int, is_right: bool, distance: float, usual: float) -> float:
 	for span: Span in spans(road, is_right):
 		if span.platform != null and distance > span.from - SLOPE and distance < span.to + SLOPE:
-			return span.platform.width
+			return span.platform.width_at(distance)
 	return usual
 
 

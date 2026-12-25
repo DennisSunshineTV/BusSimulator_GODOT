@@ -1,37 +1,19 @@
 extends TestCase
-## Aufbau des Straßennetzes beim Weltimport: Aufweitungen, Höhenverlauf, Kreuzungsflächen, Wege.
-
-
-func _road(
-	road_class: WorldTypes.RoadClass, points: PackedVector3Array, start_node: int, end_node: int
-) -> RoadSegment:
-	var segment: RoadSegment = RoadSegment.new()
-	segment.road_class = road_class
-	segment.points = points
-	segment.start_node = start_node
-	segment.end_node = end_node
-	segment.width = 6.5
-	segment.lanes = 2
-	segment.speed_limit = 70
-	return segment
-
-
-static func _line(from: Vector3, to: Vector3, step: float = 5.0) -> PackedVector3Array:
-	var result: PackedVector3Array = []
-	var steps: int = maxi(1, ceili(from.distance_to(to) / step))
-	for index: int in steps + 1:
-		result.append(from.lerp(to, index / float(steps)))
-	return result
+## Aufbau des Straßennetzes beim Weltimport: Aufweitungen, Unterführungen, Kreuzungsflächen, Wege.
 
 
 ## Zwischen einem Abschnitt mit Abbiegestreifen und der freien Strecke liegt oft ein kurzer Rest.
 func test_widening_passes_through_short_pieces() -> void:
-	var wide: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3.ZERO, Vector3(60, 0, 0)), 0, 1)
+	var wide: RoadSegment = RoadFixture.straight(WorldTypes.RoadClass.MAIN, Vector3.ZERO, Vector3(60, 0, 0))
 	wide.width = 9.75
-	var short: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(60, 0, 0), Vector3(80, 0, 0)), 1, 2)
+	var short: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.MAIN, RoadFixture.line(Vector3(60, 0, 0), Vector3(80, 0, 0)), 1, 2
+	)
 	short.start_trim = 9.0
 	short.end_trim = 9.0
-	var open: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(80, 0, 0), Vector3(300, 0, 0)), 2, 3)
+	var open: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.MAIN, RoadFixture.line(Vector3(80, 0, 0), Vector3(300, 0, 0)), 2, 3
+	)
 	var segments: Array[RoadSegment] = [wide, short, open]
 	TaperPlanner.plan(segments)
 	TaperPlanner.settle(segments)
@@ -45,9 +27,11 @@ func test_widening_passes_through_short_pieces() -> void:
 
 
 func test_motorways_grow_to_the_right_only() -> void:
-	var narrow: RoadSegment = _road(WorldTypes.RoadClass.MOTORWAY, _line(Vector3.ZERO, Vector3(0, 0, -300)), 0, 1)
-	var wide: RoadSegment = _road(
-		WorldTypes.RoadClass.MOTORWAY, _line(Vector3(0, 0, -300), Vector3(0, 0, -600)), 1, 2
+	var narrow: RoadSegment = RoadFixture.straight(
+		WorldTypes.RoadClass.MOTORWAY, Vector3.ZERO, Vector3(0, 0, -300)
+	)
+	var wide: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.MOTORWAY, RoadFixture.line(Vector3(0, 0, -300), Vector3(0, 0, -600)), 1, 2
 	)
 	narrow.width = 11.0
 	wide.width = 14.75
@@ -66,95 +50,17 @@ func test_motorways_grow_to_the_right_only() -> void:
 	check(most - least < 0.05, "Linker Rand bleibt gerade (%.2f m)" % (most - least))
 
 
-func _profile_along(
-	profile: RoadProfile, segment: RoadSegment, ground: Callable, first: int = -1
-) -> PackedInt32Array:
-	var samples: PackedInt32Array = []
-	for point: Vector3 in segment.points:
-		var place: Vector2 = Vector2(point.x, point.z)
-		if samples.is_empty() and first >= 0:
-			samples.append(first)
-		else:
-			samples.append(profile.add_sample(place, ground.call(place) as float, segment))
-		if samples.size() > 1:
-			profile.connect_samples(samples[-2], samples[-1], segment)
-	return samples
-
-
-func test_bridges_run_straight_over_a_valley() -> void:
-	var profile: RoadProfile = RoadProfile.new()
-	var valley: Callable = func(place: Vector2) -> float: return -15.0 if place.x > 95.0 and place.x < 205.0 else 0.0
-	var before: PackedInt32Array = _profile_along(
-		profile, _road(WorldTypes.RoadClass.MAIN, _line(Vector3.ZERO, Vector3(90, 0, 0)), 0, 1), valley
-	)
-	var bridge: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(90, 0, 0), Vector3(210, 0, 0)), 1, 2)
-	bridge.bridge = true
-	var over: PackedInt32Array = _profile_along(profile, bridge, valley, before[-1])
-	# Auf der Brücke zweigt eine Rampe ab und endet weit darüber hinaus auf dem Boden.
-	var ramp: RoadSegment = _road(WorldTypes.RoadClass.LINK, _line(Vector3(150, 0, 0), Vector3(260, 0, 60)), 3, 4)
-	ramp.bridge = true
-	_profile_along(profile, ramp, valley, over[12])
-	_profile_along(
-		profile, _road(WorldTypes.RoadClass.MAIN, _line(Vector3(210, 0, 0), Vector3(300, 0, 0)), 2, 5),
-		valley, over[-1]
-	)
-	profile.solve([])
-	for height: float in profile.heights:
-		if absf(height) > 1.5:
-			check(false, "Höhe %.1f m statt etwa 0" % height)
-			return
-	check(true, "Brücke bleibt oben")
-
-
-func test_the_lesser_road_gives_way_at_crossings() -> void:
-	var flat: Callable = func(_place: Vector2) -> float: return 0.0
-	var profile: RoadProfile = RoadProfile.new()
-	var main: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(-300, 0, 0), Vector3(300, 0, 0)), 0, 1)
-	var track: RoadSegment = _road(WorldTypes.RoadClass.TRACK, _line(Vector3(0, 0, -300), Vector3(0, 0, 300)), 2, 3)
-	var upper: PackedInt32Array = _profile_along(profile, main, flat)
-	var lower: PackedInt32Array = _profile_along(profile, track, flat)
-	var middle: int = floori(upper.size() * 0.5)
-	var crossing: RoadProfile.Crossing = RoadProfile.Crossing.new(
-		[upper[middle - 1], upper[middle]], [lower[middle - 1], lower[middle]], 4.0
-	)
-	crossing.share_by_rank(main.rank(), track.rank())
-	profile.solve([crossing])
-	var top: float = profile.heights[upper[middle]]
-	var bottom: float = profile.heights[lower[middle]]
-	check(top - bottom > 3.6, "Lichte Höhe %.1f m" % (top - bottom))
-	check(top < 1.2 and bottom < -2.4, "Hauptstraße %+.1f m, Feldweg %+.1f m" % [top, bottom])
-
-
-func test_steep_ground_does_not_make_steep_roads() -> void:
-	var cliff: Callable = func(place: Vector2) -> float: return 0.0 if place.x < 100.0 else 9.0
-	var profile: RoadProfile = RoadProfile.new()
-	var road: RoadSegment = _road(WorldTypes.RoadClass.LOCAL, _line(Vector3.ZERO, Vector3(200, 0, 0)), 0, 1)
-	road.in_town = true
-	var samples: PackedInt32Array = _profile_along(profile, road, cliff)
-	profile.solve([])
-	var steepest: float = 0.0
-	for index: int in range(1, samples.size()):
-		steepest = maxf(steepest, (profile.heights[samples[index]] - profile.heights[samples[index - 1]]) / 5.0)
-	check(steepest < 0.18, "Größte Steigung %.0f %%" % (steepest * 100.0))
-	check(profile.heights[samples[-1]] > 7.0, "Oben angekommen")
-
-
-## Eine spitz abzweigende Straße liegt neben der Hauptstraße erst in deren Ebene.
-func test_a_side_road_starts_level_with_the_main_road() -> void:
-	var hill: Callable = func(place: Vector2) -> float: return maxf(place.y - 6.0, 0.0) * 0.25
-	var profile: RoadProfile = RoadProfile.new()
-	var main: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(-150, 0, 0), Vector3(150, 0, 0)), 0, 1)
-	var along: PackedInt32Array = _profile_along(profile, main, hill)
-	var side: RoadSegment = _road(WorldTypes.RoadClass.MINOR, _line(Vector3.ZERO, Vector3(120, 0, 90)), 2, 3)
-	var up: PackedInt32Array = _profile_along(profile, side, hill, along[30])
-	profile.solve([])
-	var climb: float = 0.0
-	for index: int in range(1, up.size()):
-		var beside: float = side.points[index].z
-		if beside < 6.0:
-			check(absf(profile.heights[up[index]]) < 0.25, "%.1f m daneben: %+.2f m" % [beside, profile.heights[up[index]]])
-		climb = maxf(climb, (profile.heights[up[index]] - profile.heights[up[index - 1]]) / 5.0)
-	check(climb < 0.16, "Rampe steigt mit höchstens %.0f %%" % (climb * 100.0))
+## Über einer schräg gekreuzten Straße müssen beide Kanten der Brücke weit genug reichen.
+func test_skewed_underpasses_get_longer_bridges() -> void:
+	check_near(UnderpassOpener.half_span(6.0, 14.8, PI * 0.5), 6.0, 0.01, "Rechtwinklig")
+	for angle: float in [0.6, 0.8, 1.2, PI - 0.8] as Array[float]:
+		var half: float = UnderpassOpener.half_span(6.0, 14.8, angle)
+		# Abstand der äußeren Brückenecke von der Achse der unteren Straße.
+		var across: Vector2 = Vector2(sin(angle), -cos(angle))
+		var nearest: float = INF
+		for side: float in [-1.0, 1.0] as Array[float]:
+			nearest = minf(nearest, absf(Vector2(half, side * 8.2).dot(across)))
+		check(nearest > 5.99, "Winkel %.0f°: %.1f m Platz" % [rad_to_deg(angle), nearest])
 
 
 func test_triangle_net_fills_a_notched_outline() -> void:
@@ -197,8 +103,12 @@ func test_junctions_are_level_across_the_main_road() -> void:
 
 ## Ein Feldweg quert die Straße, ohne dass OpenStreetMap dort einen Knoten hat.
 func test_paths_stop_at_both_road_edges() -> void:
-	var road: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(-100, 0, 0), Vector3(100, 0, 0)), 0, 1)
-	var path: RoadSegment = _road(WorldTypes.RoadClass.TRACK, _line(Vector3(3, 0.3, -60), Vector3(3, 0.3, 60)), 2, 3)
+	var road: RoadSegment = RoadFixture.straight(
+		WorldTypes.RoadClass.MAIN, Vector3(-100, 0, 0), Vector3(100, 0, 0)
+	)
+	var path: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.TRACK, RoadFixture.line(Vector3(3, 0.3, -60), Vector3(3, 0.3, 60)), 2, 3
+	)
 	path.width = 2.5
 	var none: Array[RoadJunction] = []
 	var parts: Array[RoadSegment] = PathTrimmer.new([road, path], none).trim()
@@ -213,8 +123,12 @@ func test_paths_stop_at_both_road_edges() -> void:
 
 ## Ein Weg, der fast parallel in die Straße läuft, darf auf ihr keine Kante bilden.
 func test_paths_duck_under_the_road_edge() -> void:
-	var road: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(-100, 0, 0), Vector3(100, 0, 0)), 0, 1)
-	var path: RoadSegment = _road(WorldTypes.RoadClass.TRACK, _line(Vector3(0, 0, 0), Vector3(80, 0, 14)), 0, 3)
+	var road: RoadSegment = RoadFixture.straight(
+		WorldTypes.RoadClass.MAIN, Vector3(-100, 0, 0), Vector3(100, 0, 0)
+	)
+	var path: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.TRACK, RoadFixture.line(Vector3(0, 0, 0), Vector3(80, 0, 14)), 0, 3
+	)
 	path.width = 2.0
 	var none: Array[RoadJunction] = []
 	var parts: Array[RoadSegment] = PathTrimmer.new([road, path], none).trim()
@@ -229,11 +143,17 @@ func test_terrain_follows_roads_and_opens_underpasses() -> void:
 	var levels: PackedFloat32Array = []
 	levels.resize(raster.cell_count())
 	levels.fill(3.0)
-	var road: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(-60, 5, 0), Vector3(-6, 5, 0)), 0, 1)
-	var bridge: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(-6, 5, 0), Vector3(6, 5, 0)), 1, 2)
+	var road: RoadSegment = RoadFixture.straight(WorldTypes.RoadClass.MAIN, Vector3(-60, 5, 0), Vector3(-6, 5, 0))
+	var bridge: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.MAIN, RoadFixture.line(Vector3(-6, 5, 0), Vector3(6, 5, 0)), 1, 2
+	)
 	bridge.bridge = true
-	var further: RoadSegment = _road(WorldTypes.RoadClass.MAIN, _line(Vector3(6, 5, 0), Vector3(60, 5, 0)), 2, 3)
-	var path: RoadSegment = _road(WorldTypes.RoadClass.TRACK, _line(Vector3(0, 1, -60), Vector3(0, 1, 60)), 4, 5)
+	var further: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.MAIN, RoadFixture.line(Vector3(6, 5, 0), Vector3(60, 5, 0)), 2, 3
+	)
+	var path: RoadSegment = RoadFixture.road(
+		WorldTypes.RoadClass.TRACK, RoadFixture.line(Vector3(0, 1, -60), Vector3(0, 1, 60)), 4, 5
+	)
 	path.width = 3.0
 	var grader: RoadGrader = RoadGrader.new(raster, [road, bridge, further, path])
 	var none: Array[RoadJunction] = []

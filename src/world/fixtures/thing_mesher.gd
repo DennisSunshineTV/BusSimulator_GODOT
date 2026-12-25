@@ -9,10 +9,15 @@ const STEEL: Color = Color(0.55, 0.57, 0.58)
 const WOOD: Color = Color(0.47, 0.35, 0.24)
 const SAND: Color = Color(0.74, 0.66, 0.5)
 
-var canvas: PlotCanvas = PlotCanvas.new(Vector3.ZERO)
+var canvas: PlotCanvas
 var random: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Alle Maße gelten relativ zu dieser Lage.
 var at: Transform3D = Transform3D.IDENTITY
+
+
+## [param is_coarse]: schlichte Fassung für die Ferne.
+func _init(is_coarse: bool = false) -> void:
+	canvas = PlotCanvas.new(Vector3.ZERO, is_coarse)
 
 
 ## Lackierter Quader.
@@ -104,28 +109,34 @@ func taper(low: Vector2, high: Vector2, from: float, to: float, color: Color) ->
 
 ## Halbkugelige Kuppel für Polster und Büsche.
 func dome(foot: Vector3, size: Vector3, color: Color, sides: int = 7) -> void:
-	const RINGS: Array[Vector2] = [Vector2(1.0, 0.0), Vector2(0.82, 0.6), Vector2(0.4, 0.92)]
+	var rings: Array[Vector2] = [Vector2(1.0, 0.0), Vector2(0.82, 0.6), Vector2(0.4, 0.92)]
+	if canvas.is_coarse:
+		rings = [Vector2(1.1, 0.1)]
+		sides = canvas.paint.round_sides(maxf(size.x, size.z), sides)
+	# Eigener Zufall, damit die Zahl der Ecken nicht verschiebt, was danach kommt.
+	var chance: RandomNumberGenerator = RandomNumberGenerator.new()
+	chance.seed = random.randi()
 	var first: int = canvas.paint.vertices.size()
-	var turn: float = random.randf() * TAU
-	for ring: Vector2 in RINGS:
+	var turn: float = chance.randf() * TAU
+	for ring: Vector2 in rings:
 		for side: int in sides:
 			var out: Vector2 = Vector2.from_angle(turn + TAU * side / sides)
 			var normal: Vector3 = Vector3(out.x * ring.x, ring.y + 0.15, out.y * ring.x).normalized()
-			var bump: float = random.randf_range(0.88, 1.1)
+			var bump: float = chance.randf_range(0.88, 1.1)
 			canvas.paint.add_vertex(
 				at * (foot + Vector3(out.x * ring.x * size.x, ring.y * size.y, out.y * ring.x * size.z) * bump),
-				at.basis * normal, Vector2.ZERO, color * random.randf_range(0.8, 1.15)
+				at.basis * normal, Vector2.ZERO, color * chance.randf_range(0.8, 1.15)
 			)
 	var tip: int = canvas.paint.add_vertex(
 		at * (foot + Vector3.UP * size.y), at.basis.y, Vector2.ZERO, color
 	)
 	for side: int in sides:
 		var next: int = (side + 1) % sides
-		for ring: int in RINGS.size() - 1:
+		for ring: int in rings.size() - 1:
 			var a: int = first + ring * sides
 			canvas.paint.add_triangle(a + side, a + sides + next, a + sides + side)
 			canvas.paint.add_triangle(a + side, a + next, a + sides + next)
-		var last: int = first + (RINGS.size() - 1) * sides
+		var last: int = first + (rings.size() - 1) * sides
 		canvas.paint.add_triangle(last + side, last + next, tip)
 
 

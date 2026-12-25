@@ -54,8 +54,10 @@ func _apply_profile(profile: GraphicsProfile) -> void:
 		light.light_volumetric_fog_energy = 1.4
 		light.rotation_degrees.x = -90.0
 		light.shadow_enabled = has_shadows and index < profile.lamp_shadows
+		light.shadow_caster_mask &= ~RenderLayers.DISTANT_SHADOW
 		if not light.shadow_enabled:
-			light.light_cull_mask &= ~PartSet.INTERIOR_LAYER
+			# Sonst schienen sie durch das Dach in die Busse.
+			light.light_cull_mask &= ~(RenderLayers.INTERIOR | RenderLayers.CAB)
 		light.shadow_bias = 0.06
 		light.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		light.visible = false

@@ -8,11 +8,20 @@ const _BRAKE_DECELERATION: float = 6.5
 const _BRAKE_LAG_SECONDS: float = 0.18
 const _PARKING_DECELERATION: float = 4.6
 const _STOP_DECELERATION: float = 2.6
-const _MAX_JOINT_YAW: float = deg_to_rad(50.0)
+## Weiter knicken die Gelenke nicht; bei diesem Winkel berühren sich die inneren Wagenecken.
+const MAX_JOINT_YAW: float = deg_to_rad(54.0)
 const _MAX_JOINT_PITCH: float = deg_to_rad(9.0)
-const _MAX_JOINT_ROLL: float = deg_to_rad(2.0)
+## Der Knickschutz bremst beim Zurücksetzen so, dass der Bus bei diesem Winkel steht. Unterhalb des
+## zweiten gibt er wieder frei.
+const _FOLD_LIMIT: float = deg_to_rad(50.0)
+const _FOLD_RELEASE: float = deg_to_rad(46.0)
+const _FOLD_DECELERATION: float = 4.5
+const _MAX_JOINT_ROLL: float = deg_to_rad(6.0)
 ## Knickschutz: Dämpfungsmoment je Winkelgeschwindigkeit im Gelenk.
 const _JOINT_DAMPING: float = 65000.0
+## Verdrehen sich die Wagenteile längs gegeneinander, geben Rahmen und Drehkranz federnd nach.
+const _TWIST_STIFFNESS: float = 1200000.0
+const _TWIST_DAMPING: float = 45000.0
 const _DRAG_AREA: float = 4.6
 const _AIR_DENSITY: float = 1.2
 
@@ -32,6 +41,8 @@ var is_held_at_stop: bool = false
 var brake_pressure: float = 0.0
 
 var _joints: Array[Generic6DOFJoint3D] = []
+var _payload: PackedFloat32Array = []
+var _is_folded: bool = false
 
 
 static func create(which: BusSpec.Id) -> Bus:
@@ -55,6 +66,9 @@ func _ready() -> void:
 			if other != section:
 				section.add_collision_exception_with(other)
 	_distribute_loads()
+	for section: BusSection in sections:
+		for wheel: BusWheel in section.wheels:
+			wheel.reset()
 
 
 ## Hängt das sichtbare Modell an die Wagenteile. Der Bus muss im Baum sein.
@@ -69,6 +83,19 @@ func attach_model(p_model: BusModel) -> void:
 func _process(delta: float) -> void:
 	if model != null:
 		model.show_state(self, delta)
+
+
+## Gewicht der Fahrgäste je Wagenteil in kg. Mit der Last werden die Luftfedern steifer und heben
+## den Bus wieder auf sein Niveau.
+func set_payload(kilograms: PackedFloat32Array) -> void:
+	if kilograms == _payload:
+		return
+	_payload = kilograms
+	powertrain.mass = 0.0
+	for index: int in sections.size():
+		sections[index].set_payload(kilograms[index])
+		powertrain.mass += sections[index].mass
+	_distribute_loads()
 
 
 func _distribute_loads() -> void:
@@ -94,6 +121,7 @@ func anchor_stations() -> PackedFloat32Array:
 func place(anchors: PackedVector3Array) -> void:
 	set_frozen(true)
 	_remove_joints()
+	_create_joints()
 	var stations: PackedFloat32Array = anchor_stations()
 	var node: Vector3 = anchors[0]
 	for index: int in sections.size():
@@ -104,8 +132,7 @@ func place(anchors: PackedVector3Array) -> void:
 		section.global_transform = Transform3D(
 			frame, node + backward * (section.segment.middle() - stations[index])
 		)
-		section.linear_velocity = Vector3.ZERO
-		section.angular_velocity = Vector3.ZERO
+		section.stop()
 		section.reset_physics_interpolation()
 		for wheel: BusWheel in section.wheels:
 			wheel.reset()
@@ -114,17 +141,21 @@ func place(anchors: PackedVector3Array) -> void:
 	equipment.reset()
 	speed = 0.0
 	brake_pressure = 1.0
-	_create_joints()
 
 
+## Hält den Bus fest. Losgelassen fährt er mit dem Tempo weiter, das er vorher hatte.
 func set_frozen(frozen: bool) -> void:
 	for section: BusSection in sections:
-		section.freeze = frozen
+		if frozen:
+			section.hold()
+		else:
+			section.release()
 	set_physics_process(not frozen)
 
 
 ## Haftung von Fahrbahn und Gelände gegenüber trockenem Untergrund.
 func set_grip(road: float, field: float) -> void:
+	steering.grip = road
 	for section: BusSection in sections:
 		for wheel: BusWheel in section.wheels:
 			wheel.road_grip = road
@@ -146,6 +177,13 @@ func joint_angle(index: int) -> float:
 	return atan2(-relative.z.x, relative.z.z)
 
 
+func _widest_fold() -> float:
+	var widest: float = 0.0
+	for index: int in range(1, sections.size()):
+		widest = maxf(widest, absf(joint_angle(index)))
+	return widest
+
+
 func speed_kmh() -> float:
 	return absf(speed) * 3.6
 
@@ -159,6 +197,7 @@ func _physics_process(delta: float) -> void:
 	is_held_at_stop = controls.stop_brake or not equipment.are_doors_closed()
 	for section: BusSection in sections:
 		section.kneel = equipment.kneel * spec.kneeling
+	steering.fold = _widest_fold()
 	steering.update(controls.steering, speed, delta)
 	_steer_wheels()
 	for section: BusSection in sections:
@@ -168,14 +207,36 @@ func _physics_process(delta: float) -> void:
 	brake_pressure = lerpf(brake_pressure, brake_target, 1.0 - exp(-delta / _BRAKE_LAG_SECONDS))
 	if brake_target == 0.0 and brake_pressure < 0.01:
 		brake_pressure = 0.0
-	var is_held: bool = is_held_at_stop or controls.parking_brake or brake_pressure > 0.05
+	_watch_folding()
+	var is_held: bool = is_held_at_stop or controls.parking_brake or brake_pressure > 0.05 or _is_folded
 	var throttle: float = 0.0 if is_held else clampf(controls.throttle, 0.0, 1.0)
 	var torque: float = powertrain.update(
 		throttle, speed / spec.wheel_radius, front.road_grade(), is_held, delta
 	)
 	_apply_wheel_forces(torque / spec.wheel_radius, delta)
 	_apply_drag(heading)
-	_damp_joints()
+	_work_joints()
+
+
+## Beim Zurücksetzen knickt ein Gelenkbus immer weiter ein, bis nur noch Vorwärtsfahren hilft.
+func _watch_folding() -> void:
+	if powertrain.selector != Powertrain.Selector.REVERSE:
+		_is_folded = false
+		return
+	var now: float = 0.0
+	var at_rest: float = 0.0
+	for index: int in range(1, sections.size()):
+		var angle: float = joint_angle(index)
+		var rate: Vector3 = sections[index].angular_velocity - sections[index - 1].angular_velocity
+		var growth: float = maxf(-rate.dot(sections[index - 1].global_basis.y) * signf(angle), 0.0)
+		now = maxf(now, absf(angle))
+		# Beim Bremsen knickt der Bus erst noch schneller ein, daher mehr als der halbe Weg.
+		at_rest = maxf(at_rest, absf(angle) + growth * absf(speed) / _FOLD_DECELERATION * 0.75)
+	if _is_folded:
+		_is_folded = now > _FOLD_RELEASE or absf(speed) > 0.1
+	elif at_rest > _FOLD_LIMIT:
+		_is_folded = true
+		equipment.notice.emit("Knickwinkel zu groß: Vorwärtsgang wählen")
 
 
 func _steer_wheels() -> void:
@@ -201,6 +262,8 @@ func _apply_wheel_forces(drive_force: float, delta: float) -> void:
 			var deceleration: float = brake_pressure * _BRAKE_DECELERATION
 			if is_held_at_stop:
 				deceleration = maxf(deceleration, _STOP_DECELERATION)
+			if _is_folded:
+				deceleration = maxf(deceleration, _FOLD_DECELERATION)
 			if controls.parking_brake and not wheel.axle.steered:
 				deceleration = maxf(deceleration, _PARKING_DECELERATION)
 			wheel.apply(section, drive, wheel.load_force * deceleration / 9.81, delta)
@@ -212,24 +275,33 @@ func _apply_drag(heading: Vector3) -> void:
 	)
 
 
-func _damp_joints() -> void:
+## Momente zwischen den Wagenteilen: Dämpfung des Knickens und Federung des Verdrehens.
+func _work_joints() -> void:
 	for index: int in range(1, sections.size()):
-		var up: Vector3 = sections[index - 1].global_basis.y
-		var rate: float = (
-			sections[index].angular_velocity - sections[index - 1].angular_velocity
-		).dot(up)
+		var front: BusSection = sections[index - 1]
+		var rear: BusSection = sections[index]
+		var up: Vector3 = front.global_basis.y
+		var rate: Vector3 = rear.angular_velocity - front.angular_velocity
 		# Schneller Fahrt entspricht stärkere Dämpfung, wie bei der Gelenksteuerung.
-		var torque: Vector3 = up * rate * _JOINT_DAMPING * (1.0 + absf(speed) * 0.12)
-		sections[index].apply_torque(-torque)
-		sections[index - 1].apply_torque(torque)
+		var bend: Vector3 = up * rate.dot(up) * _JOINT_DAMPING * (1.0 + absf(speed) * 0.12)
+		var along: Vector3 = (front.global_basis.z + rear.global_basis.z).normalized()
+		var twist: float = rear.global_basis.y.cross(up).dot(along)
+		var torque: Vector3 = along * (twist * _TWIST_STIFFNESS - rate.dot(along) * _TWIST_DAMPING) - bend
+		rear.apply_torque(torque)
+		front.apply_torque(-torque)
 
 
+## Verbindet die Wagenteile. Die Gelenkwinkel zählen ab der Lage in diesem Augenblick, deshalb
+## werden sie dafür gerade hintereinandergestellt.
 func _create_joints() -> void:
 	for index: int in range(1, sections.size()):
 		var front: BusSection = sections[index - 1]
 		var joint: Generic6DOFJoint3D = Generic6DOFJoint3D.new()
 		add_child(joint)
 		var station: float = spec.segments[index].joint_station
+		sections[index].global_transform = front.global_transform.translated_local(
+			Vector3(0.0, 0.0, front.local_z(station) - sections[index].local_z(station))
+		)
 		joint.global_transform = front.global_transform * Transform3D(
 			Basis.IDENTITY, Vector3(0.0, spec.wheel_radius, front.local_z(station))
 		)
@@ -241,8 +313,8 @@ func _create_joints() -> void:
 			joint.set_param_z(flag, 0.0)
 		joint.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, -_MAX_JOINT_PITCH)
 		joint.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, _MAX_JOINT_PITCH)
-		joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, -_MAX_JOINT_YAW)
-		joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, _MAX_JOINT_YAW)
+		joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, -MAX_JOINT_YAW)
+		joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, MAX_JOINT_YAW)
 		joint.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, -_MAX_JOINT_ROLL)
 		joint.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, _MAX_JOINT_ROLL)
 		joint.node_a = joint.get_path_to(front)

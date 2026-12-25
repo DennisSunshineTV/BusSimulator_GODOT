@@ -47,11 +47,11 @@ const _HOSTS: Array[WorldTypes.BuildingKind] = [
 
 var count: int = 0
 
-var _objects: ObjectBuilder
+var _houses: BuildingCollector
 
 
-func _init(objects: ObjectBuilder) -> void:
-	_objects = objects
+func _init(houses: BuildingCollector) -> void:
+	_houses = houses
 
 
 func plan(extract: OsmExtract, areas: Array[OsmExtract.Area], bounds: Rect2) -> void:
@@ -90,14 +90,14 @@ func _host_at(place: Vector2) -> BuildingData:
 	const REACH: float = 14.0
 	var best: float = REACH
 	var result: BuildingData = null
-	for edge: int in _objects.building_edges.near(place, REACH):
-		var building: BuildingData = _objects.buildings[_objects.building_edges.owners[edge]]
+	for edge: int in _houses.walls.near(place, REACH):
+		var building: BuildingData = _houses.buildings[_houses.walls.owners[edge]]
 		if building.kind not in _HOSTS:
 			continue
 		if Geometry2D.is_point_in_polygon(place, building.footprint):
 			return building
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
-			place, _objects.building_edges.starts[edge], _objects.building_edges.ends[edge]
+			place, _houses.walls.starts[edge], _houses.walls.ends[edge]
 		)
 		if closest.distance_to(place) < best:
 			best = closest.distance_to(place)

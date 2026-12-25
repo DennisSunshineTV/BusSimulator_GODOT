@@ -10,27 +10,26 @@ var line: String = ""
 var glyph: int = -1
 ## Pfeil am rechten Rand, wenn die Karte eine Seite öffnet.
 var has_arrow: bool = true
+## So breit bleibt der rechte Rand frei von Text.
+var reserve: float = 50.0
 
 var _caption: String
 var _title: String
 var _detail: String
 
 
-static func create(caption: String) -> ChoiceCard:
-	var card: ChoiceCard = ChoiceCard.new()
-	card._caption = caption
-	card.theme_type_variation = &"Card"
-	card.toggle_mode = true
-	card.custom_minimum_size.y = HEIGHT
-	card.clip_contents = true
-	return card
+func _init(caption: String = "") -> void:
+	_caption = caption
+	theme_type_variation = &"Card"
+	toggle_mode = true
+	custom_minimum_size.y = HEIGHT
+	clip_contents = true
 
 
 func show_choice(p_title: String, p_detail: String) -> void:
 	_title = p_title
 	_detail = p_detail
 	queue_redraw()
-
 
 
 func _draw() -> void:
@@ -45,8 +44,8 @@ func _draw() -> void:
 	elif glyph >= 0:
 		Glyph.draw(self, glyph as Glyph.Kind, Rect2(x, top + 2.0, 28.0, 28.0), UiStyle.TEXT)
 		x += 40.0
-	UiStyle.write(self, _title, Vector2(x, top), size.x - x - 50.0, TITLE, UiStyle.TEXT)
-	UiStyle.write(self, _detail, Vector2(_PAD, top + 35.0), size.x - _PAD - 50.0, 16, UiStyle.TEXT_MUTED)
+	UiStyle.write(self, _title, Vector2(x, top), size.x - x - reserve, TITLE, UiStyle.TEXT)
+	UiStyle.write(self, _detail, Vector2(_PAD, top + 35.0), size.x - _PAD - reserve, 16, UiStyle.TEXT_MUTED)
 	if not has_arrow:
 		return
 	var arrow: Color = UiStyle.ACCENT if button_pressed else UiStyle.TEXT_MUTED

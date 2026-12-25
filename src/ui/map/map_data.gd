@@ -9,6 +9,7 @@ const PATH: String = "res://data/world/map.res"
 const KIND_STREAM: int = 10
 const KIND_WALL: int = 11
 
+## Spielwelt und ein breiter Streifen ringsum.
 @export var bounds: Rect2
 ## Bodenart ([enum WorldTypes.Ground]) je Bildpunkt.
 @export var ground: Image
@@ -17,8 +18,8 @@ const KIND_WALL: int = 11
 ## Umrisse der Gebäude; sie glätten deren Ränder.
 @export var walls: ArrayMesh
 ## Ortsnamen und ihre Mitte.
-@export var village_names: PackedStringArray
-@export var village_places: PackedVector2Array
+@export var place_names: PackedStringArray
+@export var place_centers: PackedVector2Array
 
 static var _shared: MapData
 

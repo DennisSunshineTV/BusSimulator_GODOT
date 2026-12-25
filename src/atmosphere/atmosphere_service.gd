@@ -14,6 +14,8 @@ const _WEATHER_KEYS: PackedStringArray = [
 ]
 const _SEASON_KEYS: PackedStringArray = ["fruehling", "sommer", "herbst", "winter"]
 const _WIND_DIRECTION: Vector3 = Vector3(0.921, 0.0, 0.39)
+## Danach wiederholen sich die Bewegungen in wind.gdshaderinc.
+const _WIND_CYCLE: float = TAU * 100.0
 ## Dauer eines Wetterwechsels in Echtzeit.
 const _CHOSEN_CHANGE_SECONDS: float = 18.0
 const _NATURAL_CHANGE_SECONDS: float = 80.0
@@ -58,6 +60,7 @@ var _to: Weather = weather
 var _change: float = 1.0
 var _change_seconds: float = 1.0
 var _spell_hours: float = 2.0
+var _wind_clock: float = 0.0
 var _random: RandomNumberGenerator = RandomNumberGenerator.new()
 var _published: Dictionary[StringName, Variant] = {}
 
@@ -204,6 +207,7 @@ func _process(delta: float) -> void:
 	elif _change < 1.0:
 		# Im Pausenmenü sieht man das neu gewählte Wetter schon aufziehen.
 		_blend_weather(delta)
+	_wind_clock = fmod(_wind_clock + delta, _WIND_CYCLE)
 	publish()
 
 
@@ -254,7 +258,7 @@ func publish() -> void:
 		Season.leaf_share(day), Season.autumn_color(day), Season.dormancy(day), Season.freshness(day)
 	))
 	_set_global(&"town_lights", Vector4(lamp_level(), lit_share(), hours, 0.0))
-	_set_global(&"wind", _WIND_DIRECTION * weather.wind)
+	_set_global(&"wind", _WIND_DIRECTION * weather.wind + Vector3.UP * _wind_clock)
 
 
 func _set_global(parameter: StringName, value: Variant) -> void:

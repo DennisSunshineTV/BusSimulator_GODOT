@@ -8,7 +8,8 @@ const _YARD_SLOPE: float = 0.075
 const _BANK_SLOPE: float = 0.45
 ## Um so viel reicht die eingeebnete Fläche über den Hof hinaus.
 const _RIM: float = 2.0
-## Am Sportplatz bis zum nächsten Rasterpunkt, damit auch der Zaun waagerecht steht.
+## Am Sportplatz bis zum nächsten Rasterpunkt, damit kein Dreieck des Geländes in den Platz kippt.
+## Der Zaun steht ohnehin in der Ebene des Platzes.
 const _COURT_RIM: float = 5.8
 ## Breite der Böschung.
 const _BANK: float = 14.0
@@ -44,10 +45,10 @@ func level(yards: Array[YardData], buildings: Array[BuildingData]) -> void:
 	_close_border()
 
 
-## Sportplätze sind eben. Benachbarte Plätze teilen sich eine Fläche, am Hang liegen sie auf
-## Terrassen.
+## Sportplätze sind eben. Liegen Plätze dicht beieinander, teilen sie sich eine Fläche; für eine
+## Böschung dazwischen ist das Raster zu grob. Erst weiter entfernte stehen auf eigenen Terrassen.
 func _flatten_courts(courts: Array[YardData]) -> void:
-	const TERRACE: float = 0.8
+	const HIGHEST_STEP: float = 4.0
 	var areas: Array[PackedInt32Array] = []
 	var outlines: Array[PackedVector2Array] = []
 	var levels: PackedFloat32Array = []
@@ -55,20 +56,21 @@ func _flatten_courts(courts: Array[YardData]) -> void:
 		outlines.append(Geometry2D.offset_polygon(court.outline, _COURT_RIM)[0])
 		areas.append(_raster.cells_in(outlines[-1]))
 		levels.append(_mean_height(areas[-1]))
-	var is_done: PackedByteArray = []
-	is_done.resize(courts.size())
-	for first: int in courts.size():
-		if is_done[first] == 1:
-			continue
-		is_done[first] = 1
-		var cells: PackedInt32Array = areas[first].duplicate()
-		for other: int in range(first + 1, courts.size()):
-			if (
-				is_done[other] == 0 and absf(levels[other] - levels[first]) < TERRACE
-				and not Geometry2D.intersect_polygons(outlines[first], outlines[other]).is_empty()
-			):
-				is_done[other] = 1
-				cells.append_array(areas[other])
+	var open: Array = range(courts.size())
+	while not open.is_empty():
+		var group: Array[int] = [open.pop_front()]
+		var cells: PackedInt32Array = []
+		# Auch über Nachbarn hinweg: Drei Plätze in einer Reihe liegen auf einer Höhe.
+		while not group.is_empty():
+			var court: int = group.pop_back()
+			cells.append_array(areas[court])
+			for other: int in open.duplicate():
+				if (
+					absf(levels[other] - levels[court]) < HIGHEST_STEP
+					and not Geometry2D.intersect_polygons(outlines[court], outlines[other]).is_empty()
+				):
+					open.erase(other)
+					group.append(other)
 		_flatten(cells)
 
 

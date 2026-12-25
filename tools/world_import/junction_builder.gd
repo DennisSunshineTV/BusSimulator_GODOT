@@ -174,7 +174,7 @@ func _build_junction(center: Vector3, arms: Array[JunctionArm], tangents: Packed
 		junction.outline.append(arm.edge_right)
 		junction.outline.append_array(corner.slice(0, corner.size() - 1))
 		junction.corners.append(corner)
-		junction.corner_sidewalks.append(Vector2(arm.sidewalk_left, next.sidewalk_right))
+		junction.corner_sidewalks.append(CornerFitter.walks_around(corner, arm, next))
 		if arms.size() > 2:
 			_mark_priority(arm, best)
 	_repair_outline(junction, arms)

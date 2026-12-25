@@ -31,10 +31,6 @@ func is_done() -> bool:
 	return _queue.is_empty() and _next == null and _payer == null
 
 
-func has_queue() -> bool:
-	return not _queue.is_empty()
-
-
 ## Stellt neue Fahrgäste an, die nächsten zuerst.
 func call_up(passengers: Array[Passenger], area: WaitingArea) -> void:
 	_area = area

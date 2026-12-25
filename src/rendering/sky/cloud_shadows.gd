@@ -50,9 +50,11 @@ func update(direction: Vector3, weather: Weather, drift: Vector2, eye: Vector3, 
 		_material.set_shader_parameter(&"thickness", CloudField.thickness(_depth))
 		_material.set_shader_parameter(&"extinction", CloudField.extinction(_depth))
 		render_target_update_mode = SubViewport.UPDATE_ONCE
-	var offset: Vector3 = _direction * (CloudField.BASE_HEIGHT + eye.y) / maxf(_direction.y, 0.05)
+	var slope: float = maxf(_direction.y, 0.05)
+	var offset: Vector3 = _direction * (CloudField.BASE_HEIGHT + eye.y) / slope
+	var shifted: Vector2 = drift - CloudField.bend(_direction, CloudField.BASE_HEIGHT / slope)
 	RenderingServer.global_shader_parameter_set(
-		&"cloud_frame", Vector4(offset.x - drift.x, offset.z - drift.y, gap, strength)
+		&"cloud_frame", Vector4(offset.x - shifted.x, offset.z - shifted.y, gap, strength)
 	)
 	RenderingServer.global_shader_parameter_set(
 		&"cloud_sun", Vector4(_direction.x, _direction.y, _direction.z, 1.0 / CloudField.SPAN)

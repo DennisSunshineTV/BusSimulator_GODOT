@@ -36,7 +36,7 @@ func change_scene(path: String) -> GameScene:
 	Jobs.frame_budget_usec = Jobs.LOADING_BUDGET_USEC
 	_release_current()
 
-	var packed: PackedScene = await _load_packed(path)
+	var packed: PackedScene = await BackgroundFile.read(path, "PackedScene", get_tree(), _on_file_progress) as PackedScene
 	if packed == null:
 		return _fail(path, "Datei konnte nicht geladen werden")
 	var scene: GameScene = packed.instantiate() as GameScene
@@ -64,22 +64,8 @@ func _release_current() -> void:
 		current_scene = null
 
 
-func _load_packed(path: String) -> PackedScene:
-	if not ResourceLoader.exists(path, "PackedScene"):
-		return null
-	if ResourceLoader.load_threaded_request(path, "PackedScene", true) != OK:
-		return null
-	var state: Array[float] = []
-	while true:
-		match ResourceLoader.load_threaded_get_status(path, state):
-			ResourceLoader.THREAD_LOAD_LOADED:
-				return ResourceLoader.load_threaded_get(path) as PackedScene
-			ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-				_loading_screen.show_progress(state[0] * _FILE_SHARE, "Szene wird geladen")
-				await get_tree().process_frame
-			_:
-				return null
-	return null
+func _on_file_progress(fraction: float) -> void:
+	_loading_screen.show_progress(fraction * _FILE_SHARE, "Szene wird geladen")
 
 
 func _on_progress(fraction: float, text: String) -> void:

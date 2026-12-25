@@ -36,6 +36,52 @@ func test_solid_shapes_face_outwards() -> void:
 	)
 
 
+## Die Fassung für die Ferne hat denselben Umriss, aber weniger Dreiecke.
+func test_coarse_shapes_keep_their_outline() -> void:
+	var white: Color = Color.WHITE
+	var here: Transform3D = Transform3D.IDENTITY
+	var shapes: Dictionary[String, Callable] = {
+		"Kasten": func(t: SurfaceBuilder) -> void: t.add_box(Vector3.ZERO, Basis.from_scale(Vector3(0.5, 0.4, 0.3))),
+		"Brett": func(t: SurfaceBuilder) -> void: t.add_box(Vector3.ZERO, Basis.from_scale(Vector3(0.9, 0.02, 0.1))),
+		"Leiste": func(t: SurfaceBuilder) -> void: t.add_box(Vector3.ZERO, Basis.from_scale(Vector3(0.02, 1.0, 0.02))),
+		"Pfosten": func(t: SurfaceBuilder) -> void: t.add_tube(Vector3.ZERO, Vector3.UP * 2.0, 0.03, 0.03, 8),
+		"Fass": func(t: SurfaceBuilder) -> void: t.add_tube(Vector3.ZERO, Vector3.UP, 0.4, 0.4, 24),
+		"Schale": func(t: SurfaceBuilder) -> void:
+			ShapeKit.lathe(t, here, [Vector2(0, 1), Vector2(1, 0.5), Vector2(1, 0)], 32, white),
+		"Bogen": func(t: SurfaceBuilder) -> void:
+			var outline: PackedVector2Array = [Vector2(-0.5, 0.0)]
+			for step: int in 13:
+				outline.append(Vector2(-cos(step / 12.0 * PI) * 0.5, 1.0 + sin(step / 12.0 * PI) * 0.5))
+			outline.append(Vector2(0.5, 0.0))
+			t.add_polygon(outline, here, white),
+	}
+	for label: String in shapes:
+		var fine: SurfaceBuilder = SurfaceBuilder.new()
+		shapes[label].call(fine)
+		for is_two_sided: bool in [false, true] as Array[bool]:
+			var coarse: SurfaceBuilder = CoarseBuilder.new(is_two_sided)
+			shapes[label].call(coarse)
+			check(
+				coarse.indices.size() > 0 and coarse.indices.size() < fine.indices.size(),
+				"%s: %d statt %d Ecken" % [label, coarse.indices.size(), fine.indices.size()]
+			)
+			var wanted: AABB = fine.bounds()
+			var found: AABB = coarse.bounds()
+			var gap: Vector3 = (found.position - wanted.position).abs().max((found.end - wanted.end).abs())
+			check(gap[gap.max_axis_index()] < 0.08, "%s: Umriss weicht um %s ab" % [label, gap])
+
+
+## Zu Kleines fällt weg, statt aus der Ferne zu flimmern.
+func test_coarse_shapes_drop_trifles() -> void:
+	var coarse: SurfaceBuilder = CoarseBuilder.new(false)
+	coarse.add_box(Vector3.ZERO, Basis.from_scale(Vector3.ONE * 0.03))
+	coarse.add_tube(Vector3.ZERO, Vector3.UP, 0.005, 0.005, 6)
+	coarse.add_polygon(
+		[Vector2.ZERO, Vector2(0.0, 0.02), Vector2(0.5, 0.02), Vector2(0.5, 0.0)], Transform3D.IDENTITY, Color.WHITE
+	)
+	check(coarse.is_empty(), "Übrig: %d Ecken" % coarse.indices.size())
+
+
 func test_pebble_fills_its_size() -> void:
 	var surface: SurfaceBuilder = SurfaceBuilder.new()
 	var size: Vector3 = Vector3(0.4, 1.2, 0.8)

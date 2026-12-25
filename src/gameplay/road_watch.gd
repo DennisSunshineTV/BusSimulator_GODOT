@@ -29,7 +29,7 @@ func update(delta: float) -> void:
 		return
 	_age = 0.0
 	var frame: Transform3D = _bus.sections[0].global_transform
-	var spot: RoadSpot = _index.road_spot(Vector2(frame.origin.x, frame.origin.z), _REACH)
+	var spot: RoadSpot = _index.road_spot_at(frame.origin, _REACH)
 	if spot == null:
 		street = ""
 		limit = 0

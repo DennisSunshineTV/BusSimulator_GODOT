@@ -25,7 +25,7 @@ varying vec3 world_position;
 varying vec3 world_normal;
 
 void vertex() {
-	TAKE_PART
+	TAKE_RIGID_PART
 #ifdef FROM_PARTS
 	TANGENT = unpack_direction(part.extra.x);
 	BINORMAL = cross(part.normal, TANGENT) * sign(part.extra.y);

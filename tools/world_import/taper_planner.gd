@@ -50,11 +50,9 @@ const _LEAST_LOCAL_ROOM: float = 4.0
 const _LONGEST_ISLAND: float = 80.0
 const _ISLAND_LANE: float = 4.5
 const _ISLAND_LANE_FOR_BUSES: float = 5.5
-## Breite der beiden durchgehenden Fahrstreifen einer Autobahn samt Seitenstreifen. In ihrer
-## Mitte verläuft die Achse.
-const _MOTORWAY_BASE: float = (
-	RoadLanes.MOTORWAY_LANE * 2.0 + RoadLanes.MOTORWAY_STRIP + RoadLanes.MOTORWAY_SHOULDER
-)
+## So weit links der Achse beginnt die Fahrbahn einer Autobahn: In OpenStreetMap verläuft die Achse
+## zwischen den beiden durchgehenden Fahrstreifen.
+const _MOTORWAY_LEFT: float = RoadLanes.MOTORWAY_LANE + RoadLanes.MOTORWAY_STRIP
 
 var _ends: Dictionary[int, Array] = {}
 
@@ -208,7 +206,7 @@ func _align_motorways(segments: Array[RoadSegment]) -> void:
 		if segment.road_class == WorldTypes.RoadClass.MOTORWAY:
 			var amounts: PackedFloat32Array = segment.halves()
 			for index: int in amounts.size():
-				amounts[index] -= _MOTORWAY_BASE * 0.5
+				amounts[index] -= _MOTORWAY_LEFT
 			_move_right(segment, amounts)
 
 
@@ -217,7 +215,7 @@ func _align_motorways(segments: Array[RoadSegment]) -> void:
 static func _attach_ramp(end: End, axis: PackedVector2Array, width: float) -> void:
 	const PASSES: int = 6
 	var outer: float = (
-		width - _MOTORWAY_BASE * 0.5 - RoadLanes.MOTORWAY_SHOULDER - RoadLanes.MOTORWAY_LANE * 0.5
+		width - _MOTORWAY_LEFT - RoadLanes.MOTORWAY_SHOULDER - RoadLanes.MOTORWAY_LANE * 0.5
 	)
 	var count: int = end.segment.points.size()
 	var amounts: PackedFloat32Array = []

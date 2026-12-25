@@ -21,12 +21,14 @@ const _FILMS: Array[Color] = [
 	Color(0.68, 0.74, 0.66), Color(0.8, 0.8, 0.77), Color(0.68, 0.74, 0.66), Color(0.68, 0.56, 0.32)
 ]
 
-var _canvas: PlotCanvas = PlotCanvas.new(Vector3.ZERO)
+var _canvas: PlotCanvas
 var _random: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
-static func build(goods: YardData.Goods, look: int) -> PlotCanvas:
+## [param is_coarse]: schlichte Fassung für die Ferne.
+static func build(goods: YardData.Goods, look: int, is_coarse: bool = false) -> PlotCanvas:
 	var mesher: GoodsMesher = GoodsMesher.new()
+	mesher._canvas = PlotCanvas.new(Vector3.ZERO, is_coarse)
 	mesher._random.seed = hash(goods * 53 + look)
 	match goods:
 		YardData.Goods.BLOCKS:
@@ -57,16 +59,27 @@ func _wood(center: Vector3, half: Vector3, shade: float) -> void:
 ## Zwei Reihen zu acht Paletten, oben unregelmäßig abgeräumt.
 func _add_stacks(color: Color, layers: int, height: float) -> void:
 	const PITCH: Vector2 = Vector2(1.22, 1.14)
-	for column: int in 8:
+	const COLUMNS: int = 8
+	if _canvas.is_coarse:
+		# Je Lage liegen alle Paletten in einem Stück unter den Steinen.
+		for layer: int in layers:
+			_wood(
+				Vector3(0.0, layer * (height + 0.13) + 0.065, 0.0),
+				Vector3(PITCH.x * COLUMNS * 0.5 - 0.05, 0.065, PITCH.y - 0.07), 0.8
+			)
+	for column: int in COLUMNS:
 		for row: int in 2:
 			var count: int = layers - (1 if _random.randf() < 0.18 else 0)
-			var center: Vector3 = Vector3((column - 3.5) * PITCH.x, 0.0, (row - 0.5) * PITCH.y)
+			var center: Vector3 = Vector3(
+				(column - (COLUMNS - 1) * 0.5) * PITCH.x, 0.0, (row - 0.5) * PITCH.y
+			)
 			center.x += _random.randf_range(-0.03, 0.03)
 			center.z += _random.randf_range(-0.03, 0.03)
 			for layer: int in count:
 				var foot: float = layer * (height + 0.13)
-				for runner: float in [-0.42, 0.0, 0.42] as Array[float]:
-					_wood(center + Vector3(0.0, foot + 0.06, runner), Vector3(0.56, 0.06, 0.05), 0.85)
+				if not _canvas.is_coarse:
+					for runner: float in [-0.42, 0.0, 0.42] as Array[float]:
+						_wood(center + Vector3(0.0, foot + 0.06, runner), Vector3(0.56, 0.06, 0.05), 0.85)
 				_add_courses(
 					center + Vector3.UP * (foot + 0.13), Vector3(0.56, height, 0.5),
 					color * _random.randf_range(0.93, 1.06)
@@ -127,6 +140,13 @@ func _add_corrugation(
 ) -> void:
 	const PERIOD: float = 0.27
 	const SHAPE: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.26, 0.0), Vector2(0.5, 1.0), Vector2(0.76, 1.0)]
+	if _canvas.is_coarse:
+		var end: Vector3 = from + along * length
+		_canvas.paint.add_quad(
+			from + Vector3.UP * high, end + Vector3.UP * high, end + Vector3.UP * low, from + Vector3.UP * low,
+			Rect2(0.0, 0.0, 1.0, 1.0), color * 1.03
+		)
+		return
 	var inward: Vector3 = along.cross(Vector3.UP) * -depth
 	var waves: int = maxi(1, roundi(length / PERIOD))
 	var points: PackedVector3Array = []
@@ -180,18 +200,18 @@ func _add_skip(color: Color, look: int) -> void:
 
 ## Schüttgut als flacher, unregelmäßiger Haufen.
 func _add_heap(half: Vector2, level: float, color: Color) -> void:
-	const CELLS: Vector2i = Vector2i(8, 4)
+	var cells: Vector2i = Vector2i(4, 2) if _canvas.is_coarse else Vector2i(8, 4)
 	var points: PackedVector3Array = []
-	for row: int in CELLS.y + 1:
-		for column: int in CELLS.x + 1:
-			var at: Vector2 = Vector2(column / float(CELLS.x), row / float(CELLS.y)) * 2.0 - Vector2.ONE
+	for row: int in cells.y + 1:
+		for column: int in cells.x + 1:
+			var at: Vector2 = Vector2(column / float(cells.x), row / float(cells.y)) * 2.0 - Vector2.ONE
 			var rise: float = maxf(1.0 - at.length_squared() * 0.6, 0.0) * 0.36
 			points.append(Vector3(at.x * half.x, level + rise + _random.randf_range(-0.05, 0.05), at.y * half.y))
-	for row: int in CELLS.y:
-		for column: int in CELLS.x:
-			var corner: int = row * (CELLS.x + 1) + column
+	for row: int in cells.y:
+		for column: int in cells.x:
+			var corner: int = row * (cells.x + 1) + column
 			_canvas.paint.add_quad(
-				points[corner], points[corner + 1], points[corner + CELLS.x + 2], points[corner + CELLS.x + 1],
+				points[corner], points[corner + 1], points[corner + cells.x + 2], points[corner + cells.x + 1],
 				Rect2(0, 0, 1, 1), color * _random.randf_range(0.8, 1.12)
 			)
 
@@ -208,15 +228,21 @@ func _add_bales(color: Color) -> void:
 					(row - 0.5) * (DEPTH + 0.05) - DEPTH * 0.5
 				)
 				var shade: float = _random.randf_range(0.92, 1.05)
-				_canvas.tube(center, center + Vector3(0.0, 0.0, DEPTH), RADIUS, 14, color * shade)
+				# Aus der Ferne stoßen beide Reihen ohne Spalt aneinander.
+				var length: float = DEPTH + (0.05 if _canvas.is_coarse and row == 0 else 0.0)
+				_canvas.tube(center, center + Vector3(0.0, 0.0, length), RADIUS, 14, color * shade)
 				for face: float in [0.0, 1.0] as Array[float]:
+					if _canvas.is_coarse and int(face) != row:
+						# Die Stirnseiten zwischen beiden Reihen sieht niemand.
+						continue
 					_add_disc(center + Vector3(0.0, 0.0, DEPTH * face), RADIUS, 1.0 if face > 0.5 else -1.0, color * shade * 0.94)
 
 
 func _add_disc(center: Vector3, radius: float, side: float, color: Color) -> void:
 	var shape: PackedVector2Array = []
-	for corner: int in 14:
-		shape.append(Vector2.from_angle(corner * TAU / 14.0) * radius)
+	var corners: int = _canvas.paint.round_sides(radius, 14)
+	for corner: int in corners:
+		shape.append(Vector2.from_angle(corner * TAU / corners) * radius)
 	_canvas.paint.add_polygon(
 		shape, Transform3D(Basis(Vector3(side, 0.0, 0.0), Vector3.UP, Vector3(0.0, 0.0, side)), center), color
 	)
@@ -225,8 +251,13 @@ func _add_disc(center: Vector3, radius: float, side: float, color: Color) -> voi
 ## Zwei Stapel leerer Europaletten.
 func _add_pallets() -> void:
 	const PITCH: float = 0.146
-	for stack: int in 2:
-		for number: int in _random.randi_range(6, 13):
+	var counts: PackedInt32Array = [_random.randi_range(6, 13), _random.randi_range(6, 13)]
+	for stack: int in counts.size():
+		if _canvas.is_coarse:
+			var half: float = counts[stack] * PITCH * 0.5
+			_wood(Vector3((stack - 0.5) * 1.34, half, 0.0), Vector3(0.6, half, 0.4), 0.86)
+			continue
+		for number: int in counts[stack]:
 			var center: Vector3 = Vector3(
 				(stack - 0.5) * 1.34 + _random.randf_range(-0.03, 0.03), number * PITCH, _random.randf_range(-0.03, 0.03)
 			)

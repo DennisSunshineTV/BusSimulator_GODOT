@@ -11,7 +11,10 @@ var atlas: PartAtlas = PartAtlas.new()
 func _init(materials: WorldMaterials) -> void:
 	for goods: int in YardData.Goods.size():
 		for look: int in LOOKS:
-			atlas.add(GoodsMesher.build(goods as YardData.Goods, look).surfaces(materials))
+			atlas.add(
+				GoodsMesher.build(goods as YardData.Goods, look).surfaces(materials), PartAtlas.Role.SOLID,
+				GoodsMesher.build(goods as YardData.Goods, look, true).surfaces(materials)
+			)
 	atlas.finish()
 
 

@@ -1,7 +1,10 @@
 // Ackerparzellen: Welche Frucht wächst an einer Stelle, wie laufen ihre Reihen, wie weit ist sie?
 // Aufbau der Karten siehe FieldCode und CropTable.
 
-const float BAND = 9.0;
+#ifndef FIELD_BAND
+#define FIELD_BAND 9.0
+#endif
+const float BAND = FIELD_BAND;
 const float TRAMLINE = 18.0;
 const float HALF_GAUGE = 0.95;
 

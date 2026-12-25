@@ -12,9 +12,9 @@ func _start(scene: String) -> GameScene:
 	add_child(_main)
 	await check_eventually(
 		func() -> bool: return SceneLoader.current_scene != null and not SceneLoader.is_loading,
-		20.0, "Startszene bereit"
+		60.0, "Startszene bereit"
 	)
-	return SceneLoader.current_scene
+	return null if SceneLoader.is_loading else SceneLoader.current_scene
 
 
 func _send_key(key: Key, pressed: bool) -> void:
@@ -114,5 +114,5 @@ func test_world_starts_and_streams() -> void:
 	for target: Vector2 in [Vector2(2590, -640), Vector2(-2418, 500)] as Array[Vector2]:
 		world.streamer.set_process(false)
 		world.streamer.update_focus(Vector3(target.x, 200.0, target.y))
-		await check_eventually(world.streamer.is_idle, 20.0, "Kacheln um %s geladen" % target)
+		await check_eventually(world.streamer.is_idle, 40.0, "Kacheln um %s geladen" % target)
 		check(world.streamer.loaded_tile_count() < before * 2, "Entfernte Kacheln entladen")

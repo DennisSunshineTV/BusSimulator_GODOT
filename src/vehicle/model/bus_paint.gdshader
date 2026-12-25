@@ -9,7 +9,7 @@ uniform float bus_length = 12.0;
 uniform float roof = 2.86;
 uniform vec2 window_band = vec2(1.02, 2.46);
 // Lage des Farbschwungs als Anteil der Länge.
-uniform float swoosh = 0.62;
+const float SWOOSH = 0.62;
 uniform sampler2D grime : filter_linear_mipmap, repeat_enable;
 uniform float dirt = 0.25;
 // Oberkante und Breite der Klappen unter den Fenstern.
@@ -30,7 +30,7 @@ void fragment() {
 	float y = min(UV.y, roof);
 	bool is_roof = UV.y > roof + 0.5;
 	float rise = clamp((y - 0.3) / (roof - 0.3), 0.0, 1.0);
-	float edge = station - bus_length * swoosh + 2.6 * rise * rise + 0.5 * rise;
+	float edge = station - bus_length * SWOOSH + 2.6 * rise * rise + 0.5 * rise;
 	vec3 color = mix(paint, accent, covered(edge));
 	vec3 light_accent = mix(accent, vec3(1.0), 0.45);
 	color = mix(color, light_accent, covered(edge + 0.34) * covered(-0.2 - edge));

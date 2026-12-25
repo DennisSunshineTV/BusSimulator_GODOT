@@ -19,6 +19,88 @@ func test_outlines_are_consistent() -> void:
 	check_equal(broken, 0, "Fehlerhafte Umrisse")
 
 
+## Eine Ecke darf nicht verschwinden, nur weil der Umriss dort beginnt und fast doppelt endet.
+func test_tidying_keeps_every_corner() -> void:
+	var square: PackedVector2Array = [
+		Vector2(0.0, 0.0), Vector2(10.0, 0.0), Vector2(10.0, 10.0), Vector2(0.0, 10.0)
+	]
+	for first: int in square.size():
+		var outline: PackedVector2Array = []
+		for step: int in square.size():
+			outline.append(square[(first + step) % square.size()])
+		for twin: Vector2 in [Vector2.ZERO, Vector2(0.03, 0.0), Vector2(0.0, 0.03)] as Array[Vector2]:
+			var doubled: PackedVector2Array = outline.duplicate()
+			doubled.append(outline[0] + twin)
+			var tidy: PackedVector2Array = OutlineCutter.tidied(doubled)
+			check_equal(tidy.size(), 4, "Vier Ecken ab %s" % outline[0])
+			check_near(Polygons.area(tidy), 100.0, 0.4, "Volle Fläche ab %s" % outline[0])
+	# Punkte auf einer geraden Kante entfallen, auch wenn der Umriss mitten darauf beginnt.
+	square.insert(0, Vector2(0.0, 5.0))
+	square.insert(2, Vector2(5.0, 0.0))
+	check_equal(OutlineCutter.tidied(square).size(), 4, "Nur die Ecken bleiben")
+
+
+## Schmale Ausläufer entfallen, spitze Ecken bleiben ganz: Sonst läge an jeder schräg angeschnittenen
+## Hofkante ein Grasdreieck mit einem Stück Bordstein.
+func test_sharp_corners_survive_the_cutting() -> void:
+	var wedge: PackedVector2Array = OutlineCutter.positive([
+		Vector2(0.0, 0.0), Vector2(20.0, 0.0), Vector2(20.0, 20.0)
+	])
+	var opened: Array[PackedVector2Array] = OutlineCutter.opened(wedge, 0.35)
+	check_equal(opened.size(), 1, "Ein Stück")
+	check_near(Polygons.area(OutlineCutter.tidied(opened[0])), 200.0, 0.1, "Keine Ecke fehlt")
+	check_equal(OutlineCutter.tidied(opened[0]).size(), 3, "Weiterhin ein Dreieck")
+	# Auch wenn kurz vor der Ecke noch ein Punkt auf der Kante liegt.
+	wedge.insert(1, wedge[0].lerp(wedge[1], 0.01))
+	wedge.insert(2, wedge[2].lerp(wedge[1], 0.01))
+	opened = OutlineCutter.opened(wedge, 0.35)
+	check_near(
+		Polygons.area(OutlineCutter.tidied(opened[0])), 200.0, 0.1, "Keine Ecke fehlt trotz Zwischenpunkten"
+	)
+	# Runde Ränder behalten ihre Punkte, spitz ist dort nichts.
+	var round_yard: PackedVector2Array = []
+	for step: int in 72:
+		round_yard.append(Vector2.from_angle(TAU * step / 72.0) * 6.0)
+	opened = OutlineCutter.opened(OutlineCutter.positive(round_yard), 0.35)
+	check(opened[0].size() <= 72, "Kein Punkt zu viel im Bogen: %d" % opened[0].size())
+	# Ein 40 cm breiter Streifen ragt aus dem Hof.
+	var strip: PackedVector2Array = OutlineCutter.positive([
+		Vector2(0.0, 0.0), Vector2(20.0, 0.0), Vector2(20.0, 9.0), Vector2(30.0, 9.0), Vector2(30.0, 9.4),
+		Vector2(20.0, 9.4), Vector2(20.0, 20.0), Vector2(0.0, 20.0)
+	])
+	opened = OutlineCutter.opened(strip, 0.35)
+	check_equal(opened.size(), 1, "Der Hof bleibt ein Stück")
+	check_near(Polygons.area(opened[0]), 400.0, 0.1, "Der Streifen entfällt")
+
+
+## Zwischen zwei Anschlüssen bleibt keine kurze freie Kante mit Bordstein übrig.
+func test_yards_have_no_notches() -> void:
+	const SHORTEST: float = 0.6
+	const WIDEST: float = 1.1
+	var notches: PackedStringArray = []
+	for yard: YardData in _world.yards:
+		var count: int = yard.outline.size()
+		for edge: int in count:
+			var before: int = (edge + count - 1) % count
+			var after: int = (edge + 1) % count
+			if (
+				yard.edges[edge] != YardData.Edge.FREE or yard.edges[before] == YardData.Edge.FREE
+				or yard.edges[after] == YardData.Edge.FREE
+			):
+				continue
+			var a: Vector2 = yard.outline[edge]
+			var b: Vector2 = yard.outline[after]
+			var hit: Variant = Geometry2D.line_intersects_line(
+				yard.outline[before], a - yard.outline[before], b, yard.outline[(after + 1) % count] - b
+			)
+			if hit == null or a.distance_to(b) > SHORTEST:
+				continue
+			var corner: Vector2 = hit
+			if corner.distance_to(a) < WIDEST and corner.distance_to(b) < WIDEST:
+				notches.append(str(corner.round()))
+	check(notches.size() < 5, "%d Kerben: %s" % [notches.size(), ", ".join(notches.slice(0, 5))])
+
+
 func test_roads_and_houses_stay_clear() -> void:
 	var on_road: int = 0
 	for geometry: RoadGeometry in _index.geometries:

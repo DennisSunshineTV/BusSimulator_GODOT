@@ -38,11 +38,12 @@ void vertex() {
 #endif
 	vec3 root = MODEL_MATRIX[3].xyz;
 	presence = tree_presence(
-		root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow_view(INV_VIEW_MATRIX, MAIN_CAM_INV_VIEW_MATRIX)
+		root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow_view(INV_VIEW_MATRIX, MAIN_CAM_INV_VIEW_MATRIX),
+		PROJECTION_MATRIX
 	);
 	vec3 moved = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	height = moved.y - root.y;
-	moved += wind_offset(root, VERTEX, COLOR.g, 0.0, TIME);
+	moved += wind_offset(root, VERTEX, COLOR.g, 0.0);
 	moved = min(presence.x, presence.y) > 0.0 ? moved : root;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(moved, 1.0)).xyz;
 }

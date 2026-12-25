@@ -21,6 +21,7 @@ var _ground: GroundBuilder
 var _roads: Array[RoadSegment]
 var _yards: Array[YardData]
 var _buildings: Array[BuildingData]
+var _ponds: Array[BasinData]
 ## Hier verschwindet ein Bach unter Straßen und Höfen.
 var _culverts: PackedVector2Array = []
 ## Straßen mit ihrer Nummer und Ränder der Höfe.
@@ -34,12 +35,14 @@ var _levels: Dictionary[Vector2i, float] = {}
 
 
 func _init(
-	ground: GroundBuilder, roads: Array[RoadSegment], yards: Array[YardData], buildings: Array[BuildingData]
+	ground: GroundBuilder, roads: Array[RoadSegment], yards: Array[YardData], buildings: Array[BuildingData],
+	basins: Array[BasinData]
 ) -> void:
 	_ground = ground
 	_roads = roads
 	_yards = yards
 	_buildings = buildings
+	_ponds = basins.filter(func(basin: BasinData) -> bool: return basin.kind == BasinData.Kind.POND)
 	for yard: YardData in yards:
 		for index: int in yard.outline.size():
 			_road_lines.add(yard.outline[index - 1], yard.outline[index], _YARD)
@@ -160,7 +163,7 @@ func _lower(stream: LinearFeature) -> bool:
 		var place: Vector2 = Vector2(point.x, point.z)
 		# Unter Straßen gilt der Damm nicht als Ufer.
 		if not _ground.is_occupied(place):
-			var bank: float = _ground.height_at(place)
+			var bank: float = _bank_at(place)
 			var highest: float = INF
 			if index > 0:
 				highest = level + stream.points[index - 1].distance_to(point) * _STEEPEST_RISE
@@ -175,6 +178,14 @@ func _lower(stream: LinearFeature) -> bool:
 			is_changed = true
 		stream.points[index].y = level
 	return is_changed
+
+
+## Geländehöhe am Bach. In einem Teich steht sein Wasser auf dessen Spiegel.
+func _bank_at(place: Vector2) -> float:
+	for pond: BasinData in _ponds:
+		if pond.contains(place):
+			return pond.level + _SUNK
+	return _ground.height_at(place)
 
 
 func _carve(streams: Array[LinearFeature]) -> void:

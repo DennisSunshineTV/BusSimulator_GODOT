@@ -47,9 +47,9 @@ func build(tile: Vector2i) -> Variant:
 				if not pieces.has(piece):
 					pieces[piece] = {} as Dictionary[int, PackedFloat32Array]
 				pieces[piece][key.z] = batches[key].buffer
-			var trees: Array[PartAtlas.Batch] = []
+			var trees: Array[PartSorter.Batch] = []
 			for piece: Dictionary[int, PackedFloat32Array] in pieces.values():
-				trees.append_array(_library.reduced.collect(piece, false))
+				trees.append_array(PartSorter.collect_whole(_library.reduced, piece, false))
 			return trees
 	# Fernbilder aller Arten teilen sich ein Mesh und damit einen Zeichenaufruf.
 	var images: MultiMesh = NearInstances.create_multimesh(_library.image_mesh)
@@ -72,10 +72,4 @@ func instantiate(data: Variant) -> Node3D:
 		images.multimesh = data
 		images.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		return images
-	var root: Node3D = Node3D.new()
-	PartAtlas.add_nodes(root, data as Array[PartAtlas.Batch])
-	for node: MultiMeshInstance3D in root.get_children():
-		# Gemessen wird bis zur Mitte des Teilstücks.
-		var half: float = node.multimesh.custom_aabb.size.length() * 0.5
-		node.visibility_range_end = VegetationLibrary.widest_range(false) + half
-	return root
+	return TreePatch.new(_library, data as Array[PartSorter.Batch])

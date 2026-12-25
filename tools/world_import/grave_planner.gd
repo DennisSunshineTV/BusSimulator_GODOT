@@ -12,17 +12,20 @@ const _BLOCK: int = 11
 const _RIM: float = 3.4
 
 var _fixtures: FixturePlanner
-var _objects: ObjectBuilder
+var _points: PointBuilder
+var _features: FeatureCollector
 var _yards: YardPlanner
 var _ground: GroundBuilder
 var _random: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _init(
-	fixtures: FixturePlanner, objects: ObjectBuilder, yards: YardPlanner, ground: GroundBuilder
+	fixtures: FixturePlanner, points: PointBuilder, features: FeatureCollector, yards: YardPlanner,
+	ground: GroundBuilder
 ) -> void:
 	_fixtures = fixtures
-	_objects = objects
+	_points = points
+	_features = features
 	_yards = yards
 	_ground = ground
 
@@ -75,7 +78,7 @@ func _has_room(spot: Vector2, outline: PackedVector2Array, half: float) -> bool:
 		if closest.distance_to(spot) < _RIM:
 			return false
 	return (
-		_fixtures.is_clear(spot, maxf(half, LENGTH)) and _objects.is_free(spot, 3.0)
+		_fixtures.is_clear(spot, maxf(half, LENGTH)) and _points.houses.is_free(spot, 3.0)
 		and _yards.placed.find(spot) < 0
 	)
 
@@ -98,8 +101,8 @@ func _plant_trees(outline: PackedVector2Array) -> void:
 			var length: float = ring[index - 1].distance_to(ring[index])
 			for step: int in floori(length / SPACING):
 				var place: Vector2 = ring[index - 1].move_toward(ring[index], (step + 0.5) * SPACING)
-				if _random.randf() < 0.55 and _fixtures.is_clear(place, 2.0) and _objects.is_free(place, 5.0):
-					_objects.add_point(WorldTypes.PointKind.TREE, place, Vector2.ZERO, _ground)
+				if _random.randf() < 0.55 and _fixtures.is_clear(place, 2.0) and _points.houses.is_free(place, 5.0):
+					_points.add_point(WorldTypes.PointKind.TREE, place, Vector2.ZERO)
 
 
 ## Hecke am Umriss, offen an Wegen und dort, wo die Karte schon Zaun oder Mauer kennt.
@@ -107,7 +110,7 @@ func _enclose(outline: PackedVector2Array) -> void:
 	const STEP: float = 1.0
 	const INSET: float = 0.7
 	const SHORTEST: int = 4
-	var barriers: Array[LinearFeature] = _objects.lines.filter(
+	var barriers: Array[LinearFeature] = _features.lines.filter(
 		func(line: LinearFeature) -> bool: return line.kind in [
 			WorldTypes.LineKind.FENCE, WorldTypes.LineKind.WALL, WorldTypes.LineKind.HEDGE
 		]
@@ -158,4 +161,4 @@ func _add_hedge(run: PackedVector3Array) -> void:
 			since = 0
 	kept.append(run[-1])
 	hedge.points = kept
-	_objects.lines.append(hedge)
+	_features.lines.append(hedge)

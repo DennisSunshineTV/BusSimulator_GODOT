@@ -7,7 +7,7 @@ shader_type spatial;
 global uniform vec4 town_lights;
 
 void vertex() {
-	TAKE_PART
+	TAKE_RIGID_PART
 }
 
 void fragment() {

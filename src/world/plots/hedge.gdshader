@@ -17,7 +17,7 @@ varying vec3 hull_normal;
 
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world += wind_offset(world, vec3(0.0, COLOR.g * 1.4, 0.0), 0.35, COLOR.b, TIME);
+	world += wind_offset(world, vec3(0.0, COLOR.g * 1.4, 0.0), 0.35, COLOR.b);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 	hull_normal = MODEL_NORMAL_MATRIX * NORMAL;
 }
@@ -45,7 +45,7 @@ void fragment() {
 	AO = light;
 	AO_LIGHT_AFFECT = 0.3;
 	ROUGHNESS = mix(detail.g, 0.4, ground_weather.x * (1.0 - cover));
-	SPECULAR = 0.3 * light;
+	SPECULAR = 0.15 * light;
 	vec2 bump = texture(leaf_normals, UV).xy * 2.0 - 1.0;
 	vec3 view_shape = normalize((VIEW_MATRIX * vec4(shape, 0.0)).xyz);
 	NORMAL = normalize(view_shape + (normalize(TANGENT) * bump.x + normalize(BINORMAL) * bump.y) * 0.75);

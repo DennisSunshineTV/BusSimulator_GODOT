@@ -7,7 +7,7 @@ const _CELL: float = 4.0
 ## So weit über die Kachel hinaus darf gemessen werden.
 const REACH: float = 64.0
 
-## Dreiecke in Weltkoordinaten: erst alle Gehwege, ab [member first_bank] Böschungen und Bachufer.
+## Dreiecke in Weltkoordinaten: erst alle Gehwege, ab [member first_bank] Böschungen und Ufer.
 var faces: PackedVector3Array = []
 var first_bank: int = 0
 
@@ -39,8 +39,8 @@ static func create(world: WorldData, index: WorldIndex, tile: Vector2i) -> Groun
 		_add(level.faces, level._cells, surfaces.covered, surfaces.origin, area)
 	for x: int in range(-1, 2):
 		for y: int in range(-1, 2):
-			var streams: StreamSurfaces = index.stream_surfaces(tile + Vector2i(x, y))
-			_add(level.faces, level._cells, streams.banks, streams.origin, area)
+			var waters: WaterSurfaces = index.water_surfaces(tile + Vector2i(x, y))
+			_add(level.faces, level._cells, waters.banks, waters.origin, area)
 	level._deck = YardDeck.new(world)
 	var yards: Dictionary[YardData, bool] = {}
 	for x: int in range(-1, 2):

@@ -84,3 +84,37 @@ static func area(outline: PackedVector2Array) -> float:
 ## Umlaufsinn wie [method Geometry2D.is_polygon_clockwise].
 static func is_clockwise(outline: PackedVector2Array) -> bool:
 	return _signed_area(outline) < 0.0
+
+
+## Ausgleichende Ebene durch die Ecken eines Umrisses, mit der Oberseite nach oben.
+static func plane_of(corners: PackedVector3Array) -> Plane:
+	var middle: Vector3 = Vector3.ZERO
+	var normal: Vector3 = Vector3.ZERO
+	for index: int in corners.size():
+		middle += corners[index] / corners.size()
+		normal += (corners[index - 1] - corners[0]).cross(corners[index] - corners[0])
+	normal = normal.normalized()
+	return Plane(normal if normal.y > 0.0 else -normal, middle)
+
+
+## Abstand zweier achsparalleler Rechtecke; 0, wenn sie sich berühren.
+static func box_gap(a: Rect2, b: Rect2) -> float:
+	var x: float = maxf(maxf(a.position.x - b.end.x, b.position.x - a.end.x), 0.0)
+	var y: float = maxf(maxf(a.position.y - b.end.y, b.position.y - a.end.y), 0.0)
+	return sqrt(x * x + y * y)
+
+
+## Das nächstgelegene Punktepaar zweier Vielecke.
+static func closest_points(a: PackedVector2Array, b: PackedVector2Array) -> PackedVector2Array:
+	var result: PackedVector2Array = [a[0], b[0]]
+	var best: float = INF
+	for i: int in a.size():
+		for j: int in b.size():
+			var pair: PackedVector2Array = Geometry2D.get_closest_points_between_segments(
+				a[i - 1], a[i], b[j - 1], b[j]
+			)
+			var distance: float = pair[0].distance_squared_to(pair[1])
+			if distance < best:
+				best = distance
+				result = pair
+	return result

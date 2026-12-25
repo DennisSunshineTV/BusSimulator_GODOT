@@ -17,6 +17,15 @@ const _COMFORT_ACCELERATION: float = 1.45
 ## Und sie lässt die Zugkraft weich ansteigen, in m/s³.
 const _COMFORT_JERK: float = 2.4
 const _TO_RPM: float = 60.0 / TAU
+## Bergab ohne Fahrpedal hält das Getriebe den Gang, damit der Motor bremst: ab diesem Gefälle
+## (Sinus) etwas, ab dem zweiten ganz.
+const _DOWNHILL: Vector2 = Vector2(-0.02, -0.05)
+## Hochgeschaltet wird dann erst hier, zurück, solange der tiefere Gang darunter bleibt.
+const _HOLD_RPM: float = 2050.0
+const _DROP_RPM: float = 1750.0
+## Stärkste Verzögerung der Dauerbremse und das Tempo in m/s, ab dem sie arbeitet.
+const _RETARDER_DECELERATION: float = 1.2
+const _RETARDER_SPEED: float = 4.0
 ## Verbrauch von Leerlauf und Nebenaggregaten in kW, bezogen auf den Vorrat.
 const _DIESEL_BASE: float = 18.0
 const _ELECTRIC_BASE: float = 7.0
@@ -30,6 +39,8 @@ var rpm: float = IDLE_RPM
 var load_share: float = 0.0
 ## Vorrat an Kraftstoff oder Ladung von 0 bis 1.
 var energy: float = 0.92
+## Masse des Busses mit Fahrgästen in kg.
+var mass: float
 
 var _spec: BusSpec
 var _throttle: float = 0.0
@@ -37,10 +48,13 @@ var _shift_left: float = 0.0
 var _since_shift: float = 0.0
 ## Derzeit freigegebene Beschleunigung in m/s².
 var _pull: float = 0.0
+## Tempo, das die Dauerbremse bergab hält.
+var _coasting_speed: float = 0.0
 
 
 func _init(spec: BusSpec) -> void:
 	_spec = spec
+	mass = spec.total_mass()
 
 
 func is_electric() -> bool:
@@ -76,8 +90,9 @@ func update(
 	)
 	var torque: float = (
 		_electric_torque(speed) if is_electric()
-		else _diesel_torque(wheel_speed * direction, is_held, delta)
+		else _diesel_torque(wheel_speed * direction, grade * direction, is_held, delta)
 	)
+	torque -= _retarder_torque(speed, grade * direction)
 	torque = _soften(torque, grade * direction, delta)
 	if torque > 0.0:
 		torque *= clampf(top_speed - speed, 0.0, 1.0)
@@ -88,7 +103,7 @@ func update(
 ## Begrenzt Beschleunigung und Ruck. Was der Hang bremst oder schiebt, gleicht das Moment sofort
 ## aus.
 func _soften(torque: float, climb: float, delta: float) -> float:
-	var unit: float = _spec.total_mass() * _spec.wheel_radius
+	var unit: float = mass * _spec.wheel_radius
 	var slope: float = 9.81 * climb
 	if torque <= 0.0:
 		_pull = 0.0
@@ -107,13 +122,24 @@ func _use_energy(delta: float) -> void:
 	energy = clampf(energy - power * delta / 3600.0 / _spec.energy_kwh, 0.0, 1.0)
 
 
-func _diesel_torque(wheel_speed: float, is_held: bool, delta: float) -> float:
+## Dauerbremse: Bergab hält sie das Tempo, bei dem der Fahrer vom Fahrpedal gegangen ist.
+func _retarder_torque(speed: float, climb: float) -> float:
+	if not _spec.has_retarder or _throttle > 0.02:
+		_coasting_speed = speed
+		return 0.0
+	_coasting_speed = minf(_coasting_speed, speed)
+	if climb > _DOWNHILL.x or speed < _RETARDER_SPEED:
+		return 0.0
+	return clampf((speed - _coasting_speed) * 1.5, 0.0, 1.0) * _RETARDER_DECELERATION * mass * _spec.wheel_radius
+
+
+func _diesel_torque(wheel_speed: float, climb: float, is_held: bool, delta: float) -> float:
 	_since_shift += delta
 	_shift_left = maxf(0.0, _shift_left - delta)
 	var ratio: float = _ratio()
 	var geared: float = maxf(0.0, wheel_speed) * ratio * _TO_RPM
 	if selector == Selector.DRIVE:
-		_choose_gear(geared)
+		_choose_gear(geared, climb)
 		ratio = _ratio()
 		geared = maxf(0.0, wheel_speed) * ratio * _TO_RPM
 	# Im ersten Gang arbeitet der Wandler, darüber ist er überbrückt.
@@ -141,16 +167,19 @@ func _ratio() -> float:
 	return _spec.gears[gear - 1] * _spec.final_drive
 
 
-func _choose_gear(geared: float) -> void:
+func _choose_gear(geared: float, climb: float) -> void:
 	if _since_shift < _HOLD_SECONDS:
 		return
-	var up: float = lerpf(1150.0, 1900.0, _throttle)
+	var holding: float = 0.0 if _throttle > 0.05 else smoothstep(_DOWNHILL.x, _DOWNHILL.y, climb)
+	var up: float = lerpf(lerpf(1150.0, 1900.0, _throttle), _HOLD_RPM, holding)
 	var down: float = lerpf(720.0, 1050.0, _throttle)
 	var before: int = gear
 	if geared > up and gear < _spec.gears.size():
 		gear += 1
-	elif geared < down and gear > 1:
-		gear -= 1
+	elif gear > 1:
+		var lower: float = geared * _spec.gears[gear - 2] / _spec.gears[gear - 1]
+		if geared < down or lower < _DROP_RPM * holding:
+			gear -= 1
 	if gear != before:
 		_since_shift = 0.0
 		_shift_left = _SHIFT_SECONDS

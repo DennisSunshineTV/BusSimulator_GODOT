@@ -26,7 +26,7 @@ varying flat float sunlit;
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
 	bool is_shadow = is_shadow_view(INV_VIEW_MATRIX, MAIN_CAM_INV_VIEW_MATRIX);
-	presence = tree_presence(root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow);
+	presence = tree_presence(root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow, PROJECTION_MATRIX);
 	int layer = int(INSTANCE_CUSTOM.a + 0.5);
 	// Im Schattendurchgang zeigt das Bild zur Sonne, sonst zum Auge.
 	vec3 toward = is_shadow && PROJECTION_MATRIX[3][3] > 0.5 ? INV_VIEW_MATRIX[2].xyz : INV_VIEW_MATRIX[3].xyz - root;
@@ -45,12 +45,17 @@ void vertex() {
 	vec2 local = vec2(dot(toward.xz, axis), dot(toward.xz, vec2(-axis.y, axis.x)));
 	float view = fract(atan(local.x, local.y) / TAU) * VIEWS;
 	layer_and_views = vec3(float(layer), mod(floor(view), VIEWS), mod(floor(view) + 1.0, VIEWS));
-	share = fract(view);
+	share = is_shadow ? round(fract(view)) : fract(view);
 	variation = INSTANCE_CUSTOM.rgb;
 	turning = vec4(right, 0.0);
 	chance = fract(root.x * 0.137 + root.z * 0.311);
 	sunlit = cloud_light(root, 0.5);
 }
+
+// Mischt die beiden Ansichten; meist genügt eine davon.
+#define LOOK(result, map) \
+	if (blend < 1.0) { result = textureGrad(map, at_a, step_x, step_y); } \
+	if (blend > 0.0) { result = mix(result, textureGrad(map, at_b, step_x, step_y), blend); }
 
 vec2 cell_uv(vec2 uv, float view, float is_bare) {
 	vec2 cell = vec2(mod(view, 4.0), floor(view / 4.0) + 2.0 * is_bare);
@@ -68,16 +73,16 @@ void fragment() {
 	// Ableitungen vor der Zellwahl, sonst springt an Zellgrenzen die Mipstufe.
 	vec2 step_x = dFdx(UV) * 0.25;
 	vec2 step_y = dFdy(UV) * 0.25;
-	vec4 a = textureGrad(images, at_a, step_x, step_y);
-	vec4 b = textureGrad(images, at_b, step_x, step_y);
 	float blend = smoothstep(0.3, 0.7, share);
-	vec4 image = mix(a, b, blend);
+	vec4 image = vec4(0.0);
+	LOOK(image, images)
 	ALPHA = image.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
 	ALPHA_TEXTURE_COORDINATE = UV * 256.0;
 
-	vec4 facing = mix(textureGrad(image_normals, at_a, step_x, step_y), textureGrad(image_normals, at_b, step_x, step_y), blend);
+	vec4 facing = vec4(0.5);
+	LOOK(facing, image_normals)
 	vec3 bump = normalize(facing.rgb * 2.0 - 1.0);
 	vec3 right = turning.xyz;
 	vec3 toward = vec3(-right.z, 0.0, right.x);
@@ -90,7 +95,14 @@ void fragment() {
 		color = mix(color, autumn * dot(image.rgb, vec3(0.3, 0.6, 0.1)) * 6.5, turned);
 	}
 	color *= mix(1.0, 0.72, ground_weather.x);
-	float cover = snow_cover(0.45 + normal.y * 0.5, fract(chance * 3.0) * 0.4 + UV.y * 0.3, ground_weather.z) * mix(0.85, 0.5, is_bare);
+	float cover = 0.0;
+	if (ground_weather.z > 0.0) {
+		// Wie auf den Zweigen der nahen Bäume: überall in der Krone, wo sie heller ist als ringsum.
+		const vec3 TONE = vec3(0.3, 0.6, 0.1);
+		vec4 around = textureLod(images, at_a, 4.0);
+		float bright = dot(image.rgb, TONE) / max(dot(around.rgb, TONE) / max(around.a, 0.1), 0.002);
+		cover = snow_cover(0.56 + normal.y * 0.06, 1.35 - bright * 0.8, ground_weather.z) * mix(0.85, 0.5, is_bare);
+	}
 	ALBEDO = mix(color, SNOW_COLOR, cover);
 	BACKLIGHT = color * vec3(0.9, 1.0, 0.55) * 0.55 * (1.0 - is_bare) * (1.0 - cover);
 	ROUGHNESS = 0.8;

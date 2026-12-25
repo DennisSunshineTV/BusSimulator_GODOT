@@ -126,10 +126,7 @@ func _add_edges(number: int, from: int, to: int, is_right: bool) -> void:
 			continue
 		if near > at:
 			_add_edge(number, at, near, is_right, walk, null)
-		var edge: RoadEdge = _add_edge(number, near, far, is_right, stop.platform.width, stop)
-		if stop.platform.is_widened:
-			_roadside.add_end(edge, false)
-			_roadside.add_end(edge, true)
+		_add_edge(number, near, far, is_right, stop.platform.width, stop)
 		at = far
 	if at < end:
 		var rest: RoadEdge = _add_edge(number, at, end, is_right, walk, null)
@@ -163,12 +160,13 @@ func _edge_of(
 			edge.door = stop.platform.door
 	for distance: float in _sections(geometry, from, to, walk, _kerbs.cuts(number, is_right)):
 		var across: Vector3 = geometry.across(distance) * side
+		var width: float = walk if stop == null else stop.platform.width_at(distance)
 		edge.line.append(geometry.sample(distance, geometry.half_at(distance) * side))
 		edge.outward.append(across)
-		edge.sidewalks.append(walk)
+		edge.sidewalks.append(width)
 		edge.along.append(distance)
 		edge.kerbs.append(_kerbs.height_at(number, is_right, distance) if walk > 0.0 else 1.0)
-		edge.joined.append(int(_is_at_yard(edge.line[-1], across * (walk + YARD_PROBE))))
+		edge.joined.append(int(_is_at_yard(edge.line[-1], across * (width + YARD_PROBE))))
 	if from <= 0.0 and not geometry.segment.start_mouth.is_empty():
 		_extend_to_mouth(edge, geometry.segment.start_mouth[int(is_right)], false)
 	if to >= geometry.length() and not geometry.segment.end_mouth.is_empty():

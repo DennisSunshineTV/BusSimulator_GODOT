@@ -9,8 +9,8 @@ enum Stone { NONE, PLATES, SETTS, ROWS, KERB, EDGING, PLATFORM, TACTILE }
 const KERB_HEIGHT: float = 0.12
 const VERGE: float = 2.8
 const PATH_VERGE: float = 1.3
+const GUTTER_WIDTH: float = 0.3
 const _BEVEL: float = 0.02
-const _GUTTER_WIDTH: float = 0.3
 ## Ab dieser Gehwegbreite hat der Bordstein seine volle Höhe.
 const _FULL_KERB_WIDTH: float = 1.0
 ## Ab dieser Stelle liegen die Profilpunkte des Gehwegs flach.
@@ -77,8 +77,9 @@ func _add_walk(edge: RoadEdge) -> void:
 		var kerb: float = _kerb_top(sidewalk, edge.kerbs[index])
 		var paving_end: float = outer - RoadEdge.EDGING_WIDTH
 		var edge_height: float = walk_height(sidewalk, edge.kerbs[index], outer)
+		var rise: float = 0.0 if edge.gutter_rises.is_empty() else edge.gutter_rises[index]
 		profiles.append(PackedVector2Array([
-			Vector2(-_GUTTER_WIDTH, RAISE), Vector2(0.0, RAISE), Vector2(0.0, -0.04),
+			Vector2(-GUTTER_WIDTH, RAISE + rise), Vector2(0.0, RAISE), Vector2(0.0, -0.04),
 			Vector2(0.0, maxf(kerb - _BEVEL, 0.0)), Vector2(_BEVEL, kerb), Vector2(RoadEdge.KERB_WIDTH, kerb),
 			Vector2(paving_end, walk_height(sidewalk, edge.kerbs[index], paving_end)),
 			Vector2(outer, edge_height),

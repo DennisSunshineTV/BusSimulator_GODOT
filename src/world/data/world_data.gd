@@ -3,7 +3,7 @@ extends Resource
 ## Vollständige Beschreibung der Spielwelt, erzeugt von [code]tools/world_import[/code].
 
 const PATH: String = "res://data/world/ochtendung_bassenheim.res"
-const FORMAT_VERSION: int = 4
+const FORMAT_VERSION: int = 5
 ## Von den Lizenzen der Quelldaten verlangte Nennung.
 const ATTRIBUTION: String = (
 	"Kartendaten © OpenStreetMap-Mitwirkende (ODbL 1.0, openstreetmap.org/copyright)\n"
@@ -27,17 +27,13 @@ const ATTRIBUTION: String = (
 @export var ground: PackedByteArray
 ## Reihenrichtung und Frucht der Äcker, zwei Byte je Rasterpunkt, siehe [FieldCode].
 @export var fields: PackedByteArray
-## Grobes Gelände der weiteren Umgebung für den Horizont.
-@export var horizon_heights: PackedFloat32Array
-@export var horizon_origin: Vector2
-@export var horizon_size: Vector2i
-@export var horizon_step: float
 @export var roads: Array[RoadSegment] = []
 @export var junctions: Array[RoadJunction] = []
 @export var buildings: Array[BuildingData] = []
 @export var points: Array[WorldPoint] = []
 @export var linear_features: Array[LinearFeature] = []
-@export var water_areas: Array[PackedVector3Array] = []
+## Teiche, Becken und Mulden.
+@export var basins: Array[BasinData] = []
 @export var yards: Array[YardData] = []
 ## Freistehende Gegenstände: Ort (x, y) und Drehung (z), dazu je einer aus [enum Fixture.Kind].
 @export var fixtures: PackedVector3Array

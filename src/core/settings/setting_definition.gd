@@ -2,8 +2,8 @@ class_name SettingDefinition
 extends RefCounted
 ## Beschreibt eine einzelne Einstellung: Schlüssel, Typ, Standardwert und Gültigkeit.
 ##
-## Aus denselben Definitionen erzeugt später das Einstellungsmenü seine
-## Bedienelemente. Deshalb gehören Anzeigename und Auswahltexte hierher.
+## Aus denselben Definitionen erzeugt das Einstellungsmenü seine Bedienelemente. Deshalb gehören
+## Anzeigename und Auswahltexte hierher.
 
 enum Kind { BOOL, INT, FLOAT, CHOICE, TEXT }
 

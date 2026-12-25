@@ -75,6 +75,9 @@ class Tower:
 
 
 const ROOF_LIFT: float = 0.1
+## Diesen Abstand zur Fahrbahn halten Dächer, Vordächer, Markisen und Balkone ein, damit in engen
+## Straßen kein Bus daran streift.
+const _SIDE_CLEARANCE: float = 0.5
 
 var building: BuildingData
 var style: BuildingStyle
@@ -99,6 +102,7 @@ static func create(source: BuildingData, world: WorldData, index: WorldIndex) ->
 	model._index = index
 	model.style = BuildingStyle.create(source, index.centrality(source.footprint[0]))
 	model.floor_height = source.floor_height
+	model._trim_eaves()
 	var style_used: BuildingStyle = model.style
 	model.plan = RoofPlan.create(
 		source.footprint, style_used.shape, style_used.slope, style_used.max_rise,
@@ -117,6 +121,50 @@ static func create(source: BuildingData, world: WorldData, index: WorldIndex) ->
 func ground_at(place: Vector2) -> float:
 	var height: float = _world.height_at(place)
 	return height if _index.yard_at(place) == null else height + YardDeck.LIFT
+
+
+## An engen Straßen sind die Dachüberstände knapp. Hohe Dächer stören niemanden.
+func _trim_eaves() -> void:
+	const TALL: float = 4.4
+	const SPACING: float = 5.0
+	const LEAST: float = 0.06
+	const SEARCH: float = 8.0
+	var room: float = INF
+	for corner: int in building.footprint.size():
+		var from: Vector2 = building.footprint[corner - 1]
+		var to: Vector2 = building.footprint[corner]
+		var steps: int = maxi(1, ceili(from.distance_to(to) / SPACING))
+		for step: int in steps:
+			var spot: RoadSpot = _index.road_spot(from.lerp(to, step / float(steps)), SEARCH)
+			if spot == null:
+				continue
+			var above: float = floor_height + style.eaves - spot.geometry.sample(spot.distance, 0.0).y
+			if above < TALL:
+				room = minf(room, absf(spot.offset) - spot.half() - _SIDE_CLEARANCE)
+	style.eave_reach = minf(style.eave_reach, maxf(room, LEAST))
+	style.verge_reach = minf(style.verge_reach, maxf(room, LEAST))
+
+
+## Freier Platz vor einer Wand bis zum Fahrbahnrand, höchstens [param wanted] Meter.
+func room_before(place: Vector3, out: Vector3, wanted: float) -> float:
+	const PROBE: float = 0.25
+	const MARGIN: float = 0.2
+	var nearest: RoadSpot = _index.road_spot(Vector2(place.x, place.z), 8.0)
+	if nearest == null or absf(nearest.offset) - nearest.half() - MARGIN > wanted:
+		return wanted
+	var room: float = 0.0
+	while room < wanted:
+		var probe: Vector3 = place + out * (room + PROBE)
+		var spot: RoadSpot = _index.road_spot(Vector2(probe.x, probe.z), 8.0)
+		if spot != null and absf(spot.offset) < spot.half() + MARGIN:
+			return room
+		room += PROBE
+	return wanted
+
+
+## So weit darf etwas über Kopfhöhe vor die Wand ragen, höchstens [param wanted] Meter.
+func overhang_before(place: Vector3, out: Vector3, wanted: float) -> float:
+	return maxf(room_before(place, out, wanted + _SIDE_CLEARANCE) - _SIDE_CLEARANCE, 0.0)
 
 
 func _find_neighbors(index: WorldIndex) -> void:

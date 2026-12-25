@@ -16,16 +16,11 @@ var hedge: ShaderMaterial
 var hedge_leaves: Array[ShaderMaterial] = []
 var wire: ShaderMaterial = ShaderMaterial.new()
 
-var _world_materials: WorldMaterials
-var _kit: PlotKit
-var _kit_mutex: Mutex = Mutex.new()
-
 
 ## Setzt voraus, dass [method MaterialLibrary.build] abgeschlossen ist.
 static func create(world_materials: WorldMaterials) -> PlotMaterials:
 	var library: MaterialLibrary = MaterialLibrary.shared()
 	var materials: PlotMaterials = PlotMaterials.new()
-	materials._world_materials = world_materials
 	materials.paving = [
 		library.create_weathered(SurfaceRecipes.PAVING), world_materials.sidewalk,
 		library.create_weathered(SurfaceRecipes.COBBLE), library.create_weathered(SurfaceRecipes.GRAVEL),
@@ -47,12 +42,3 @@ static func create(world_materials: WorldMaterials) -> PlotMaterials:
 		leaves.set_shader_parameter(&"reach", SPRIG_RANGE)
 		materials.hedge_leaves.append(leaves)
 	return materials
-
-
-## Vorgefertigte Bauteile; entstehen beim ersten Zugriff, meist in einem Hintergrundthread.
-func kit() -> PlotKit:
-	_kit_mutex.lock()
-	if _kit == null:
-		_kit = PlotKit.new(_world_materials)
-	_kit_mutex.unlock()
-	return _kit

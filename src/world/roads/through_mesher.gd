@@ -1,6 +1,7 @@
 class_name ThroughMesher
 extends RefCounted
-## Führt Decke und Markierung einer Hauptstraße als Band über die Kreuzung hinweg.
+## Führt Decke und Markierung einer Hauptstraße als Band über die Kreuzung hinweg, an Gabelungen
+## von Rampen nur deren Randlinien.
 ##
 ## Das Band liegt dicht über der Kreuzungsfläche und wird nur gezeichnet, nicht befahren.
 
@@ -67,6 +68,30 @@ static func add(target: SurfaceBuilder, origin: Vector3, junction: RoadJunction,
 			var far: int = near + _ACROSS + 1
 			target.add_triangle(far, far + 1, near + 1)
 			target.add_triangle(far, near + 1, near)
+
+
+## Randlinie einer Rampe entlang einer Ecke, an der sie sich gabelt oder mit einer anderen vereint.
+static func add_ramp_edge(
+	target: SurfaceBuilder, origin: Vector3, junction: RoadJunction, edge: RoadEdge
+) -> void:
+	const HALF: float = 2.0
+	# Der Shader malt die Linie 0,3 m neben den Rand; das Band reicht beiderseits etwas weiter.
+	const INSETS: Array[float] = [0.45, 0.15]
+	var look: Color = Color(0.0, 0.0, edge.character.age, edge.character.variation)
+	var first: int = target.vertices.size()
+	for index: int in edge.line.size():
+		for inset: float in INSETS:
+			var place: Vector3 = edge.at(index, -inset, 0.0)
+			place.y = junction.height_at(Vector2(place.x, place.z), place.y) + _LIFT
+			target.add_vertex(place - origin, Vector3.UP, Vector2(HALF - inset, edge.along[index]), look)
+			target.add_custom(Vector4(
+				HALF, RoadMarkings.Style.RAMP_EDGE, RoadMesher.NO_YIELD, RoadMesher.NO_YIELD
+			))
+			target.add_second_uv(Vector2.ZERO)
+	for index: int in edge.line.size() - 1:
+		var near: int = first + index * 2
+		target.add_triangle(near + 2, near + 3, near + 1)
+		target.add_triangle(near + 2, near + 1, near)
 
 
 ## Abstand der inneren Linien von der Achse.

@@ -105,6 +105,9 @@ func test_terrain_stays_below_roads() -> void:
 			for side: float in [-half, 0.0, half] as Array[float]:
 				var point: Vector3 = geometry.sample(step * 2.0, side)
 				var excess: float = _world.height_at(Vector2(point.x, point.z)) - point.y
+				# Straßen reichen ein paar Meter über den Rand der Welt.
+				if not _world.bounds().has_point(Vector2(point.x, point.z)):
+					continue
 				checked += 1
 				above += 1 if excess > 0.0 else 0
 				if excess > worst:

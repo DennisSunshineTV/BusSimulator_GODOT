@@ -6,19 +6,21 @@ extends RefCounted
 const _CACHED_TILES: int = 400
 
 var _world: WorldData
-var _index: WorldIndex
+## Nur schwach, weil das Verzeichnis seinerseits diese Grundstücke hält.
+var _index: WeakRef
 var _plots: TileCache = TileCache.new(_plan, _CACHED_TILES)
 
 
 func _init(world: WorldData, index: WorldIndex) -> void:
 	_world = world
-	_index = index
+	_index = weakref(index)
 
 
 func _plan(tile: Vector2i) -> Array[Plot]:
 	var world: WorldData = _world.local()
-	var plots: Array[Plot] = PlotPlanner.new(world, _index).plan(tile)
-	var designer: PlotDesigner = PlotDesigner.new(world, _index)
+	var index: WorldIndex = _index.get_ref()
+	var plots: Array[Plot] = PlotPlanner.new(world, index).plan(tile)
+	var designer: PlotDesigner = PlotDesigner.new(world, index)
 	for plot: Plot in plots:
 		designer.design(plot)
 	return plots

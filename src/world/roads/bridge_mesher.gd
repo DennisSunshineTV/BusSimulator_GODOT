@@ -31,19 +31,50 @@ func add(geometry: RoadGeometry, from: int, to: int) -> void:
 		Vector3(1.0, _EDGE, -_DEPTH), Vector3(-1.0, _EDGE, -_DEPTH), Vector3(-1.0, _EDGE, 0.18),
 		Vector3(-1.0, 0.0, 0.16), Vector3(-1.0, 0.0, -0.02)
 	]
+	var here: PackedVector3Array = _flatten(geometry, from, profile)
 	for step: int in range(from, to):
+		var next: PackedVector3Array = _flatten(geometry, step + 1, profile)
 		for index: int in profile.size() - 1:
-			var a: Vector3 = _on_section(geometry, step, profile[index])
-			var b: Vector3 = _on_section(geometry, step, profile[index + 1])
+			var a: Vector3 = _on_section(geometry, step, here[index])
+			var b: Vector3 = _on_section(geometry, step, here[index + 1])
 			concrete.add_quad(
-				_on_section(geometry, step + 1, profile[index]),
-				_on_section(geometry, step + 1, profile[index + 1]), b, a,
+				_on_section(geometry, step + 1, next[index]),
+				_on_section(geometry, step + 1, next[index + 1]), b, a,
 				Rect2(0.0, geometry.distances[step], a.distance_to(b),
 					geometry.distances[step + 1] - geometry.distances[step])
 			)
+		here = next
 	for side: float in [-1.0, 1.0] as Array[float]:
-		_add_railing(geometry, from, to, side)
+		for step: int in range(from, to):
+			if not _is_joined(geometry, step, side) and not _is_joined(geometry, step + 1, side):
+				_add_railing(geometry, step, side)
 	_add_supports(geometry, from, to)
+
+
+## Ob neben dem Rand eine andere Fahrbahn auf gleicher Höhe anschließt, etwa eine Auffahrt.
+func _is_joined(geometry: RoadGeometry, index: int, side: float) -> bool:
+	const BESIDE: float = 0.4
+	const LEVEL: float = 1.0
+	const END: float = 0.5
+	var edge: Vector3 = (
+		geometry.points[index] + geometry.sides[index] * side * (geometry.halves[index] + BESIDE)
+	)
+	var lane: RoadSpot = _index.lane_at(edge, geometry, LEVEL)
+	# Die eigene Straße läuft hinter der Brücke oft etwas breiter weiter.
+	return lane != null and lane.distance > END and lane.distance < lane.geometry.length() - END
+
+
+## Querschnitt ohne erhöhte Kappe auf den Seiten, an denen eine Fahrbahn anschließt.
+func _flatten(geometry: RoadGeometry, index: int, profile: PackedVector3Array) -> PackedVector3Array:
+	const FLAT: float = -0.03
+	var result: PackedVector3Array = profile.duplicate()
+	for side: float in [-1.0, 1.0] as Array[float]:
+		if not _is_joined(geometry, index, side):
+			continue
+		for corner: int in result.size():
+			if result[corner].x == side and result[corner].z > 0.0:
+				result[corner].z = FLAT
+	return result
 
 
 ## Punkt im Querschnitt: Seite (x), Abstand vom Fahrbahnrand (y) und Höhe (z).
@@ -54,22 +85,22 @@ func _on_section(geometry: RoadGeometry, index: int, spot: Vector3) -> Vector3:
 	)
 
 
-func _add_railing(geometry: RoadGeometry, from: int, to: int, side: float) -> void:
+## Geländer zwischen Punkt [param step] und dem nächsten.
+func _add_railing(geometry: RoadGeometry, step: int, side: float) -> void:
 	var metal: SurfaceBuilder = _target.parts[RoadSurfaces.Part.METAL]
-	for step: int in range(from, to):
-		for height: float in [0.45, 0.75, _RAILING_HEIGHT] as Array[float]:
-			var a: Vector3 = _on_section(geometry, step, Vector3(side, _RAILING_GAP, height))
-			var b: Vector3 = _on_section(geometry, step + 1, Vector3(side, _RAILING_GAP, height))
-			_add_bar(metal, a, b, 0.035 if height > 1.0 else 0.018)
-		var length: float = geometry.distances[step + 1] - geometry.distances[step]
-		var next: float = ceilf(geometry.distances[step] / _POST_SPACING) * _POST_SPACING
-		while next < geometry.distances[step + 1]:
-			var share: float = (next - geometry.distances[step]) / length
-			var foot: Vector3 = _on_section(geometry, step, Vector3(side, _RAILING_GAP, 0.1)).lerp(
-				_on_section(geometry, step + 1, Vector3(side, _RAILING_GAP, 0.1)), share
-			)
-			_add_bar(metal, foot, foot + Vector3.UP * (_RAILING_HEIGHT - 0.1), 0.025)
-			next += _POST_SPACING
+	for height: float in [0.45, 0.75, _RAILING_HEIGHT] as Array[float]:
+		var a: Vector3 = _on_section(geometry, step, Vector3(side, _RAILING_GAP, height))
+		var b: Vector3 = _on_section(geometry, step + 1, Vector3(side, _RAILING_GAP, height))
+		_add_bar(metal, a, b, 0.035 if height > 1.0 else 0.018)
+	var length: float = geometry.distances[step + 1] - geometry.distances[step]
+	var next: float = ceilf(geometry.distances[step] / _POST_SPACING) * _POST_SPACING
+	while next < geometry.distances[step + 1]:
+		var share: float = (next - geometry.distances[step]) / length
+		var foot: Vector3 = _on_section(geometry, step, Vector3(side, _RAILING_GAP, 0.1)).lerp(
+			_on_section(geometry, step + 1, Vector3(side, _RAILING_GAP, 0.1)), share
+		)
+		_add_bar(metal, foot, foot + Vector3.UP * (_RAILING_HEIGHT - 0.1), 0.025)
+		next += _POST_SPACING
 
 
 static func _add_bar(target: SurfaceBuilder, a: Vector3, b: Vector3, half_width: float) -> void:

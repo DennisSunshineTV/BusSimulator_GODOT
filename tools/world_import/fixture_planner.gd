@@ -22,19 +22,20 @@ const _TOYS: Array[Fixture.Kind] = [
 ]
 const _TOY_ROOM: Array[float] = [3.0, 3.0, 2.5, 1.2, 2.0, 3.2, 1.2]
 const _NODE_PLAYGROUND: float = 10.0
+const _MOTORWAY_GAP: float = 2.5
 
 ## Ort (x, y) und Drehung (z), dazu je einer aus [enum Fixture.Kind].
 var places: PackedVector3Array = []
 var kinds: PackedByteArray = []
 
-var _objects: ObjectBuilder
+var _points: PointBuilder
 var _yards: YardPlanner
 var _ground: GroundBuilder
 var _random: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
-func _init(objects: ObjectBuilder, yards: YardPlanner, ground: GroundBuilder) -> void:
-	_objects = objects
+func _init(points: PointBuilder, yards: YardPlanner, ground: GroundBuilder) -> void:
+	_points = points
 	_yards = yards
 	_ground = ground
 
@@ -82,18 +83,34 @@ func _add_single(kind: Fixture.Kind, tags: Dictionary, place: Vector2) -> void:
 		if kinds[number] == kind and Vector2(places[number].x, places[number].y).distance_to(place) < 1.6:
 			return
 	# Zapfsäulen stehen unter dem Dach der Tankstelle.
+	var gap: float = _gap_of(kind)
 	var free: Vector2 = (
-		_objects.off_roads(place) if kind == Fixture.Kind.PUMP else _objects.beside_roads(place)
+		_points.roadside.off_roads(place) if kind == Fixture.Kind.PUMP
+		else _points.beside_roads(place, maxf(RoadsideIndex.CORNER_GAP, gap), gap)
 	)
 	if free == Vector2.INF:
 		return
-	var front: Vector2 = _objects.toward_road(free)
+	# Neben der Autobahn stehen nur Notrufsäulen; Wegweiser und Bänke gehören zu Wegen darunter.
+	if kind != Fixture.Kind.PHONE and _points.roadside.is_on_road(free, _MOTORWAY_GAP, WorldTypes.RoadClass.LINK):
+		return
+	var front: Vector2 = _points.roadside.toward_road(free)
 	var direction: String = tags.get("direction", "")
 	if direction.is_valid_float():
 		front = Vector2.UP.rotated(deg_to_rad(direction.to_float()))
 	elif kind == Fixture.Kind.HIDE:
 		front = _open_direction(free)
 	add(kind, free, front)
+
+
+## Abstand der Mitte vom Fahrbahnrand. Wegweiser strecken ihre Arme zur Straße hin aus.
+static func _gap_of(kind: Fixture.Kind) -> float:
+	const ARMS: float = 1.0
+	const SPARE: float = 0.3
+	const MOST: float = 1.5
+	if kind == Fixture.Kind.GUIDE_POST:
+		return ARMS
+	var half: Vector3 = Fixture.OBSTACLES.get(kind, Vector3.ZERO)
+	return clampf(maxf(half.x, half.z) + SPARE, RoadsideIndex.ROADSIDE_GAP, MOST)
 
 
 ## Richtung mit der freiesten Sicht über Felder und Wiesen.
@@ -149,7 +166,7 @@ func _furnish_playground(outline: PackedVector2Array, id: int) -> void:
 		var place: Vector2 = outline[corner].lerp(outline[(corner + 1) % outline.size()], 0.5)
 		place += place.direction_to(middle) * 1.2
 		if _fits(place, 0.4, outline, taken) and is_clear(place, 1.0):
-			_objects.add_point(WorldTypes.PointKind.BENCH, place, place.direction_to(middle), _ground)
+			_points.add_point(WorldTypes.PointKind.BENCH, place, place.direction_to(middle))
 
 
 ## Ob ein Kreis im Umriss liegt und nichts Aufgestelltes berührt.
@@ -174,7 +191,7 @@ static func _fits(
 func _add_bench_baskets() -> void:
 	const BESIDE: float = 1.25
 	const OTHER: float = 12.0
-	for point: WorldPoint in _objects.points.duplicate():
+	for point: WorldPoint in _points.points.duplicate():
 		if point.kind != WorldTypes.PointKind.BENCH:
 			continue
 		var bench: Vector2 = Vector2(point.position.x, point.position.z)

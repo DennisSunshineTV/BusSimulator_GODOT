@@ -69,7 +69,10 @@ func _check_riders(service: LineService) -> void:
 	var forgotten: Array[Rider] = riders.filter(func(rider: Rider) -> bool:
 		return rider.state in UNFINISHED or rider.to <= last and rider.state != Rider.State.GONE
 	)
-	check_equal(forgotten.size(), 0, "Alle %d Fahrgäste ans Ziel gebracht" % riders.size())
+	var fates: Array = forgotten.map(func(rider: Rider) -> String:
+		return "%d nach %d %s" % [rider.from, rider.to, Rider.State.find_key(rider.state)]
+	)
+	check(forgotten.is_empty(), "Alle %d Fahrgäste ans Ziel gebracht: %s" % [riders.size(), ", ".join(fates)])
 	var boarded: int = 0
 	var alighted: int = 0
 	for record: TripReport.StopRecord in service.report.records:

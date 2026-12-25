@@ -9,6 +9,10 @@ extends RefCounted
 const TRAVEL: float = 0.13
 const _BUMP_STOP: float = 0.1
 const _SAMPLES: PackedFloat32Array = [-0.75, -0.4, 0.0, 0.4, 0.75]
+## Ab diesem Höhenunterschied zweier Strahlen liegt eine Kante dazwischen; sie wird durch Halbieren
+## auf gut zwei Zentimeter genau gesucht.
+const _EDGE_HEIGHT: float = 0.035
+const _EDGE_STEPS: int = 3
 const _FREQUENCY: float = 1.25
 const _DAMPING: float = 0.32
 ## Schräglaufsteifigkeit je Newton Radlast und Radiant.
@@ -34,23 +38,24 @@ var is_on_road: bool = true
 ## Drehwinkel und -geschwindigkeit für die Darstellung.
 var spin: float = 0.0
 var spin_speed: float = 0.0
-## Statische Radlast, von der Niveauregelung nachgeführt.
+## Kraft der Luftfeder in Normallage, von der Niveauregelung nachgeführt.
 var preload_force: float = 0.0
+## Radlast des stehenden Busses mit seinen Fahrgästen.
 var nominal_load: float = 0.0
 ## Haftung bei Nässe und Schnee im Verhältnis zu trockenem Untergrund.
 var road_grip: float = 1.0
 var field_grip: float = 1.0
 
 var _contact: Vector3
+## Zwischenwerte beim Abtasten.
+var _frame: Transform3D
+var _to_body: Transform3D
+var _highest: float = -INF
+var _hit: Dictionary = {}
 var _normal: Vector3 = Vector3.UP
 var _previous_compression: float = 0.0
 ## Verformung der Aufstandsfläche: x quer, y längs.
 var _bristle: Vector2 = Vector2.ZERO
-
-
-func setup(load_newton: float) -> void:
-	nominal_load = load_newton
-	preload_force = load_newton
 
 
 func stiffness() -> float:
@@ -68,38 +73,75 @@ func reset() -> void:
 ## Tastet den Untergrund über die Breite der Aufstandsfläche ab. Mehrere Strahlen
 ## lassen das Rad an Bordsteinen abrollen, statt hinaufzuspringen.
 func probe(space: PhysicsDirectSpaceState3D, body: BusSection, delta: float) -> void:
-	var frame: Transform3D = body.global_transform
-	var forward: Vector3 = Vector3(sin(steer), 0.0, -cos(steer))
-	var highest: float = -INF
+	_frame = body.global_transform
+	_to_body = _frame.affine_inverse()
+	_highest = -INF
 	is_grounded = false
-	for sample: float in _SAMPLES:
-		var along: float = sample * radius
-		var from: Vector3 = mount + forward * along + Vector3.UP * (radius + TRAVEL)
-		var to: Vector3 = mount + forward * along + Vector3.DOWN * TRAVEL * 1.6
-		body.ray.from = frame * from
-		body.ray.to = frame * to
-		var hit: Dictionary = space.intersect_ray(body.ray)
-		if hit.is_empty():
-			continue
-		var place: Vector3 = hit["position"]
-		# Höhe der Radnabe, bei der die Lauffläche diesen Punkt gerade berührt.
-		var hub: float = (frame.affine_inverse() * place).y + sqrt(radius * radius - along * along)
-		if hub <= highest:
-			continue
-		highest = hub
-		is_grounded = true
-		_normal = hit["normal"]
-		var ground: CollisionObject3D = hit["collider"]
-		is_on_road = ground.collision_layer & _ROAD_LAYER != 0
+	var last: float = NAN
+	for index: int in _SAMPLES.size():
+		var along: float = _SAMPLES[index] * radius
+		var ground: float = _ground_at(space, body, along)
+		_touch(ground, along)
+		# Der Vergleich mit NAN ist immer falsch: Ohne Boden gibt es keine Kante.
+		if absf(ground - last) > _EDGE_HEIGHT:
+			_touch_edge(space, body, _SAMPLES[index - 1] * radius, last, along, ground)
+		last = ground
 	_previous_compression = compression
 	if not is_grounded:
 		compression = move_toward(compression, -TRAVEL, delta * 1.5)
 		return
-	compression = clampf(highest - radius, -TRAVEL, TRAVEL)
-	_contact = frame * (mount + Vector3.UP * compression)
-	if _normal.dot(frame.basis.y) < 0.75:
+	compression = clampf(_highest - radius, -TRAVEL, TRAVEL)
+	_contact = _frame * (mount + Vector3.UP * compression)
+	if _normal.dot(_frame.basis.y) < 0.75:
 		# Bordsteinkanten und Wände geben keine brauchbare Fahrbahnebene.
-		_normal = frame.basis.y
+		_normal = _frame.basis.y
+
+
+## Höhe des Bodens über der Standebene im Abstand [param along] vor der Radmitte; NAN ohne Boden.
+func _ground_at(space: PhysicsDirectSpaceState3D, body: BusSection, along: float) -> float:
+	var foot: Vector3 = mount + Vector3(sin(steer), 0.0, -cos(steer)) * along
+	body.ray.from = _frame * (foot + Vector3.UP * (radius + TRAVEL))
+	body.ray.to = _frame * (foot + Vector3.DOWN * TRAVEL * 1.6)
+	_hit = space.intersect_ray(body.ray)
+	if _hit.is_empty():
+		return NAN
+	var place: Vector3 = _hit["position"]
+	return (_to_body * place).y
+
+
+## Merkt sich den Punkt, falls die Lauffläche ihn vor allen anderen berührt.
+func _touch(ground: float, along: float) -> void:
+	# Höhe der Radnabe, bei der die Lauffläche den Punkt gerade berührt.
+	var hub: float = ground + sqrt(radius * radius - along * along)
+	if is_nan(hub) or hub <= _highest:
+		return
+	_highest = hub
+	is_grounded = true
+	_normal = _hit["normal"]
+	var collider: CollisionObject3D = _hit["collider"]
+	is_on_road = collider.collision_layer & _ROAD_LAYER != 0
+
+
+## Sucht zwischen zwei Strahlen die Kante, über die das Rad gerade rollt.
+func _touch_edge(
+	space: PhysicsDirectSpaceState3D, body: BusSection, first: float, first_ground: float, second: float,
+	second_ground: float
+) -> void:
+	var is_first_higher: bool = first_ground > second_ground
+	var high: float = first if is_first_higher else second
+	var low: float = second if is_first_higher else first
+	if absf(high) < absf(low):
+		# Die obere Fläche liegt näher an der Radmitte und trägt das Rad schon.
+		return
+	var middle_ground: float = (first_ground + second_ground) * 0.5
+	for _step: int in _EDGE_STEPS:
+		var between: float = (high + low) * 0.5
+		var ground: float = _ground_at(space, body, between)
+		if ground > middle_ground:
+			high = between
+			_touch(ground, between)
+		else:
+			low = between
 
 
 ## Aufstandspunkt auf dem Boden.

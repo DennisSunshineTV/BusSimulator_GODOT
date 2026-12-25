@@ -29,6 +29,11 @@ uniform bool is_deciduous = true;
 #define SPRIG_UV UV
 #endif
 
+// Anteil der Karten, die Schatten werfen. Warfen ihn alle, lag der Wald samt Kronen im Dunkeln.
+const vec2 SHADOW_SHARE = vec2(0.3, 0.7);
+// Bis zu dieser Breite einer Schattenkarte in Metern sind einzelne Zweige zu erkennen.
+const float SHADOW_WIDTH = 30.0;
+
 varying vec3 crown_normal;
 varying vec3 variation;
 varying flat vec2 presence;
@@ -46,13 +51,14 @@ void vertex() {
 	layer = abs(part.extra.y) - 1.0;
 #endif
 	vec3 root = MODEL_MATRIX[3].xyz;
-	presence = tree_presence(
-		root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow_view(INV_VIEW_MATRIX, MAIN_CAM_INV_VIEW_MATRIX)
-	);
+	bool is_shadow = is_shadow_view(INV_VIEW_MATRIX, MAIN_CAM_INV_VIEW_MATRIX);
+	presence = tree_presence(root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz, is_shadow, PROJECTION_MATRIX);
+	float share = clamp(SHADOW_WIDTH * 0.5 * PROJECTION_MATRIX[0][0], SHADOW_SHARE.x, SHADOW_SHARE.y);
+	bool is_shown = min(presence.x, presence.y) > 0.0 && (!is_shadow || COLOR.a < share);
 	vec3 moved = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	moved += wind_offset(root, VERTEX, COLOR.g, COLOR.r, TIME);
-	// Ganz ausgeblendete Bäume fallen in einem Punkt zusammen.
-	moved = min(presence.x, presence.y) > 0.0 ? moved : root;
+	moved += wind_offset(root, VERTEX, COLOR.g, COLOR.r);
+	// Was nicht erscheint, fällt in einem Punkt zusammen.
+	moved = is_shown ? moved : root;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(moved, 1.0)).xyz;
 	crown_normal = MODEL_NORMAL_MATRIX * NORMAL;
 	variation = INSTANCE_CUSTOM.rgb;
@@ -88,8 +94,19 @@ void fragment() {
 	color *= mix(1.0, 0.72, ground_weather.x);
 
 	vec3 shape = normalize(crown_normal);
-	float cover = snow_cover(0.45 + shape.y * 0.5, fract(COLOR.a * 3.0) * 0.5 + (1.0 - detail.r) * 0.4, ground_weather.z);
-	cover *= is_bare ? 0.55 : 0.85;
+	float cover = 0.0;
+	if (ground_weather.z > 0.0) {
+		// Schnee bleibt in jeder Höhe auf flachen Zweigen hängen, außen mehr als innen; an ihrer
+		// Unterseite sieht man wenig davon. Am Rand des Zweigs schauen die Spitzen heraus.
+		vec3 card = normalize(cross(TANGENT, BINORMAL));
+		float lying = dot(card, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+		float perch = abs(lying) * (lying * dot(card, VIEW) > 0.0 ? 1.0 : 0.6);
+		float rim = max(abs(UV.x - 0.5) * 2.0, 1.0 - UV.y * 1.6);
+		cover = snow_cover(
+			0.38 + perch * 0.42 + COLOR.b * 0.08,
+			fract(COLOR.a * 3.0) * 0.4 + rim * rim * 0.4 + (1.0 - detail.r) * 0.45, ground_weather.z
+		) * (is_bare ? 0.55 : 0.85);
+	}
 	float light = COLOR.b * mix(0.75, 1.0, detail.r);
 	ALBEDO = mix(color * mix(0.72, 1.05, COLOR.b), SNOW_COLOR, cover);
 	// Gegenlicht scheint durch dünne Blätter, nicht durch Holz.
@@ -97,7 +114,8 @@ void fragment() {
 	AO = mix(0.45, 1.0, light);
 	AO_LIGHT_AFFECT = 0.25;
 	ROUGHNESS = mix(detail.g, 0.4, ground_weather.x * (1.0 - cover));
-	SPECULAR = 0.3 * light;
+	// Blätter zeigen in alle Richtungen: Die Krone als Ganzes glänzt kaum.
+	SPECULAR = 0.15 * light;
 	// Blattneigung aus der Textur auf der ruhigen Kronenrichtung.
 	vec2 bump = texture(leaf_normals, SPRIG_UV).xy * 2.0 - 1.0;
 	vec3 view_shape = normalize((VIEW_MATRIX * vec4(shape, 0.0)).xyz);

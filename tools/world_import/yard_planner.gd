@@ -1,40 +1,16 @@
 class_name YardPlanner
 extends RefCounted
-## Plant befestigte Flächen abseits der Straßen: Parkplätze aus OSM sowie Höfe rund um Hallen,
-## Bauernhöfe, Kirchen und öffentliche Gebäude. Jede Fläche endet genau am Straßenrand.
+## Schneidet die Flächen von [YardSiteFinder] so zu, dass jede genau am Straßenrand, am Haus oder an
+## der nächsten Fläche endet.
 
 
-## Fläche vor dem Zuschnitt.
-class Site:
-	extends RefCounted
-	var kind: WorldTypes.YardKind
-	var surface: WorldTypes.Surface
-	var outline: PackedVector2Array
-	var variation: int
-	## Nummern der Flächen in [member YardPlanner.yards].
-	var pieces: PackedInt32Array = []
-
-
-const _ESTATES: PackedStringArray = ["industrial", "commercial", "retail", "farmyard"]
-const _INSTITUTIONS: PackedStringArray = [
-	"school", "kindergarten", "hospital", "nursing_home", "fire_station", "townhall", "community_centre"
-]
-const _HIDDEN_PARKING: PackedStringArray = [
-	"underground", "multi-storey", "rooftop", "garage_boxes", "carports", "sheds"
-]
-const _DWELLINGS: Array[WorldTypes.BuildingKind] = [
-	WorldTypes.BuildingKind.HOUSE, WorldTypes.BuildingKind.APARTMENTS
-]
-## Abstand der Hofkante vom Gebäude je Art.
-const _MARGINS: Dictionary[WorldTypes.YardKind, float] = {
-	WorldTypes.YardKind.BUSINESS: 8.5, WorldTypes.YardKind.WORKS: 24.0,
-	WorldTypes.YardKind.LOGISTICS: 18.0, WorldTypes.YardKind.FARM: 6.0,
-	WorldTypes.YardKind.PUBLIC: 5.0,
-}
-## Lücken bis zur doppelten Breite wachsen zu einem Hof zusammen.
-const _CLOSING: float = 3.5
 ## Schmalere Zipfel fallen weg.
 const _SLIVER: float = 0.35
+## Bis zur doppelten Breite und bis zu dieser Fläche schließt der Hof Zwickel zur Straße.
+const _WEDGE: float = 0.8
+const _LARGEST_WEDGE: float = 12.0
+## Schmalere Streifen verschwinden unabhängig von ihrer Länge.
+const _THIN_STRIP: float = 0.5
 const _HAIR: float = 0.01
 const _ROAD_GAP: float = 0.02
 const _FENCE_CLEARANCE: float = 1.0
@@ -53,6 +29,8 @@ const _ROAD_CHUNK: int = 16
 enum Way { PATH, SERVICE, STREET }
 
 var yards: Array[YardData] = []
+## Flächen vor dem Zuschnitt.
+var sites: Array[YardSiteFinder.Site] = []
 var roads: PolygonIndex = PolygonIndex.new()
 ## Fahrbahnen mit dem Streifen daneben, in dem kein Zaun stehen darf.
 var roadsides: PolygonIndex = PolygonIndex.new()
@@ -62,10 +40,10 @@ var bridges: PolygonIndex = PolygonIndex.new()
 var houses: PolygonIndex = PolygonIndex.new()
 ## Kennung ist die Nummer in [member yards].
 var placed: PolygonIndex = PolygonIndex.new()
+## Teiche und Becken mit etwas Abstand.
+var waters: PolygonIndex = PolygonIndex.new()
 
 var _buildings: Array[BuildingData]
-var _is_settled: PackedByteArray = []
-var sites: Array[Site] = []
 
 
 func plan(
@@ -73,17 +51,11 @@ func plan(
 	junctions: Array[RoadJunction]
 ) -> void:
 	_buildings = buildings
-	_is_settled.resize(buildings.size())
 	_index_roads(segments, junctions)
 	for number: int in buildings.size():
 		houses.add(buildings[number].footprint, number)
-	for area: OsmExtract.Area in areas:
-		_add_mapped(area)
-	for area: OsmExtract.Area in areas:
-		if area.tag("landuse") in _ESTATES or area.tag("amenity") in _INSTITUTIONS:
-			_add_estate(area)
-	_add_lone_buildings()
-	for site: Site in sites:
+	sites = YardSiteFinder.new(buildings, houses).find(areas)
+	for site: YardSiteFinder.Site in sites:
 		_settle(site)
 	for number: int in yards.size():
 		_label_edges(number)
@@ -117,209 +89,87 @@ func _index_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) 
 			roadsides.add(outline)
 
 
-func _add_site(
-	kind: WorldTypes.YardKind, surface: WorldTypes.Surface, outline: PackedVector2Array, variation: int
-) -> void:
-	var site: Site = Site.new()
-	site.kind = kind
-	site.surface = surface
-	site.outline = _positive(outline)
-	site.variation = variation
-	sites.append(site)
-
-
-## Parkplätze, Tankstellen und Plätze stehen mit Umriss in der Karte.
-func _add_mapped(area: OsmExtract.Area) -> void:
-	if area.tag("building") != "" or area.outer.size() < 3:
-		return
-	var variation: int = hash(area.id)
-	if area.tag("amenity") == "parking":
-		if area.tag("parking") in _HIDDEN_PARKING:
-			return
-		var is_small: bool = Polygons.area(area.outer) < 320.0
-		var fallback: WorldTypes.Surface = WorldTypes.Surface.ASPHALT
-		if absi(variation) % 100 < (60 if is_small else 30):
-			fallback = WorldTypes.Surface.PAVING
-		_add_site(WorldTypes.YardKind.PARKING, _surface_of(area, fallback), area.outer, variation)
-	elif area.tag("amenity") in ["fuel", "bus_station", "car_wash"]:
-		_add_site(
-			WorldTypes.YardKind.BUSINESS, _surface_of(area, WorldTypes.Surface.ASPHALT), area.outer, variation
-		)
-	elif SportsPlanner.is_pitch(area) and SportsPlanner.surface_of(area) >= 0:
-		_add_site(
-			WorldTypes.YardKind.SPORTS, SportsPlanner.surface_of(area) as WorldTypes.Surface, area.outer,
-			variation
-		)
-	elif area.tag("place") == "square" or area.tag("highway") == "pedestrian" and area.tag("area") == "yes":
-		_add_site(
-			WorldTypes.YardKind.SQUARE, _surface_of(area, WorldTypes.Surface.PAVING), area.outer, variation
-		)
-
-
-static func _surface_of(area: OsmExtract.Area, fallback: WorldTypes.Surface) -> WorldTypes.Surface:
-	match area.tag("surface"):
-		"asphalt", "paved":
-			return WorldTypes.Surface.ASPHALT
-		"paving_stones", "concrete:plates":
-			return WorldTypes.Surface.PAVING
-		"cobblestone", "sett", "unhewn_cobblestone":
-			return WorldTypes.Surface.COBBLE
-		"concrete":
-			return WorldTypes.Surface.CONCRETE
-		"gravel", "fine_gravel", "compacted", "unpaved", "pebblestone", "ground", "dirt", "grass":
-			return WorldTypes.Surface.GRAVEL
-	return fallback
-
-
-## Gewerbegebiet, Bauernhof oder Schule: Höfe rund um alle Gebäude des Geländes.
-func _add_estate(area: OsmExtract.Area) -> void:
-	var members: Array[BuildingData] = []
-	var covered: float = 0.0
-	var largest: float = 0.0
-	for number: int in houses.near(RoadCorridors.bounds_of(area.outer)):
-		var building: BuildingData = _buildings[number]
-		if _is_settled[number] == 1 or building.kind in _DWELLINGS:
-			continue
-		if not Geometry2D.is_point_in_polygon(houses.bounds[number].get_center(), area.outer):
-			continue
-		_is_settled[number] = 1
-		var surface: float = Polygons.area(building.footprint)
-		covered += surface
-		largest = maxf(largest, surface)
-		if surface > 20.0:
-			members.append(building)
-	if members.is_empty():
-		return
-	var total: float = Polygons.area(area.outer)
-	var kind: WorldTypes.YardKind = WorldTypes.YardKind.BUSINESS
-	if area.tag("landuse") == "farmyard":
-		kind = WorldTypes.YardKind.FARM
-	elif area.tag("landuse") not in _ESTATES:
-		kind = WorldTypes.YardKind.PUBLIC
-	elif covered < total * 0.1 and total > 30000.0:
-		kind = WorldTypes.YardKind.WORKS
-	elif largest > 3000.0:
-		kind = WorldTypes.YardKind.LOGISTICS
-	var limits: Array[PackedVector2Array] = Geometry2D.offset_polygon(area.outer, -1.2)
-	for outline: PackedVector2Array in _around(members, _MARGINS[kind]):
-		for limit: PackedVector2Array in limits:
-			for part: PackedVector2Array in _outers(Geometry2D.intersect_polygons(outline, limit)):
-				_add_site(kind, _surface_for(kind, area.id), part, hash(area.id))
-
-
-## Hallen, Schulen und Kirchen außerhalb solcher Gebiete.
-func _add_lone_buildings() -> void:
-	for number: int in _buildings.size():
-		var building: BuildingData = _buildings[number]
-		if _is_settled[number] == 1:
-			continue
-		var kind: WorldTypes.YardKind = WorldTypes.YardKind.PUBLIC
-		match building.kind:
-			WorldTypes.BuildingKind.INDUSTRIAL:
-				kind = WorldTypes.YardKind.BUSINESS
-			WorldTypes.BuildingKind.PUBLIC, WorldTypes.BuildingKind.CHURCH:
-				pass
-			_:
-				continue
-		if Polygons.area(building.footprint) < 90.0:
-			continue
-		for outline: PackedVector2Array in _around([building], _MARGINS[kind]):
-			_add_site(kind, _surface_for(kind, building.variation), outline, building.variation)
-
-
-static func _surface_for(kind: WorldTypes.YardKind, seed_value: int) -> WorldTypes.Surface:
-	var choice: int = absi(hash(seed_value * 31)) % 100
-	match kind:
-		WorldTypes.YardKind.FARM:
-			if choice < 30:
-				return WorldTypes.Surface.COBBLE
-			return WorldTypes.Surface.CONCRETE if choice < 65 else WorldTypes.Surface.ASPHALT
-		WorldTypes.YardKind.PUBLIC:
-			return WorldTypes.Surface.COBBLE if choice < 25 else WorldTypes.Surface.PAVING
-		WorldTypes.YardKind.WORKS:
-			return WorldTypes.Surface.CONCRETE if choice < 35 else WorldTypes.Surface.ASPHALT
-	return WorldTypes.Surface.PAVING if choice < 30 else WorldTypes.Surface.ASPHALT
-
-
-## Vereinigte Umgebung mehrerer Gebäude; Innenhöfe zählen mit.
-static func _around(members: Array[BuildingData], margin: float) -> Array[PackedVector2Array]:
-	var merged: Array[PackedVector2Array] = []
-	for building: BuildingData in members:
-		for grown: PackedVector2Array in Geometry2D.offset_polygon(
-			building.footprint, margin + _CLOSING, Geometry2D.JOIN_MITER
-		):
-			var current: PackedVector2Array = _positive(grown)
-			var rest: Array[PackedVector2Array] = []
-			for other: PackedVector2Array in merged:
-				var joined: Array[PackedVector2Array] = _outers(Geometry2D.merge_polygons(current, other))
-				if joined.size() == 1:
-					current = joined[0]
-				else:
-					rest.append(other)
-			rest.append(current)
-			merged = rest
-	var result: Array[PackedVector2Array] = []
-	for outline: PackedVector2Array in merged:
-		result.append_array(_outers(
-			Geometry2D.offset_polygon(outline, -_CLOSING, Geometry2D.JOIN_MITER)
-		))
-	return result
-
-
-## Umlaufsinn, in dem [Geometry2D] äußere Umrisse liefert.
-static func _positive(outline: PackedVector2Array) -> PackedVector2Array:
-	var result: PackedVector2Array = outline.duplicate()
-	if Polygons.is_clockwise(result):
-		result.reverse()
-	return result
-
-
-## Umrisse ohne die Löcher.
-static func _outers(parts: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
-	return parts.filter(
-		func(part: PackedVector2Array) -> bool: return not Polygons.is_clockwise(part)
-	)
-
-
 ## Schneidet eine Fläche zu und nimmt die übrigen Stücke auf.
-func _settle(site: Site) -> void:
+func _settle(site: YardSiteFinder.Site) -> void:
 	var parts: Array[PackedVector2Array] = [site.outline]
 	if site.kind not in [WorldTypes.YardKind.SQUARE, WorldTypes.YardKind.SPORTS]:
 		parts = _with_entry(site)
-	var area: Rect2 = RoadCorridors.bounds_of(parts[0])
-	for number: int in roads.near(area):
-		parts = _without(parts, roads.outlines[number])
-	for number: int in bridges.near(area):
-		parts = _without(parts, bridges.outlines[number])
-	for number: int in houses.near(area.grow(_HOUSE_GAP)):
-		if _buildings[houses.tags[number]].kind not in _DWELLINGS:
-			continue
-		for grown: PackedVector2Array in Geometry2D.offset_polygon(houses.outlines[number], _HOUSE_GAP):
-			parts = _without(parts, grown)
-	for number: int in placed.near(area):
-		parts = _without(parts, placed.outlines[number])
+	parts = _fitted(parts)
+	if site.kind != WorldTypes.YardKind.SPORTS:
+		parts = _fitted(_with_wedges(parts))
+	var pieces: Array[PackedVector2Array] = []
+	var rests: Array[PackedVector2Array] = []
 	for part: PackedVector2Array in parts:
-		var rests: Array[PackedVector2Array] = [part]
-		for outline: PackedVector2Array in _opened(part, _SLIVER):
-			_store(site, outline, _SMALLEST_REST)
-			rests = _without(rests, outline)
-		for rest: PackedVector2Array in rests:
-			for outline: PackedVector2Array in _opened(rest, _HAIR):
-				_store(site, outline, _SMALLEST_GAP)
+		var open: Array[PackedVector2Array] = [part]
+		for outline: PackedVector2Array in OutlineCutter.opened(part, _SLIVER):
+			pieces.append(outline)
+			open = OutlineCutter.without(open, outline)
+		for rest: PackedVector2Array in open:
+			rests.append_array(OutlineCutter.opened(rest, _HAIR))
+	# Kleine Stücke bleiben nur neben großen, deshalb kommen die großen zuerst.
+	pieces.sort_custom(OutlineCutter.is_larger)
+	rests.sort_custom(OutlineCutter.is_larger)
+	for outline: PackedVector2Array in pieces:
+		_store(site, outline, _SMALLEST_REST)
+	for outline: PackedVector2Array in rests:
+		_store(site, outline, _SMALLEST_GAP)
 
 
-## Stücke ohne Ausläufer, die schmaler als das Doppelte von [param reach] sind.
-static func _opened(part: PackedVector2Array, reach: float) -> Array[PackedVector2Array]:
-	var result: Array[PackedVector2Array] = []
-	for core: PackedVector2Array in _outers(
-		Geometry2D.offset_polygon(part, -reach, Geometry2D.JOIN_MITER)
-	):
-		result.append_array(_outers(Geometry2D.offset_polygon(core, reach, Geometry2D.JOIN_MITER)))
+## Zieht Straßen, Brücken, Hausgärten und schon verplante Flächen samt einem Rand ab.
+func _fitted(outlines: Array[PackedVector2Array], margin: float = 0.0) -> Array[PackedVector2Array]:
+	var parts: Array[PackedVector2Array] = outlines
+	var area: Rect2 = Rect2()
+	for outline: PackedVector2Array in outlines:
+		var bounds: Rect2 = RoadCorridors.bounds_of(outline)
+		area = area.merge(bounds) if area.has_area() else bounds
+	for index: PolygonIndex in [roads, bridges, waters, placed] as Array[PolygonIndex]:
+		for number: int in index.near(area.grow(margin)):
+			parts = OutlineCutter.without_grown(parts, index.outlines[number], margin)
+	for number: int in houses.near(area.grow(_HOUSE_GAP + margin)):
+		if _buildings[houses.tags[number]].kind in WorldTypes.DWELLINGS:
+			parts = OutlineCutter.without_grown(parts, houses.outlines[number], _HOUSE_GAP + margin)
+	return parts
+
+
+## Schließt schmale Zwickel zwischen Hof und Straße. Dort stünde sonst ein Grassplitter mit
+## Bordstein, den niemand mähen könnte.
+func _with_wedges(parts: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+	const RIM: float = 4.0
+	const OVERLAP: float = 0.05
+	# Das größte Stück greift zuerst zu; die kleineren rechnen mit dem, was es schon hat.
+	var result: Array[PackedVector2Array] = OutlineCutter.without_crumbs(parts, _SMALLEST_AREA)
+	for number: int in result.size():
+		var part: PackedVector2Array = result[number]
+		# Freie Fläche rund um das Stück und davon alles, was von jedem Rand weit genug entfernt ist.
+		var free: Array[PackedVector2Array] = OutlineCutter.outers(
+			Geometry2D.offset_polygon(part, RIM, Geometry2D.JOIN_MITER)
+		)
+		var core: Array[PackedVector2Array] = free
+		for other: PackedVector2Array in result:
+			free = OutlineCutter.without(free, other)
+			core = OutlineCutter.without_grown(core, other, _WEDGE)
+		free = _fitted(free)
+		# Was der Kern beim Zurückwachsen nicht erreicht, ist schmal.
+		for wide: PackedVector2Array in _fitted(core, _WEDGE):
+			free = OutlineCutter.without_grown(free, wide, _WEDGE + _HAIR)
+		for wedge: PackedVector2Array in free.filter(_is_wedge):
+			for grown: PackedVector2Array in Geometry2D.offset_polygon(wedge, OVERLAP):
+				if not Geometry2D.intersect_polygons(grown, part).is_empty():
+					result[number] = OutlineCutter.joined(result[number], grown)
 	return result
 
 
-func _store(site: Site, outline: PackedVector2Array, least: float) -> void:
-	var tidy: PackedVector2Array = _tidied(outline)
+static func _is_wedge(outline: PackedVector2Array) -> bool:
+	const SPECK: float = 0.02
+	var surface: float = Polygons.area(outline)
+	var rim: float = 0.0
+	for index: int in outline.size():
+		rim += outline[index - 1].distance_to(outline[index])
+	return surface > SPECK and (surface < _LARGEST_WEDGE or surface * 2.0 / rim < _THIN_STRIP)
+
+
+func _store(site: YardSiteFinder.Site, outline: PackedVector2Array, least: float) -> void:
+	var tidy: PackedVector2Array = OutlineCutter.tidied(outline)
 	if tidy.size() < 3 or Polygons.triangulate(tidy).is_empty():
 		return
 	if not Polygons.is_clockwise(tidy):
@@ -354,63 +204,8 @@ func _is_enclosed(outline: PackedVector2Array) -> bool:
 	return open < total * 0.2
 
 
-## Entfernt fast doppelte Punkte und solche auf gerader Strecke. Auch über viele Punkte hinweg
-## weicht der Umriss nie weiter als die Toleranz ab.
-static func _tidied(outline: PackedVector2Array) -> PackedVector2Array:
-	const TOLERANCE: float = 0.015
-	var result: PackedVector2Array = []
-	var skipped: PackedVector2Array = []
-	var count: int = outline.size()
-	for index: int in count:
-		var before: Vector2 = result[-1] if not result.is_empty() else outline[index - 1]
-		var here: Vector2 = outline[index]
-		if here.distance_to(before) < 0.08:
-			continue
-		skipped.append(here)
-		var along: Vector2 = (outline[(index + 1) % count] - before).normalized()
-		for point: Vector2 in skipped:
-			if absf((point - before).cross(along)) > TOLERANCE:
-				result.append(here)
-				skipped.clear()
-				break
-	return result
-
-
-## Zieht [param cut] von allen Stücken ab. Entstünde ein Loch, wird das Stück vorher geteilt.
-static func _without(
-	parts: Array[PackedVector2Array], cut: PackedVector2Array
-) -> Array[PackedVector2Array]:
-	const LEAST_HOLE: float = 0.5
-	var result: Array[PackedVector2Array] = []
-	var open: Array[PackedVector2Array] = parts.duplicate()
-	while not open.is_empty():
-		var part: PackedVector2Array = open.pop_back()
-		var pieces: Array[PackedVector2Array] = Geometry2D.clip_polygons(part, cut)
-		var center: float = NAN
-		for piece: PackedVector2Array in pieces:
-			if Polygons.is_clockwise(piece) and Polygons.area(piece) > LEAST_HOLE:
-				center = RoadCorridors.bounds_of(piece).get_center().x
-		if is_nan(center):
-			result.append_array(_outers(pieces))
-		else:
-			open.append_array(_halved(part, center))
-	return result
-
-
-static func _halved(outline: PackedVector2Array, x: float) -> Array[PackedVector2Array]:
-	var box: Rect2 = RoadCorridors.bounds_of(outline).grow(1.0)
-	var result: Array[PackedVector2Array] = []
-	for side: Vector2 in [Vector2(box.position.x, x), Vector2(x, box.end.x)] as Array[Vector2]:
-		var half: PackedVector2Array = [
-			Vector2(side.x, box.position.y), Vector2(side.y, box.position.y),
-			Vector2(side.y, box.end.y), Vector2(side.x, box.end.y)
-		]
-		result.append_array(_outers(Geometry2D.intersect_polygons(outline, half)))
-	return result
-
-
 ## Verbindet eine abseits gelegene Fläche mit der nächsten erreichbaren Straße.
-func _with_entry(site: Site) -> Array[PackedVector2Array]:
+func _with_entry(site: YardSiteFinder.Site) -> Array[PackedVector2Array]:
 	const TOUCHING: float = 0.4
 	var result: Array[PackedVector2Array] = [site.outline]
 	var is_foot: bool = site.kind == WorldTypes.YardKind.PUBLIC
@@ -420,7 +215,7 @@ func _with_entry(site: Site) -> Array[PackedVector2Array]:
 	for number: int in roads.near(RoadCorridors.bounds_of(site.outline).grow(_ENTRY_REACH)):
 		if roads.tags[number] == Way.PATH and not is_foot:
 			continue
-		var pair: PackedVector2Array = PlotPlanner.closest_points(site.outline, roads.outlines[number])
+		var pair: PackedVector2Array = Polygons.closest_points(site.outline, roads.outlines[number])
 		var distance: float = pair[0].distance_to(pair[1])
 		if (
 			distance < TOUCHING
@@ -437,7 +232,7 @@ func _with_entry(site: Site) -> Array[PackedVector2Array]:
 	var side: Vector2 = ahead.orthogonal() * (1.4 if is_foot else 3.3)
 	var start: Vector2 = from - ahead * 4.0
 	var end: Vector2 = to + ahead * 0.8
-	return _outers(Geometry2D.merge_polygons(
+	return OutlineCutter.outers(Geometry2D.merge_polygons(
 		site.outline, PackedVector2Array([start - side, start + side, end + side, end - side])
 	))
 

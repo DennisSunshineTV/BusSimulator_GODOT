@@ -17,10 +17,12 @@ const _HALF_CAR: float = 0.95
 var _world: WorldData
 var _index: WorldIndex
 var _plots: PlotIndex
+var _bounds: Rect2
 
 
 func _init(world: WorldData, index: WorldIndex, plots: PlotIndex) -> void:
 	_world = world
+	_bounds = world.bounds()
 	_index = index
 	_plots = plots
 
@@ -35,7 +37,10 @@ func place(tile: Vector2i) -> Array[CarSpot]:
 	for number: int in streets:
 		if _allows_parking(number):
 			_park_along(spots, number, tile)
-	return spots
+	# Höfe am Rand reichen über das Spielgebiet hinaus.
+	return spots.filter(func(spot: CarSpot) -> bool:
+		return _bounds.has_point(Vector2(spot.place.origin.x, spot.place.origin.z))
+	)
 
 
 func _park_on_plots(spots: Array[CarSpot], tile: Vector2i) -> void:
@@ -77,10 +82,19 @@ func _park_in_yards(spots: Array[CarSpot], tile: Vector2i) -> void:
 				var is_reversed: bool = random.randf() < 0.2
 				var at: Vector2 = row.center_of(bay) + row.along * random.randf_range(-PLAY.x, PLAY.x)
 				at += row.inward * random.randf_range(-PLAY.y, PLAY.y) * (0.3 if row.is_parallel else 1.0)
-				if not is_used or not area.has_point(row.center_of(bay)):
+				if not is_used or not area.has_point(row.center_of(bay)) or _is_obstructed(at, tile):
 					continue
 				var heading: Vector2 = row.along if row.is_parallel else row.inward
 				spots.append(CarSpot.on_ground(at, -heading if is_reversed else heading, look, level.deck_height_at))
+
+
+## Ob auf dem Stellplatz etwas anderes steht, etwa Glascontainer.
+func _is_obstructed(spot: Vector2, tile: Vector2i) -> bool:
+	const ROOM: float = 3.4
+	for number: int in _index.fixtures.get(tile, PackedInt32Array()) as PackedInt32Array:
+		if spot.distance_to(Vector2(_world.fixtures[number].x, _world.fixtures[number].y)) < ROOM:
+			return true
+	return false
 
 
 ## Nur ruhige Wohnstraßen ohne Buslinie.
@@ -148,7 +162,7 @@ func _is_blocked(at: Vector2, entries: Array[Vector3]) -> bool:
 			return true
 	for point: WorldPoint in WorldIndex.items(_index.points, WorldStreamer.tile_of(at)):
 		if (
-			point.kind == WorldTypes.PointKind.CROSSING
+			point.kind in [WorldTypes.PointKind.CROSSING, WorldTypes.PointKind.CLOSURE]
 			and at.distance_to(Vector2(point.position.x, point.position.z)) < REACH
 		):
 			return true

@@ -11,6 +11,8 @@ const _UNSEEN_DISTANCE: float = 45.0
 ## Vor dem Halt meldet sich der erste Aussteigende.
 const _REQUEST_DISTANCE: float = 260.0
 const _DOORWAY: float = 0.62
+## Gewicht eines Fahrgasts mit Gepäck in kg.
+const _WEIGHT: float = 75.0
 
 var cabin: Cabin
 var _service: LineService
@@ -47,6 +49,18 @@ static func create(service: LineService, world: WorldData, index: WorldIndex, st
 	))
 	passengers._plan_stop(0)
 	return passengers
+
+
+## Wer mitfährt, hängt im Szenenbaum am Bus und bliebe dort sonst als starre Figur sitzen.
+func _exit_tree() -> void:
+	for passenger: Passenger in _list:
+		if is_instance_valid(passenger.person):
+			passenger.remove()
+	_list.clear()
+	var loads: PackedFloat32Array = []
+	loads.resize(cabin.bus.sections.size())
+	cabin.bus.set_payload(loads)
+	cabin.bus.equipment.door_blocked.fill(false)
 
 
 ## Alle für den Beginn der Fahrt stehen an ihrem Platz.
@@ -87,13 +101,16 @@ func _process(delta: float) -> void:
 	if _service.phase != LineService.Phase.FINISHED:
 		_run_stop(delta)
 	_block_doors()
+	_weigh()
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	var acceleration: Vector2 = _service.monitor.acceleration
+	var walkers: Array[Passenger] = AisleManners.walkers_in(_list)
 	for index: int in range(_list.size() - 1, -1, -1):
 		var passenger: Passenger = _list[index]
-		passenger.give_way(_is_way_blocked(passenger), delta)
+		passenger.give_way(AisleManners.is_blocked(passenger, _list), delta)
 		passenger.update(delta)
 		passenger.sway(acceleration)
+		passenger.step_aside(AisleManners.sidestep(passenger, _list, walkers), delta)
 		var distance: float = 0.0
 		var is_seen: bool = true
 		if camera != null:
@@ -170,7 +187,13 @@ func _run_stop(delta: float) -> void:
 	if not waiting.is_empty():
 		_boarding.call_up(waiting, area)
 	_boarding.update(not Alighting.uses_door(leavers, 0))
-	_service.is_exchange_done = leavers.is_empty() and _boarding.is_done()
+	_service.is_exchange_done = leavers.is_empty() and _boarding.is_done() and not _is_expecting(next)
+
+
+## Ob an einem Halt noch jemand fehlt, weil sein Mensch erst entsteht. Auf langsamen Rechnern führe
+## der Bus ihm sonst davon.
+func _is_expecting(stop: int) -> bool:
+	return _expected.any(func(rider: Rider) -> bool: return rider.from == stop)
 
 
 ## Manche melden sich früh, andere erst kurz vor dem Halt.
@@ -221,24 +244,14 @@ func _block_doors() -> void:
 		)
 
 
-## Ob im Bus ein anderer dicht vor ihm steht. Wer später kam, wartet.
-func _is_way_blocked(passenger: Passenger) -> bool:
-	const GAP: float = 0.58
-	if not passenger.walker.is_walking() or not passenger.person.is_inside:
-		return false
-	var heading: Vector3 = passenger.walker.heading()
-	for other: Passenger in _list:
-		if other == passenger or other.person.get_parent() != passenger.person.get_parent():
-			continue
-		if other.stage in [Passenger.Stage.RIDING, Passenger.Stage.SITTING_DOWN, Passenger.Stage.WAITING, Passenger.Stage.AWAY]:
-			continue
-		var away: Vector3 = other.person.position - passenger.person.position
-		if away.length_squared() > GAP * GAP or away.dot(heading) < 0.2:
-			continue
-		var is_facing: bool = other.walker.is_walking() and away.dot(other.walker.heading()) < -0.2
-		if not is_facing or _list.find(other) < _list.find(passenger):
-			return true
-	return false
+## Ein voller Bus fährt träger als ein leerer.
+func _weigh() -> void:
+	var loads: PackedFloat32Array = []
+	loads.resize(_service.bus.sections.size())
+	for passenger: Passenger in _list:
+		if passenger.is_aboard():
+			loads[passenger.current_section()] += _WEIGHT
+	_service.bus.set_payload(loads)
 
 
 func _is_over(passenger: Passenger, distance: float, is_seen: bool) -> bool:

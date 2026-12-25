@@ -92,6 +92,14 @@ func main() -> RoadGeometry:
 	return best
 
 
+## Ob sich hier nur Autobahnen und ihre Rampen treffen.
+func is_on_motorway() -> bool:
+	for arm: Arm in arms:
+		if arm.geometry.segment.road_class > WorldTypes.RoadClass.LINK:
+			return false
+	return not arms.is_empty()
+
+
 ## Nummern der beiden Arme, zwischen denen die Hauptstraße hindurchführt; leer, wo sich
 ## gleichrangige Straßen kreuzen.
 func through() -> PackedInt32Array:

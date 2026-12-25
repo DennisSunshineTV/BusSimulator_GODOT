@@ -4,12 +4,19 @@ extends RefCounted
 ## nach +x und ist [constant LENGTH] lang und [constant HEIGHT] hoch; die Farbe kommt vom Exemplar.
 
 const LENGTH: float = 2.2
+## So viele Pfosten stehen in einer Reihe aus [method add_post_row] höchstens.
+const ROW: int = 4
 const HEIGHT: float = 0.9
 const PICKET_HEADS: int = 3
 
 const _WHITE: Color = Color.WHITE
 
-var canvas: PlotCanvas = PlotCanvas.new(Vector3.ZERO)
+var canvas: PlotCanvas
+
+
+## [param is_coarse]: schlichte Fassung für die Ferne, samt dem Pfosten am Anfang des Felds.
+func _init(is_coarse: bool) -> void:
+	canvas = PlotCanvas.new(Vector3.ZERO, is_coarse)
 
 
 ## Verschiebt die Brettertextur so, dass eine Latte innerhalb eines Bretts liegt.
@@ -21,6 +28,7 @@ static func board(number: int) -> float:
 ## Lattenzaun mit spitzen, runden oder flachen Köpfen.
 func add_pickets(head: int) -> void:
 	const PITCH: float = 0.1375
+	_add_far_post(0.045, HEIGHT * 1.07)
 	for share: float in [0.2, 0.78] as Array[float]:
 		canvas.beam(
 			Vector3(0.0, HEIGHT * share, -0.03), Vector3(LENGTH, HEIGHT * share, -0.03), Vector3.BACK,
@@ -55,6 +63,11 @@ func _add_picket(x: float, head: int, number: int) -> void:
 ## Flache Platte: Vorder- und Rückseite sowie alle Kanten außer der untersten.
 func _add_plate(x: float, half_depth: float, shape: PackedVector2Array, color: Color) -> void:
 	var target: SurfaceBuilder = canvas.solid
+	if canvas.is_coarse:
+		shape = [
+			Vector2(shape[0].x, 0.0), Vector2(shape[0].x, HEIGHT * 0.96), Vector2(shape[-1].x, HEIGHT * 0.96),
+			Vector2(shape[-1].x, 0.0)
+		]
 	var count: int = shape.size()
 	for face: float in [1.0, -1.0] as Array[float]:
 		var first: int = target.vertices.size()
@@ -68,6 +81,8 @@ func _add_plate(x: float, half_depth: float, shape: PackedVector2Array, color: C
 				target.add_triangle(first, first + corner, first + corner + 1)
 			else:
 				target.add_triangle(first, first + corner + 1, first + corner)
+	if canvas.is_coarse:
+		return
 	for corner: int in count - 1:
 		var from: Vector3 = Vector3(x + shape[corner].x, shape[corner].y, 0.0)
 		var to: Vector3 = Vector3(x + shape[corner + 1].x, shape[corner + 1].y, 0.0)
@@ -81,22 +96,27 @@ func _add_plate(x: float, half_depth: float, shape: PackedVector2Array, color: C
 ## Metallzaun aus dünnen Stäben, schlicht oder mit überstehenden Spitzen.
 func add_bars(is_ornate: bool) -> void:
 	const PITCH: float = 0.1158
+	const RADIUS: float = 0.0075
+	_add_far_post(0.025, HEIGHT * 1.05)
 	var rail_top: float = HEIGHT - (0.14 if is_ornate else 0.03)
 	for height: float in [0.04, rail_top] as Array[float]:
 		canvas.painted_box(
 			Vector3(LENGTH * 0.5, height, 0.0),
 			Basis.from_scale(Vector3(LENGTH * 0.5, 0.012, 0.018)), _WHITE
 		)
-	var count: int = roundi(LENGTH / PITCH)
+	# In der Ferne steht ein doppelt so breiter Stab für zwei.
+	var merged: int = 2 if canvas.is_coarse else 1
+	var count: int = floori(roundi(LENGTH / PITCH) / float(merged))
 	for number: int in count:
 		var x: float = (number + 0.5) * LENGTH / count
 		var top: float = HEIGHT - (0.06 if number % 2 == 1 else 0.0) if is_ornate else rail_top
-		canvas.paint.add_tube(Vector3(x, 0.0, 0.0), Vector3(x, top, 0.0), 0.0075, 0.0075, 4, _WHITE)
+		canvas.tube(Vector3(x, 0.0, 0.0), Vector3(x, top, 0.0), RADIUS * merged, 4, _WHITE)
 
 
 ## Sichtschutz aus liegenden oder stehenden Brettern.
 func add_screen(is_lying: bool) -> void:
 	const FOOT: float = 0.04
+	_add_far_post(0.045, HEIGHT * 1.02)
 	for face: float in [1.0, -1.0] as Array[float]:
 		var from: Vector3 = Vector3(0.0 if face > 0.0 else LENGTH, 0.0, 0.018 * face)
 		var to: Vector3 = Vector3(LENGTH if face > 0.0 else 0.0, 0.0, 0.018 * face)
@@ -128,3 +148,17 @@ func add_steel_post() -> void:
 
 func add_round_post() -> void:
 	canvas.tube(Vector3.ZERO, Vector3.UP, 0.021, 6, _WHITE)
+
+
+## Mehrere runde Pfosten im Abstand [constant LENGTH] auf einmal, nur für die Ferne.
+func add_post_row(count: int) -> void:
+	for number: int in count:
+		var foot: Vector3 = Vector3(number * LENGTH, 0.0, 0.0)
+		canvas.tube(foot, foot + Vector3.UP, 0.021, 6, _WHITE)
+
+
+func _add_far_post(half: float, top: float) -> void:
+	if canvas.is_coarse:
+		canvas.painted_box(
+			Vector3(0.0, top * 0.5, 0.0), Basis.from_scale(Vector3(half, top * 0.5, half)), _WHITE
+		)

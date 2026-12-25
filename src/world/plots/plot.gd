@@ -47,6 +47,19 @@ class Border:
 	## Ob das Ende frei steht und einen Pfeiler oder Pfosten bekommt.
 	var ends_from: bool = false
 	var ends_to: bool = false
+	## Ebene, in der ein Drahtzaun steht. Ohne sie folgt er dem Gelände.
+	var plane: Plane = Plane()
+
+	## Fußpunkt eines Pfostens.
+	func foot(place: Vector2, ground: GroundLevel) -> Vector3:
+		if plane.normal.y == 0.0:
+			return ground.at(place)
+		var rest: float = plane.d - plane.normal.x * place.x - plane.normal.z * place.y
+		return Vector3(place.x, rest / plane.normal.y, place.y)
+
+	## So weit liegt der Boden unter dem Fußpunkt.
+	func drop(place: Vector2, ground: GroundLevel) -> float:
+		return maxf(foot(place, ground).y - ground.height_at(place), 0.0)
 
 
 class Gate:

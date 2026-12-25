@@ -13,5 +13,5 @@ void vertex() {
 }
 
 void fragment() {
-	COLOR = vec4(tint.rgb, tint.a * in_window(place));
+	COLOR *= vec4(tint.rgb, tint.a * in_window(place));
 }

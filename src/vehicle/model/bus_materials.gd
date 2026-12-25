@@ -89,7 +89,8 @@ func show_wipers(wipers: WiperDrive, rate: float, speed: float) -> void:
 
 ## Bildschirme und Anzeigen dunkeln nachts ab, sonst blenden sie.
 func set_screen_level(level: float) -> void:
-	(of(PartSet.CLUSTER) as StandardMaterial3D).emission_energy_multiplier = 1.1 * level
+	for id: StringName in [PartSet.CLUSTER, PartSet.SCREEN] as Array[StringName]:
+		(of(id) as StandardMaterial3D).emission_energy_multiplier = 1.1 * level
 	(of(PartSet.DISPLAY) as ShaderMaterial).set_shader_parameter(&"glow", 2.6 * level)
 	# Bei Dunkelheit leuchten die Schaltersymbole.
 	(of(PartSet.SYMBOL_LIT) as ShaderMaterial).set_shader_parameter(&"glow", 0.12 * (1.0 - level))
@@ -167,20 +168,21 @@ func _create(spec: BusSpec) -> void:
 		lamp.set_shader_parameter(&"light", _LAMPS[id][1])
 	var display: ShaderMaterial = _shader(PartSet.DISPLAY, preload("res://src/vehicle/model/led_display.gdshader"))
 	display.set_shader_parameter(&"dots", Vector2(BusDisplay.DOTS))
-	var cluster: StandardMaterial3D = _plain(PartSet.CLUSTER, 0.25, 0.0)
-	cluster.emission_enabled = true
-	cluster.emission = Color.BLACK
-	cluster.vertex_color_use_as_albedo = false
-	cluster.albedo_color = Color(0.01, 0.01, 0.012)
+	for id: StringName in [PartSet.CLUSTER, PartSet.SCREEN] as Array[StringName]:
+		var screen: StandardMaterial3D = _plain(id, 0.25, 0.0)
+		screen.emission_enabled = true
+		screen.emission = Color.BLACK
+		screen.vertex_color_use_as_albedo = false
+		screen.albedo_color = Color(0.01, 0.01, 0.012)
 
 
-## Verknüpft den Bildschirm des Armaturenbretts.
-func set_cluster(texture: Texture2D) -> void:
-	var cluster: StandardMaterial3D = of(PartSet.CLUSTER) as StandardMaterial3D
-	cluster.emission = Color.WHITE
-	cluster.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-	cluster.emission_texture = texture
-	cluster.emission_energy_multiplier = 1.1
+## Verknüpft einen Bildschirm mit seinem Bild.
+func set_screen(id: StringName, texture: Texture2D) -> void:
+	var screen: StandardMaterial3D = of(id) as StandardMaterial3D
+	screen.emission = Color.WHITE
+	screen.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	screen.emission_texture = texture
+	screen.emission_energy_multiplier = 1.1
 
 
 func _shader(id: StringName, shader: Shader) -> ShaderMaterial:

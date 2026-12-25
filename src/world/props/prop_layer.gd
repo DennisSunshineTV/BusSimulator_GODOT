@@ -1,12 +1,12 @@
 class_name PropLayer
 extends TileLayer
 ## Straßenausstattung: Laternen, Schilder, Haltestellen, Bänke, Leitpfosten,
-## Schutzplanken, Fußgängerüberwege, Zäune und Mauern.
+## Schutzplanken, Fußgängerüberwege, Sperren, Zäune und Mauern.
 
 
 class Content:
 	extends RefCounted
-	var mesh: ArrayMesh = ArrayMesh.new()
+	var mesh: TileMesh = TileMesh.new()
 	var labels: Array[LabelSpec] = []
 	var lamps: PackedVector3Array = []
 	var shelter_lamps: PackedVector3Array = []
@@ -63,10 +63,10 @@ class Site:
 const _WHITE: Color = Color(0.86, 0.86, 0.84)
 const _BLACK: Color = Color(0.05, 0.05, 0.05)
 const _LAMP_GRAY: Color = Color(0.42, 0.46, 0.45)
+const _LAMP_HEIGHT: float = 5.2
 const _TIMBER: Color = Color(0.42, 0.29, 0.17)
 const MARKING: Color = Color(0.8, 0.8, 0.77)
 const _DELINEATOR_SPACING: float = 50.0
-const _RAIL_POST_SPACING: float = 4.0
 
 var _world: WorldData
 var _index: WorldIndex
@@ -109,23 +109,21 @@ func build_site(tile: Vector2i) -> Site:
 func build(tile: Vector2i) -> Variant:
 	var site: Site = build_site(tile)
 	var content: Content = Content.new()
-	site.paint.append_to(content.mesh, _materials.paint)
-	site.markings.append_to(content.mesh, _materials.paint)
-	site.metal.append_to(content.mesh, _materials.metal)
-	site.glass.append_to(content.mesh, _materials.glass)
-	site.lens.append_to(content.mesh, _materials.lamp_lens)
+	content.mesh.add_raised(site.paint, _materials.paint)
+	content.mesh.add_raised(site.metal, _materials.metal)
+	content.mesh.add_raised(site.stone, _materials.facade)
+	content.mesh.add_flat(site.markings, _materials.paint)
+	content.mesh.add_flat(site.glass, _materials.glass)
+	content.mesh.add_flat(site.lens, _materials.lamp_lens)
 	content.lamps = site.lamps
 	content.shelter_lamps = site.shelter_lamps
-	site.stone.append_to(content.mesh, _materials.facade)
 	content.labels = site.signs.labels
-	return content if content.mesh.get_surface_count() > 0 else null
+	return content if not content.mesh.is_empty() else null
 
 
 func instantiate(data: Variant) -> Node3D:
 	var content: Content = data
-	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = content.mesh
-	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	var node: Node3D = content.mesh.instantiate()
 	for spec: LabelSpec in content.labels:
 		var label: Label3D = spec.instantiate()
 		node.add_child(label)
@@ -152,6 +150,10 @@ func _add_points(site: Site, tile: Vector2i) -> void:
 			WorldTypes.PointKind.CROSSING:
 				if point.text in ["uncontrolled", "zebra", "marked"]:
 					_add_zebra(site, point)
+			WorldTypes.PointKind.CLOSURE:
+				var spot: RoadSpot = _index.road_spot(Vector2(point.position.x, point.position.z), 1.0)
+				if spot != null:
+					ClosureMesher.new(site, spot, point.facing).build()
 			WorldTypes.PointKind.GIVE_WAY, WorldTypes.PointKind.STOP_SIGN, \
 			WorldTypes.PointKind.PRIORITY, WorldTypes.PointKind.SPEED_LIMIT, \
 			WorldTypes.PointKind.SPEED_END, WorldTypes.PointKind.CITY_LIMIT, \
@@ -162,17 +164,21 @@ func _add_points(site: Site, tile: Vector2i) -> void:
 					last_name_place = point.position
 
 
+## Wo der Kopf einer Laterne sitzt, deren Mast bei [param foot] steht.
+static func lamp_head(foot: Vector3, facing: Vector2) -> Vector3:
+	return foot + Vector3(facing.x, 0.0, facing.y) * 0.67 + Vector3.UP * (_LAMP_HEIGHT + 0.16)
+
+
 func _add_lamp(site: Site, foot: Vector3, facing: Vector2) -> void:
-	const HEIGHT: float = 5.2
 	var out: Vector3 = Vector3(facing.x, 0.0, facing.y)
 	var side: Vector3 = Vector3.UP.cross(out)
 	var base: Vector3 = foot - site.origin
-	var top: Vector3 = base + Vector3.UP * HEIGHT
+	var top: Vector3 = base + Vector3.UP * _LAMP_HEIGHT
 	site.paint.add_tube(base, base + Vector3.UP * 1.1, 0.075, 0.07, 8, _LAMP_GRAY)
 	site.paint.add_tube(base + Vector3.UP * 1.1, top, 0.055, 0.04, 8, _LAMP_GRAY)
 	var elbow: Vector3 = top + out * 0.35 + Vector3.UP * 0.16
 	site.paint.add_tube(top, elbow, 0.036, 0.032, 6, _LAMP_GRAY)
-	var head: Vector3 = elbow + out * 0.32 + site.origin
+	var head: Vector3 = lamp_head(foot, facing)
 	site.box(site.paint, head, Basis(side * 0.13, Vector3.UP * 0.04, out * 0.33), _LAMP_GRAY)
 	site.box(
 		site.lens, head + Vector3.DOWN * 0.042, Basis(side * 0.09, Vector3.UP * 0.006, out * 0.25),
@@ -220,30 +226,18 @@ func _add_zebra(site: Site, point: WorldPoint) -> void:
 
 
 func _add_roadside(site: Site, geometry: RoadGeometry, from: int, to: int) -> void:
-	var segment: RoadSegment = geometry.segment
-	var is_motorway: bool = segment.road_class == WorldTypes.RoadClass.MOTORWAY
-	var is_rural: bool = segment.road_class <= WorldTypes.RoadClass.MINOR and not segment.in_town
-	if not is_rural:
+	if not GuardRail.is_rural(geometry.segment):
 		return
+	var rail: GuardRail = GuardRail.new(geometry, _world, _index)
 	var start: float = geometry.distances[from]
 	var end: float = geometry.distances[to]
 	for side: float in [-1.0, 1.0] as Array[float]:
 		var next: float = (floorf(start / _DELINEATOR_SPACING) + 0.5) * _DELINEATOR_SPACING
 		while next < end:
-			if next >= start and not segment.bridge and not _is_paved_beside(geometry, next, side):
+			if next >= start and not geometry.segment.bridge and not rail.is_paved_beside(next, side):
 				_add_delineator(site, geometry, next, side)
 			next += _DELINEATOR_SPACING
-		if segment.bridge:
-			continue
-		for step: int in range(from + 1, to + 1):
-			var middle: float = (geometry.distances[step - 1] + geometry.distances[step]) * 0.5
-			# Vor Bussteigen und Gehwegen stünde sie den Leuten im Weg.
-			if _needs_rail(geometry, middle, side, is_motorway) and not (
-				[geometry.distances[step - 1], middle, geometry.distances[step]].any(
-					func(at: float) -> bool: return _is_paved_beside(geometry, at, side)
-				)
-			):
-				_add_rail(site, geometry, step, side)
+	rail.add(site.metal, site.origin, from, to)
 
 
 ## Leitpfosten (Zeichen 620): links zwei runde, rechts ein eckiger Rückstrahler.
@@ -266,52 +260,6 @@ func _add_delineator(site: Site, geometry: RoadGeometry, distance: float, side: 
 		site.paint, foot + Vector3.UP * 0.94, Basis(right * 0.022, Vector3.UP * 0.075, -ahead * 0.05),
 		Color(0.95, 0.94, 0.9)
 	)
-
-
-## Ob neben der Fahrbahn ein Warteplatz oder Gehweg liegt.
-func _is_paved_beside(geometry: RoadGeometry, distance: float, side: float) -> bool:
-	var edge: Vector3 = geometry.sample(distance, side * (geometry.half_at(distance) + 0.75))
-	var spot: RoadSpot = _index.road_spot(Vector2(edge.x, edge.z), 9.0)
-	return (
-		spot != null and absf(spot.offset) > spot.half()
-		and not is_nan(spot.standing_height(_index.kerb_plan(WorldStreamer.tile_of(Vector2(edge.x, edge.z)))))
-	)
-
-
-## Schutzplanken an der Autobahn und wo die Böschung steil abfällt.
-func _needs_rail(geometry: RoadGeometry, distance: float, side: float, is_motorway: bool) -> bool:
-	if is_motorway and side < 0.0:
-		return true
-	var half: float = geometry.half_at(distance)
-	var edge: Vector3 = geometry.sample(distance, side * half)
-	var beyond: Vector3 = geometry.sample(distance, side * (half + 7.0))
-	return edge.y - _world.height_at(Vector2(beyond.x, beyond.z)) > (1.6 if is_motorway else 2.6)
-
-
-func _add_rail(site: Site, geometry: RoadGeometry, step: int, side: float) -> void:
-	const GAP: float = 0.5
-	var from: float = geometry.distances[step - 1]
-	var to: float = geometry.distances[step]
-	var a: Vector3 = geometry.sample(from, side * (geometry.halves[step - 1] + GAP)) - site.origin
-	var b: Vector3 = geometry.sample(to, side * (geometry.halves[step] + GAP)) - site.origin
-	var toward: Vector3 = (geometry.sample(from, 0.0) - geometry.sample(from, side)).normalized()
-	# Doppelwelle: vier schräge Bahnen übereinander.
-	var profile: PackedVector2Array = [
-		Vector2(0.0, 0.75), Vector2(0.08, 0.69), Vector2(0.08, 0.63), Vector2(0.01, 0.59),
-		Vector2(0.08, 0.55), Vector2(0.08, 0.49), Vector2(0.0, 0.43)
-	]
-	for strip: int in profile.size() - 1:
-		var high: Vector3 = toward * profile[strip].x + Vector3.UP * profile[strip].y
-		var low: Vector3 = toward * profile[strip + 1].x + Vector3.UP * profile[strip + 1].y
-		site.metal.add_quad(a + high, b + high, b + low, a + low, Rect2(0.0, 0.0, 1.0, 1.0))
-		site.metal.add_quad(b + high, a + high, a + low, b + low, Rect2(0.0, 0.0, 1.0, 1.0))
-	var next: float = ceilf(from / _RAIL_POST_SPACING) * _RAIL_POST_SPACING
-	while next < to:
-		var foot: Vector3 = geometry.sample(next, side * (geometry.half_at(next) + GAP)) - site.origin
-		site.metal.add_tube(
-			foot + Vector3.DOWN * 0.7 - toward * 0.05, foot + Vector3.UP * 0.72 - toward * 0.05, 0.05, 0.05, 4
-		)
-		next += _RAIL_POST_SPACING
 
 
 func _add_boundary(site: Site, line: LinearFeature, step: int) -> void:

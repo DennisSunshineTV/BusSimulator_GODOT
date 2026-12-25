@@ -2,28 +2,23 @@ class_name BusPage
 extends MenuPage
 ## Bus mit Beschreibung und Datenblatt.
 
-var _cards: Array[ChoiceCard] = []
+var _cards: Dictionary[BusSpec.Id, BusCard] = {}
 var _values: Dictionary[String, Label] = {}
 var _description: Label
 
 
 func _init() -> void:
-	super("Bus", 470.0)
+	super("Bus", 520.0)
 	var group: ButtonGroup = ButtonGroup.new()
 	var list: VBoxContainer = VBoxContainer.new()
 	list.add_theme_constant_override("separation", 8)
 	add_child(list)
-	for spec: BusSpec in BusSpec.all():
-		var card: ChoiceCard = ChoiceCard.create("")
+	for type: BusSpec in BusSpec.types():
+		var card: BusCard = BusCard.new(BusSpec.versions_of(type.id))
 		card.button_group = group
-		card.has_arrow = false
-		card.custom_minimum_size.y = 80.0
-		card.show_choice(spec.display_name, summary_of(spec))
-		card.pressed.connect(choose.bind(spec.id))
-		# Mit Gamepad und Pfeiltasten wechselt der Bus schon beim Durchgehen.
-		card.focus_entered.connect(choose.bind(spec.id))
+		card.chosen.connect(choose)
 		list.add_child(card)
-		_cards.append(card)
+		_cards[type.id] = card
 	_description = UiStyle.label("", 17)
 	_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_description)
@@ -32,9 +27,15 @@ func _init() -> void:
 
 ## Länge, Türen und Plätze in einer Zeile.
 static func summary_of(spec: BusSpec) -> String:
-	return "%s m   ·   %d Türen   ·   %d Plätze" % [
-		_number(spec.length, 1), spec.doors.size(), spec.seats + spec.standing,
-	]
+	return "%s   ·   %d Türen   ·   %s" % [length_of(spec), spec.doors.size(), places_of(spec)]
+
+
+static func length_of(spec: BusSpec) -> String:
+	return _number(spec.length, 1) + " m"
+
+
+static func places_of(spec: BusSpec) -> String:
+	return "%d Plätze" % (spec.seats + spec.standing)
 
 
 func _add_data_sheet() -> void:
@@ -64,8 +65,8 @@ func choose(which: BusSpec.Id) -> void:
 
 
 func refresh() -> void:
-	_cards[GameSession.bus].button_pressed = true
 	var spec: BusSpec = BusSpec.create(GameSession.bus)
+	_cards[spec.type].select(spec.id)
 	_description.text = spec.description
 	_values["Plätze"].text = "%d Sitzplätze" % spec.seats
 	if spec.standing > 0:
@@ -77,4 +78,4 @@ func refresh() -> void:
 
 
 func first_focus() -> Control:
-	return _cards[GameSession.bus]
+	return _cards[BusSpec.create(GameSession.bus).type]

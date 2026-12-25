@@ -8,6 +8,9 @@ extends RefCounted
 signal _batch_finished
 signal _reads_finished
 
+## Bilder einer Oberfläche in der Reihenfolge von [method SurfaceImages.maps].
+enum Map { ALBEDO, NORMAL, ORM }
+
 const PAINT_YELLOW: StringName = &"paint_yellow"
 const CHROME: StringName = &"chrome"
 const RUBBER: StringName = &"rubber"
@@ -192,22 +195,24 @@ func _plain(id: StringName, color: Color, roughness: float) -> StandardMaterial3
 	return material
 
 
-## Fasst Oberflächen gleicher Auflösung zu Texturfeldern zusammen: Farbe, Normalen, ORM.
+## Fasst Oberflächen gleicher Auflösung zu Texturfeldern zusammen, in der Reihenfolge von [enum Map].
 func create_texture_arrays(ids: Array[StringName]) -> Array[Texture2DArray]:
-	var albedo: Array[Image] = []
-	var normal: Array[Image] = []
-	var orm: Array[Image] = []
-	for id: StringName in ids:
-		var images: SurfaceImages = _images[id]
-		albedo.append(images.albedo)
-		normal.append(images.normal)
-		orm.append(images.orm)
 	var result: Array[Texture2DArray] = []
-	for list: Array[Image] in [albedo, normal, orm] as Array[Array]:
-		var texture: Texture2DArray = Texture2DArray.new()
-		texture.create_from_images(list)
-		result.append(texture)
+	for map: Map in Map.values() as Array[Map]:
+		result.append(create_texture_array(ids, map))
 	return result
+
+
+## Ein einzelnes Texturfeld. Nur anlegen, was wirklich gebraucht wird: Godot 4.8 merkt sich beim
+## Hochladen allein die letzte Ebene. Wird ein Feld gleich wieder verworfen, zeigen die Aufträge der
+## übrigen Ebenen auf ein gelöschtes Bild, und der Grafiktreiber stürzt ab.
+func create_texture_array(ids: Array[StringName], map: Map) -> Texture2DArray:
+	var layers: Array[Image] = []
+	for id: StringName in ids:
+		layers.append(_images[id].maps()[map])
+	var texture: Texture2DArray = Texture2DArray.new()
+	texture.create_from_images(layers)
+	return texture
 
 
 ## Mittlere Farbe in linearem Licht.

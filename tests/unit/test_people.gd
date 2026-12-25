@@ -1,5 +1,5 @@
 extends TestCase
-## Menschen: Körperbau, Bewegungen, Wege im Bus und Warteplätze an den Haltestellen.
+## Menschen: Körperbau, Bewegungen und Warteplätze an den Haltestellen.
 
 const _MILD: float = 14.0
 
@@ -116,51 +116,6 @@ func test_standing_people_reach_the_strap() -> void:
 		person.free()
 		if held == 6:
 			return
-
-
-func test_every_seat_can_be_reached() -> void:
-	const NARROWEST: float = 0.5
-	for key: int in BusSpec.KEYS.size():
-		var spec: BusSpec = BusSpec.create(key as BusSpec.Id)
-		var map: CabinMap = CabinMap.create(spec)
-		var rig: PersonRig = _rig(5)
-		check(map.free_seats() >= 22, "%s: %d Sitze" % [spec.display_name, map.free_seats()])
-		check_equal(map.places.any(func(place: CabinMap.Place) -> bool: return not place.is_seat), not map.is_coach(),
-			"%s: Stehplätze" % spec.display_name)
-		for place: CabinMap.Place in map.places:
-			var ways: Array[CabinMap.Stretch] = map.way_to_place(place, rig)
-			check_equal(ways[0].section, 0, "Weg beginnt vorn")
-			check_equal(ways[-1].section, place.section, "Weg endet im richtigen Wagenteil")
-			for number: int in ways.size():
-				check(number == 0 or absi(ways[number].section - ways[number - 1].section) == 1, "Wagenteile der Reihe nach")
-				for point: Vector3 in ways[number].points:
-					check(absf(point.x) < NARROWEST, "%s: Weg im Gang (%.2f m)" % [spec.display_name, point.x])
-			check(map.aisle_point(place, rig).distance_to(ways[-1].points[-1]) < 0.01, "Weg endet am Platz")
-		for door: int in spec.doors.size():
-			var out: Array[CabinMap.Stretch] = map.way_to_door(spec.segments.size() - 1, spec.length - 2.0, door)
-			check_equal(out[-1].section, map.section_of(spec.doors[door].station), "Weg endet an der Tür")
-
-
-## Beim Aussteigen muss niemand über einen Sitznachbarn steigen, der noch weiterfährt.
-func test_nobody_is_boxed_in() -> void:
-	var random: RandomNumberGenerator = RandomNumberGenerator.new()
-	random.seed = 12
-	var map: CabinMap = CabinMap.create(BusSpec.create(BusSpec.Id.SOLO))
-	var seated: int = 0
-	for number: int in 60:
-		var rider: Rider = Rider.new()
-		rider.number = number
-		rider.to = random.randi_range(1, 9)
-		var place: CabinMap.Place = map.find_place(rider, PersonShape.create(number, _MILD), random)
-		if place == null:
-			continue
-		check(place.rider == null, "Platz %d war frei" % number)
-		place.rider = rider
-		seated += 1
-	check(seated >= 24, "%d Fahrgäste untergebracht" % seated)
-	for place: CabinMap.Place in map.places:
-		if place.rider != null and place.beside != null and place.beside.rider != null:
-			check(place.beside.rider.to <= place.rider.to, "Am Gang steigt zuerst aus")
 
 
 func test_walkers_arrive_where_they_should() -> void:

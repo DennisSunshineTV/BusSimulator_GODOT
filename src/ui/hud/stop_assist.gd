@@ -1,5 +1,5 @@
 class_name StopAssist
-extends Control
+extends DrawLayer
 ## Haltehilfe: zeigt den Bus von oben am Bordstein, wie weit es bis zum Haltepunkt ist und wie
 ## groß der Spalt zum Einsteigen wird.
 
@@ -24,7 +24,7 @@ var _door: Vector2 = Vector2.ZERO
 
 
 func _init() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	super()
 	custom_minimum_size = EXTENT
 	modulate.a = 0.0
 
@@ -37,10 +37,11 @@ func _process(delta: float) -> void:
 	var is_wanted: bool = _is_wanted()
 	_opacity = move_toward(_opacity, 1.0 if is_wanted else 0.0, delta * 4.0)
 	modulate.a = _opacity
+	visible = _opacity > 0.0
 	if is_wanted:
 		_door = _service.door_position(_service.next)
-	if _opacity > 0.0:
-		queue_redraw()
+		# Ein halber Bildpunkt längs und quer.
+		show_state([_door.snapped(Vector2(0.5 / _ALONG_SCALE, 0.5 / _ACROSS_SCALE))])
 
 
 func _is_wanted() -> bool:

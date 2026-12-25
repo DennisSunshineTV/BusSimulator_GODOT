@@ -8,9 +8,19 @@ const CONVEX: float = 2.3
 const SLIGHTLY_CONVEX: float = 1.8
 ## Kleinste Auflösung eines Spiegels im Verhältnis zum Außenspiegel.
 const _MINIMUM_SHARE: float = 0.45
+## Gröbere Meshes als im Hauptbild, passend zum kleinen Bild.
+const _LOD_THRESHOLD: float = 4.0
+const _ALWAYS_SEEN: int = (
+	RenderLayers.WORLD | RenderLayers.CAB | RenderLayers.MIRROR | RenderLayers.DISTANT_SHADOW
+)
 const _SHADER: Shader = preload("res://src/vehicle/model/mirror.gdshader")
 
 var is_active: bool = false
+## Ob auch die Innenräume hinter dem Fahrerplatz zu sehen sind.
+var shows_interior: bool = true:
+	set(value):
+		shows_interior = value
+		_camera.cull_mask = _ALWAYS_SEEN | (RenderLayers.INTERIOR if value else 0)
 
 var _size: Vector2
 var _viewport: SubViewport = SubViewport.new()
@@ -36,6 +46,7 @@ func setup(place: Transform3D, size: Vector2, convexity: float, eye: Vector3) ->
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_viewport.positional_shadow_atlas_size = 0
 	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.mesh_lod_threshold = _LOD_THRESHOLD
 	# Unverfälschte Lichtwerte; Tonwerte passt erst das Hauptbild an.
 	_viewport.use_hdr_2d = true
 	add_child(_viewport)

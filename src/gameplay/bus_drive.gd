@@ -5,7 +5,13 @@ extends Node3D
 signal menu_requested
 
 const _COLLISION_RADIUS: float = 90.0
+## So viele Sekunden vor dem Bus liegt die Mitte dieses Umkreises.
+const _LOOK_AHEAD: float = 1.5
+## Fehlt der Boden so nah am Vorderwagen, wartet der Bus, bis er im größeren Umkreis steht.
+const _FIRM_REACH: float = 16.0
+const _FIRM_START: float = 45.0
 const _RESET_REACH: float = 60.0
+const _CLOSURE_GAP: float = 4.0
 ## Unter das Gelände gefallen oder umgekippt.
 const _LOST_DEPTH: float = 12.0
 const _STANDING_KMH: float = 1.0
@@ -23,8 +29,10 @@ var duty: LineDuty
 var _world: WorldData
 var _index: WorldIndex
 var _collision: WorldStreamer = WorldStreamer.new()
+var _border: BorderWatch
 var _is_waiting: bool = true
-var _autopilot: Autopilot
+## Der Spieler hat übernommen; vorher läuft noch der Ladebildschirm.
+var _has_begun: bool = false
 ## Auswertung, die erscheint, sobald der Bus steht.
 var _report: TripReport
 
@@ -57,9 +65,13 @@ func prepare(
 	]
 	_collision.name = "CollisionStreamer"
 	_collision.setup(world.bounds(), layers)
-	_collision.follow = bus.focus
+	_collision.follow = _ground_focus
 	add_child(_collision)
 	_collision.update_focus(bus.focus())
+	var walls: WorldBorder = WorldBorder.create(world.bounds())
+	add_child(walls)
+	_border = BorderWatch.create(world, walls)
+	_border.notice.connect(hud.show_notice)
 
 	Graphics.profile_changed.connect(_apply_profile)
 	_apply_profile(Graphics.profile)
@@ -101,7 +113,7 @@ func _draft(which: BusSpec.Id) -> BusModel.Blueprint:
 func _show_destination(line: String, destination: String) -> void:
 	bus.equipment.show_route(line, destination)
 	if bus.model != null:
-		bus.model.display.show_text(line, destination)
+		bus.model.show_route(line, destination)
 
 
 func _show_start_destination() -> void:
@@ -111,69 +123,9 @@ func _show_start_destination() -> void:
 
 ## Aufstellung an der ersten Haltestelle der Fahrt oder am gewählten Startpunkt.
 func _start_anchors() -> PackedVector3Array:
-	var stop: BusStop = (
-		duty.first_stop() if duty != null else _world.bus_stops[GameSession.current_start().stop.number]
-	)
-	return BusPlacement.anchors_at_stop(_index, bus.anchor_stations(), stop)
-
-
-## Prüfansichten rund um den stehenden Bus; Positionen relativ zum Vorderwagen.
-func test_views() -> Array[TestView]:
-	var length: float = bus.spec.length
-	var eye: Vector3 = bus.spec.driver_eye()
-	return [
-		_test_view("cockpit", eye, eye + Vector3(0.1, -0.3, -1.0)),
-		_test_view("look_left", eye, eye + Vector3(-1.0, -0.15, -0.9)),
-		_test_view("look_right", eye, eye + Vector3(1.0, -0.1, -1.0)),
-		_test_view("cab", eye + Vector3(0.95, 0.2, 0.8), eye + Vector3(-0.1, -0.7, -0.7)),
-		_test_view(
-			"inside", Vector3(0.1, bus.spec.floor_height + 1.65, 2.6),
-			Vector3(0.0, bus.spec.floor_height + 1.0, length * 0.75)
-		),
-		_test_view("front", Vector3(-5.0, 2.0, -6.0), Vector3(0.2, 1.4, 2.4)),
-		_test_view("rear", Vector3(-5.5, 2.4, length + 5.5), Vector3(0.0, 1.5, length - 3.0)),
-		_test_view("doors", Vector3(4.0, 1.7, -1.5), Vector3(0.8, 1.3, 2.2)),
-		TestView.new("chase", Vector3.INF, Vector3.INF, 215.0),
-		TestView.new("driver", Vector3.INF, Vector3.INF, 215.0),
-	]
-
-
-func _test_view(id: String, from: Vector3, to: Vector3) -> TestView:
-	var middle: Vector3 = Vector3(0.0, 0.0, bus.spec.segments[0].middle())
-	return TestView.new(id, from - middle, to - middle, 215.0)
-
-
-func show_view(view: TestView, free: FreeCamera) -> void:
-	var is_inside: bool = view.id in ["cockpit", "look_left", "look_right", "cab", "inside", "driver"]
-	var is_open: bool = view.id in ["doors", "inside"]
-	for door: int in bus.spec.doors.size():
-		bus.equipment.set_door(door, is_open, 0.0)
-	bus.equipment.is_light_automatic = Atmosphere.is_time_fixed
-	bus.equipment.cabin_light = view.id == "inside"
-	bus.equipment.low_beam = view.id in ["front", "rear"]
-	camera.view = BusCamera.View.DRIVER if is_inside else BusCamera.View.CHASE
-	if not view.position.is_finite():
-		camera.make_current()
-		return
-	free.set_process(false)
-	free.near = 0.06
-	free.fov = 72.0 if is_inside else 50.0
-	var frame: Transform3D = bus.sections[0].global_transform
-	free.look_at_from_position(frame * view.position, frame * view.target)
-	free.make_current()
-
-
-## Messfahrt im Cockpit: Der Autopilot folgt der Linie bis zur Endhaltestelle.
-func drive_benchmark() -> void:
-	const TARGET: Vector2 = Vector2(2548.0, -676.0)
-	if _autopilot == null:
-		driver.is_enabled = false
-		var heading: Vector3 = -bus.sections[0].global_basis.z
-		var place: Vector3 = bus.focus()
-		_autopilot = Autopilot.new(bus, RouteFinder.new(_index).find(
-			Vector2(place.x, place.z), Vector2(heading.x, heading.z), TARGET
-		))
-	_autopilot.steer()
+	var route: LineRoute = duty.trip.route if duty != null else GameSession.current_start().route
+	var stop: LineStop = route.stops[0] if duty != null else GameSession.current_start().stop
+	return BusPlacement.anchors_at_stop(_index, bus.anchor_stations(), route, stop, bus.spec.doors[0].station)
 
 
 func is_ready_to_drive() -> bool:
@@ -184,41 +136,71 @@ func progress() -> float:
 	return _collision.progress()
 
 
+## Übergibt an den Spieler. Hat er beim Laden das Fenster gewechselt, wartet die Fahrt auf ihn.
 func begin() -> void:
-	if not LaunchOptions.current().is_automated():
+	_has_begun = true
+	if get_window().has_focus():
 		_capture_mouse(true)
+	else:
+		_pause_unattended()
 
 
 func _exit_tree() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_capture_mouse(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_pause_unattended()
+
+
+## Ohne Fahrer soll der Bus nicht weiterfahren. Automatische Läufe brauchen kein Fenster im Vordergrund.
+func _pause_unattended() -> void:
+	var is_attended: bool = pause_menu.visible or not driver.is_enabled
+	if _has_begun and not is_attended and not LaunchOptions.current().is_automated():
+		_pause()
 
 
 func _capture_mouse(captured: bool) -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+	var is_wanted: bool = captured and not LaunchOptions.current().is_automated()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if is_wanted else Input.MOUSE_MODE_VISIBLE
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	bus.set_grip(Atmosphere.ground.grip(), Atmosphere.ground.field_grip())
 	bus.equipment.follow_daylight(Atmosphere.needs_headlights(), Atmosphere.is_dark())
-	# Erst losfahren, wenn rundum fester Boden geladen ist.
+	var place: Vector3 = bus.focus()
+	# Erst losfahren, wenn rundum fester Boden geladen ist. Im Stand stört kein Ruckler mehr, also wird
+	# alles Fertige sofort eingehängt.
 	if _is_waiting:
-		if _collision.is_idle() and _are_shapes_complete():
+		for tile: Node in _collision.get_children():
+			(tile as CollisionTile).flush()
+		if _collision.is_idle() and _collision.is_complete(Vector2(place.x, place.z), _FIRM_START):
 			_is_waiting = false
 			bus.set_frozen(false)
 		return
+	# Auf langsamen Rechnern kann der Bus schneller sein als das Nachladen.
+	if not _collision.is_complete(Vector2(place.x, place.z), _FIRM_REACH):
+		_wait_for_ground()
+		hud.show_notice("Die Strecke wird geladen")
+		return
 	if _report != null and bus.speed_kmh() < _STANDING_KMH:
 		_show_report()
-	var place: Vector3 = bus.focus()
+	var ahead: Vector3 = -bus.sections[0].global_basis.z
+	_border.update(delta, Vector2(place.x, place.z), Vector2(ahead.x, ahead.z))
 	var ground: float = _world.height_at(Vector2(place.x, place.z))
 	if place.y < ground - _LOST_DEPTH or bus.sections[0].global_basis.y.y < 0.2:
 		reset_bus()
 
 
-func _are_shapes_complete() -> bool:
-	for tile: Node in _collision.get_children():
-		if tile is CollisionTile and not (tile as CollisionTile).pending.is_empty():
-			return false
-	return true
+func _ground_focus() -> Vector3:
+	return bus.focus() + bus.sections[0].linear_velocity * _LOOK_AHEAD
+
+
+func _wait_for_ground() -> void:
+	bus.set_frozen(true)
+	_collision.update_focus(bus.focus())
+	_is_waiting = true
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -264,8 +246,12 @@ func reset_bus() -> void:
 	var travel: Vector2 = -Vector2(back.x, back.z)
 	if travel.length() < 0.1:
 		travel = Vector2.UP
-	var focus: Vector3 = bus.focus()
-	var axle: Vector2 = Vector2(focus.x, focus.z) + travel.normalized() * 3.0
+	var axle: Vector3 = bus.focus() + 3.0 * Vector3(travel.x, 0.0, travel.y).normalized()
+	var closure: WorldPoint = _border.closure_before(Vector2(axle.x, axle.z))
+	if closure != null:
+		travel = closure.facing
+		axle = closure.position
+		axle += Vector3(travel.x, 0.0, travel.y) * (bus.spec.length + _CLOSURE_GAP)
 	var anchors: PackedVector3Array = BusPlacement.anchors_at(
 		_index, bus.anchor_stations(), axle, travel.normalized(), _RESET_REACH
 	)
@@ -317,14 +303,12 @@ func _show_report() -> void:
 func _take_over() -> void:
 	driver.is_enabled = true
 	hud.visible = true
-	if not LaunchOptions.current().is_automated():
-		_capture_mouse(true)
+	_capture_mouse(true)
 
 
 func _move_to(anchors: PackedVector3Array) -> void:
 	bus.place(anchors)
 	bus.controls.parking_brake = true
 	bus.powertrain.selector = Powertrain.Selector.NEUTRAL
-	_collision.update_focus(bus.focus())
-	_is_waiting = true
+	_wait_for_ground()
 	camera.reset()

@@ -39,11 +39,9 @@ const INDICATOR_RIGHT: StringName = &"indicator_right"
 const CEILING_LIGHT: StringName = &"ceiling_light"
 const DISPLAY: StringName = &"display"
 const CLUSTER: StringName = &"cluster"
+## Bildschirme für die Fahrgäste, siehe [PassengerScreen].
+const SCREEN: StringName = &"screen"
 const BUTTON: StringName = &"button"
-
-## Darstellungsebene der Innenräume: Straßenlaternen ohne Schatten sparen sie aus, sonst
-## schienen sie durch das Dach.
-const INTERIOR_LAYER: int = 2
 
 const _TRANSPARENT: Array[StringName] = [
 	GLASS, WINDSCREEN, WIPED_GLASS, LENS, SYMBOL, SYMBOL_LIT
@@ -73,13 +71,6 @@ func move(by: Vector3) -> void:
 		surface.vertices = shift * surface.vertices
 
 
-func triangle_count() -> int:
-	var total: int = 0
-	for surface: SurfaceBuilder in _surfaces.values():
-		total += floori(surface.indices.size() / 3.0)
-	return total
-
-
 ## Baut die Meshes; Glas getrennt, weil es keinen Schatten wirft.
 func instantiate(
 	materials: BusMaterials, casts_shadow: bool = true, layer: int = 1
@@ -101,6 +92,15 @@ func instantiate(
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(node)
 	return root
+
+
+## Lässt die Deckenbeleuchtung an den Meshes eines Teils erst zwischen den Stellen [param from] (z im
+## Wagenteil) von vorn nach hinten zunehmen.
+static func fade_cabin_light(part: Node3D, from: Vector2) -> void:
+	for node: Node in part.get_children():
+		(node as MeshInstance3D).set_instance_shader_parameter(
+			&"cabin_start", from - Vector2.ONE * part.position.z
+		)
 
 
 func to_mesh(materials: BusMaterials) -> ArrayMesh:

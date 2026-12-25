@@ -126,4 +126,4 @@ func _value_text(value: float) -> String:
 		return "aus"
 	if _definition.step >= 1.0:
 		return "%d %s" % [roundi(value), _definition.unit]
-	return ("%.2f %s" % [value, _definition.unit]).replace(".", ",")
+	return ("%.*f %s" % [step_decimals(_definition.step), value, _definition.unit]).replace(".", ",")

@@ -19,15 +19,19 @@ static func build_city(is_aisle: bool) -> PartSet:
 	SurfaceKit.pebble(shell, _at(0.0, 0.445, 0.215), Vector3(0.43, 0.1, 0.09), 3.0, _SHELL, 16, 6)
 	cushion(cover, Transform3D(lying, Vector3(0.0, 0.452, -0.012)), Vector3(0.42, 0.42, 0.06), 0.012, 0.05)
 	cushion(cover, Transform3D(tilt, Vector3(0.0, 0.745, 0.226)), Vector3(0.405, 0.56, 0.055), 0.018, 0.08)
-	# Kragarm zur Seitenwand beziehungsweise Fuß am Gang.
-	parts.on(PartSet.STEEL).add_tube(
-		Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.4, 0.05), 0.026, 0.022, 12, _STEEL
-	)
-	ShapeKit.lathe(
-		parts.on(PartSet.STEEL), _at(0.0, 0.0, 0.05),
-		[Vector2(0.024, 0.03), Vector2(0.034, 0.022), Vector2(0.08, 0.014), Vector2(0.085, 0.0)], 18, _STEEL
-	)
+	# Ein Träger von der Seitenwand hält beide Sitze; nur am Gang steht ein Fuß. Unter dem Fensterplatz
+	# liegt manchmal das Radhaus.
+	var reach: Vector3 = Vector3.RIGHT * (0.225 if is_aisle else 0.265)
+	var beam: Vector3 = Vector3(0.0, 0.386, 0.05)
+	parts.on(PartSet.STEEL).add_tube(beam - reach, beam + reach, 0.018, 0.018, 10, _STEEL)
 	if is_aisle:
+		parts.on(PartSet.STEEL).add_tube(
+			Vector3(0.0, 0.0, 0.05), Vector3(0.0, 0.4, 0.05), 0.026, 0.022, 12, _STEEL
+		)
+		ShapeKit.lathe(
+			parts.on(PartSet.STEEL), _at(0.0, 0.0, 0.05),
+			[Vector2(0.024, 0.03), Vector2(0.032, 0.022), Vector2(0.05, 0.012), Vector2(0.055, 0.0)], 18, _STEEL
+		)
 		var grip: PackedVector3Array = [
 			Vector3(-0.195, 0.95, 0.31), Vector3(-0.195, 1.1, 0.34), Vector3(0.195, 1.1, 0.34),
 			Vector3(0.195, 0.95, 0.31),

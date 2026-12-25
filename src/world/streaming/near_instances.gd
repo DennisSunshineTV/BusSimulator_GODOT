@@ -81,6 +81,7 @@ func _create_instance(kind: int) -> MultiMeshInstance3D:
 	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	node.multimesh = create_multimesh(_mesh_of.call(kind) as Mesh, _with_colors)
 	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	node.layers = RenderLayers.DETAIL
 	# Den Schatten wirft die einfachere Fassung desselben Gegenstands.
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)

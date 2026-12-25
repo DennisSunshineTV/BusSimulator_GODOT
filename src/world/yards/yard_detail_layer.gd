@@ -48,20 +48,20 @@ func build(tile: Vector2i) -> Variant:
 					YardKit.part(yard.goods_kinds[number] as YardData.Goods, hash([yard.variation, number])),
 					places[number], Color.WHITE
 				)
-	var batches: Array[PartAtlas.Batch] = _materials.plots.kit().atlas.collect(canvas.parts.buffers)
-	batches.append_array(_materials.yard_kit().atlas.collect(goods.buffers))
-	var mesh: ArrayMesh = canvas.to_mesh(_materials)
-	if mesh.get_surface_count() == 0 and batches.is_empty():
+	var batches: Array[PartSorter.Batch] = PartSorter.collect(
+		_materials.plot_kit().atlas, canvas.parts.buffers
+	)
+	batches.append_array(PartSorter.collect(_materials.yard_kit().atlas, goods.buffers))
+	var mesh: TileMesh = canvas.to_mesh(_materials)
+	if mesh.is_empty() and batches.is_empty():
 		return null
 	return [mesh, batches]
 
 
 func instantiate(data: Variant) -> Node3D:
 	var content: Array = data
-	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = content[0]
-	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	PartAtlas.add_nodes(node, content[1] as Array[PartAtlas.Batch])
+	var node: Node3D = (content[0] as TileMesh).instantiate()
+	PartSorter.add_nodes(node, content[1] as Array[PartSorter.Batch])
 	return node
 
 
@@ -75,20 +75,30 @@ func _add_windscreen(canvas: PlotCanvas, border: Plot.Border, tile: Vector2i) ->
 	var steps: int = maxi(2, roundi(border.from.distance_to(border.to) / 1.1))
 	for step: int in steps:
 		var ends: PackedVector3Array = []
+		var lows: PackedVector3Array = []
 		for end: int in 2:
 			var place: Vector2 = border.from.lerp(border.to, (step + end) / float(steps))
 			var sway: float = 0.045 + 0.03 * sin((step + end) * 2.1)
-			ends.append(ground.at(place + side * sway) - canvas.origin)
+			ends.append(border.foot(place + side * sway, ground) - canvas.origin)
+			lows.append(ends[end] + Vector3.UP * (LOW - border.drop(place, ground)))
 		var shade: Color = GREEN * (0.92 + 0.12 * sin(step * 1.7))
 		canvas.paint.add_quad(
-			ends[0] + Vector3.UP * HIGH, ends[1] + Vector3.UP * HIGH, ends[1] + Vector3.UP * LOW,
-			ends[0] + Vector3.UP * LOW, Rect2(0, 0, 1, 1), shade
+			ends[0] + Vector3.UP * HIGH, ends[1] + Vector3.UP * HIGH, lows[1], lows[0], Rect2(0, 0, 1, 1),
+			shade
 		)
 
 
-## Zaunstrecken, deren Mitte in der Kachel liegt.
-static func _borders_in(yard: YardData, area: Rect2) -> Array[Plot.Border]:
+## Zaunstrecken, deren Mitte in der Kachel liegt. Um Sportplätze stehen sie in deren Ebene, auch
+## wo das Gelände daneben schon abfällt.
+func _borders_in(yard: YardData, area: Rect2) -> Array[Plot.Border]:
 	var result: Array[Plot.Border] = []
+	var is_court: bool = yard.kind == WorldTypes.YardKind.SPORTS
+	var plane: Plane = Plane()
+	if is_court and not yard.fences.is_empty():
+		var corners: PackedVector3Array = []
+		for corner: Vector2 in yard.outline:
+			corners.append(Vector3(corner.x, _world.height_at(corner), corner.y))
+		plane = Polygons.plane_of(corners)
 	for line: PackedVector2Array in yard.fences:
 		for index: int in range(1, line.size()):
 			if not area.has_point((line[index - 1] + line[index]) * 0.5):
@@ -97,9 +107,8 @@ static func _borders_in(yard: YardData, area: Rect2) -> Array[Plot.Border]:
 			border.from = line[index - 1]
 			border.to = line[index]
 			border.kind = Plot.Fence.MESH
-			border.height = _FENCE_HEIGHT
-			if yard.kind == WorldTypes.YardKind.SPORTS:
-				border.height = _COURT_FENCE_HEIGHT
+			border.height = _COURT_FENCE_HEIGHT if is_court else _FENCE_HEIGHT
+			border.plane = plane
 			border.look = absi(yard.variation)
 			result.append(border)
 	return result
@@ -132,11 +141,13 @@ func add_obstacles(target: SurfaceBuilder, tile: Vector2i) -> void:
 	var origin: Vector3 = Vector3(area.position.x, 0.0, area.position.y)
 	for yard: YardData in WorldIndex.items(_index.yards, tile):
 		for border: Plot.Border in _borders_in(yard, area):
-			var a: Vector3 = _index.ground_level(tile).at(border.from) - origin
-			var b: Vector3 = _index.ground_level(tile).at(border.to) - origin
+			var ground: GroundLevel = _index.ground_level(tile)
+			var a: Vector3 = border.foot(border.from, ground) - origin
+			var b: Vector3 = border.foot(border.to, ground) - origin
 			target.add_quad(
-				a + Vector3.UP * border.height, b + Vector3.UP * border.height, b + Vector3.DOWN * DEPTH,
-				a + Vector3.DOWN * DEPTH, Rect2()
+				a + Vector3.UP * border.height, b + Vector3.UP * border.height,
+				b + Vector3.DOWN * (DEPTH + border.drop(border.to, ground)),
+				a + Vector3.DOWN * (DEPTH + border.drop(border.from, ground)), Rect2()
 			)
 		var places: Array[Transform3D] = _goods_in(yard, tile)
 		for number: int in places.size():

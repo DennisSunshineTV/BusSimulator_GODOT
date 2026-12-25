@@ -5,13 +5,14 @@ extends PartCanvas
 
 ## Reihenfolge wie [enum Plot.Paving].
 var paving: Array[SurfaceBuilder] = []
-var wire: SurfaceBuilder = SurfaceBuilder.new()
+var wire: SurfaceBuilder
 
 
-func _init(p_origin: Vector3) -> void:
-	super(p_origin)
+func _init(p_origin: Vector3, p_is_coarse: bool = false) -> void:
+	super(p_origin, p_is_coarse)
+	wire = create_builder(true)
 	for _paving: int in Plot.Paving.size():
-		paving.append(SurfaceBuilder.new())
+		paving.append(create_builder(false))
 
 
 func surfaces(materials: WorldMaterials) -> Dictionary[ShaderMaterial, SurfaceBuilder]:
@@ -20,8 +21,8 @@ func surfaces(materials: WorldMaterials) -> Dictionary[ShaderMaterial, SurfaceBu
 	return result
 
 
-func to_mesh(materials: WorldMaterials) -> ArrayMesh:
-	var mesh: ArrayMesh = super(materials)
+func to_mesh(materials: WorldMaterials) -> TileMesh:
+	var mesh: TileMesh = super(materials)
 	for kind: int in Plot.Paving.size():
-		paving[kind].append_to(mesh, materials.plots.paving[kind], true)
+		mesh.add_flat(paving[kind], materials.plots.paving[kind], true)
 	return mesh

@@ -44,6 +44,8 @@ var node_tags: Dictionary[int, Dictionary] = {}
 var ways: Dictionary[int, Way] = {}
 var relations: Dictionary[int, Relation] = {}
 
+var _next_added: int = -1
+
 
 static func load_directory(directory: String, projection: GeoProjection) -> OsmExtract:
 	var extract: OsmExtract = OsmExtract.new()
@@ -55,6 +57,14 @@ static func load_directory(directory: String, projection: GeoProjection) -> OsmE
 			for element: Dictionary in elements:
 				extract._add(element, projection)
 	return extract
+
+
+## Neuer Knoten, den es in OSM nicht gibt; seine Kennung ist negativ.
+func add_node(position: Vector2) -> int:
+	var id: int = _next_added
+	_next_added -= 1
+	positions[id] = position
+	return id
 
 
 func line_of(way: Way) -> PackedVector2Array:

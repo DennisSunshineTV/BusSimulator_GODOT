@@ -132,8 +132,19 @@ func _use_device(is_gamepad: bool, device: int) -> void:
 
 
 func _on_joy_connection_changed(device: int, is_connected_: bool) -> void:
+	if not is_connected_:
+		_release_all()
 	if is_connected_ or device != gamepad or not is_gamepad_active:
 		device_changed.emit()
 		return
 	_use_device(false, gamepad)
 	gamepad_lost.emit()
+
+
+## Ein abgezogenes Gamepad meldet nicht mehr, dass seine Pedale losgelassen sind.
+static func _release_all() -> void:
+	for action: InputAction in InputActions.all():
+		Input.action_release(action.id)
+		if action.is_analog:
+			Input.action_release(InputActions.digital_of(action.id))
+			Input.action_release(InputActions.axis_of(action.id))

@@ -10,6 +10,7 @@ const _FLOWERS: Array[Color] = [
 	Color(0.88, 0.87, 0.82)
 ]
 const _LEAVES: Color = Color(0.17, 0.27, 0.11)
+const _SOIL: Color = Color(0.24, 0.18, 0.13)
 
 
 func add(kind: Fixture.Kind, look: int) -> void:
@@ -31,10 +32,11 @@ func _add_bed(half: float, stone: Color) -> void:
 	for side: float in [-1.0, 1.0] as Array[float]:
 		box(Vector3(side * half, 0.0, 0.0), Vector3(KERB, 0.13, LENGTH), stone * 1.1)
 		box(Vector3(0.0, 0.0, side * LENGTH), Vector3(half + KERB, 0.13, KERB), stone * 1.1)
-	canvas.paving[Plot.Paving.BED].add_quad(
+	canvas.solid.add_quad(
 		Vector3(-half, 0.09, -LENGTH), Vector3(half, 0.09, -LENGTH), Vector3(half, 0.09, LENGTH),
-		Vector3(-half, 0.09, LENGTH), Rect2(0.0, 0.0, half * 2.0, LENGTH * 2.0)
+		Vector3(-half, 0.09, LENGTH), Rect2(0.0, 0.0, half * 2.0, LENGTH * 2.0), _SOIL
 	)
+	canvas.finish(BuildingStyle.Layer.PLASTER, 0.4)
 	var plants: int = roundi(half * 11.0)
 	for plant: int in plants:
 		var place: Vector3 = Vector3(
@@ -80,10 +82,10 @@ func _add_stone(half: float, height: float, look: int) -> void:
 
 ## Stein mit gerundeter Oberkante.
 func _add_arch(half: float, shoulder: float, rise: float, depth: float, stone: Color) -> void:
-	const STEPS: int = 8
+	var steps: int = 3 if canvas.is_coarse else 8
 	var shape: PackedVector2Array = [Vector2(-half, 0.06)]
-	for step: int in STEPS + 1:
-		var angle: float = PI - PI * step / STEPS
+	for step: int in steps + 1:
+		var angle: float = PI - PI * step / steps
 		shape.append(Vector2(cos(angle) * half, shoulder + sin(angle) * rise))
 	shape.append(Vector2(half, 0.06))
 	for side: float in [-1.0, 1.0] as Array[float]:

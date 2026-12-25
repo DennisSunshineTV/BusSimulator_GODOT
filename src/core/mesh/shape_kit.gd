@@ -62,6 +62,10 @@ static func lathe(
 	target: SurfaceBuilder, place: Transform3D, profile: PackedVector2Array, segments: int,
 	color: Color
 ) -> void:
+	var widest: float = 0.0
+	for point: Vector2 in profile:
+		widest = maxf(widest, point.x)
+	segments = target.round_sides(widest, segments)
 	for index: int in profile.size() - 1:
 		var a: Vector2 = profile[index]
 		var b: Vector2 = profile[index + 1]
@@ -150,6 +154,7 @@ static func _facing(direction: Vector3) -> Basis:
 static func disc(
 	target: SurfaceBuilder, place: Transform3D, radius: float, sides: int, color: Color
 ) -> void:
+	sides = target.round_sides(radius, sides)
 	var first: int = target.add_vertex(place.origin, place.basis.z.normalized(), Vector2.ONE * 0.5, color)
 	for side: int in sides + 1:
 		var angle: float = TAU * side / sides

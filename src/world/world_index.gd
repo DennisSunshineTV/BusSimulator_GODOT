@@ -7,6 +7,9 @@ const _CACHED_LEVELS: int = 24
 const _CACHED_ROADS: int = 64
 ## Kapellen und Bildstöcke zählen nicht als Ortsmitte.
 const _LEAST_CHURCH_AREA: float = 300.0
+## Rand, mit dem Höfe und Gewässer in Nachbarkacheln hineinreichen.
+const _YARD_RIM: float = 2.0
+const _SHORE: float = 6.0
 
 ## Abschnittsteile je Kachel: (Index in [member geometries], von, bis).
 var roads: Dictionary[Vector2i, Array] = {}
@@ -17,7 +20,8 @@ var bus_stops: Dictionary[Vector2i, Array] = {}
 ## Warteplätze der Haltestellen.
 var platforms: Dictionary[Vector2i, Array] = {}
 var lines: Dictionary[Vector2i, Array] = {}
-var water: Dictionary[Vector2i, Array] = {}
+## Teiche, Becken und Mulden in jeder Kachel, die sie samt Ufer berühren.
+var basins: Dictionary[Vector2i, Array] = {}
 ## Höfe in jeder Kachel, die sie samt Rand berühren.
 var yards: Dictionary[Vector2i, Array] = {}
 ## Nummern in [member WorldData.fixtures].
@@ -32,18 +36,11 @@ var plots: PlotIndex
 var _centers: PackedVector2Array = []
 
 var _world: WorldData
-var _levels: TileCache = TileCache.new(
-	func(tile: Vector2i) -> GroundLevel: return GroundLevel.create(_world.local(), self, tile), _CACHED_LEVELS
-)
-var _surfaces: TileCache = TileCache.new(
-	func(tile: Vector2i) -> RoadSurfaces: return RoadMesher.build(_world.local(), self, tile), _CACHED_ROADS
-)
-var _kerbs: TileCache = TileCache.new(
-	func(tile: Vector2i) -> KerbPlan: return KerbPlan.create(self, tile), _CACHED_ROADS * 2
-)
-var _streams: TileCache = TileCache.new(
-	func(tile: Vector2i) -> StreamSurfaces: return StreamSurfaces.create(_world.local(), self, tile), _CACHED_ROADS
-)
+# Methoden statt Lambdas: Ein Lambda hielte dieses Verzeichnis fest und mit ihm die ganze Welt.
+var _levels: TileCache = TileCache.new(_create_level, _CACHED_LEVELS)
+var _surfaces: TileCache = TileCache.new(_create_surfaces, _CACHED_ROADS)
+var _kerbs: TileCache = TileCache.new(_create_kerbs, _CACHED_ROADS * 2)
+var _waters: TileCache = TileCache.new(_create_waters, _CACHED_ROADS)
 var _arms: Dictionary[RoadJunction, JunctionArms] = {}
 var _road_grid: RoadGrid
 var _building_grid: CellGrid
@@ -80,10 +77,13 @@ static func create(world: WorldData) -> WorldIndex:
 			_add(index.platforms, stop.position, platform)
 	for line: LinearFeature in world.linear_features:
 		index._add_line(line)
-	for area: PackedVector3Array in world.water_areas:
-		_add(index.water, area[0], area)
+	for basin: BasinData in world.basins:
+		basin.update_bounds()
+		_add_area(index.basins, basin.bounds.grow(_SHORE), basin)
 	for yard: YardData in world.yards:
-		index._add_yard(yard)
+		yard.update_bounds()
+		_add_area(index.yards, yard.bounds.grow(_YARD_RIM), yard)
+	PavedLots.unite(index, world.yards)
 	for number: int in world.fixtures.size():
 		var tile: Vector2i = WorldStreamer.tile_of(Vector2(world.fixtures[number].x, world.fixtures[number].y))
 		if not index.fixtures.has(tile):
@@ -102,6 +102,22 @@ func centrality(place: Vector2) -> float:
 	return clampf(1.0 - (nearest - 110.0) / 500.0, 0.0, 1.0)
 
 
+func _create_level(tile: Vector2i) -> GroundLevel:
+	return GroundLevel.create(_world.local(), self, tile)
+
+
+func _create_surfaces(tile: Vector2i) -> RoadSurfaces:
+	return RoadMesher.build(_world.local(), self, tile)
+
+
+func _create_kerbs(tile: Vector2i) -> KerbPlan:
+	return KerbPlan.create(self, tile)
+
+
+func _create_waters(tile: Vector2i) -> WaterSurfaces:
+	return WaterSurfaces.create(_world.local(), self, tile)
+
+
 ## Sichtbare Bodenhöhe rund um eine Kachel.
 func ground_level(tile: Vector2i) -> GroundLevel:
 	return _levels.fetch(tile)
@@ -112,9 +128,9 @@ func road_surfaces(tile: Vector2i) -> RoadSurfaces:
 	return _surfaces.fetch(tile)
 
 
-## Bäche einer Kachel mit ihren Ufern.
-func stream_surfaces(tile: Vector2i) -> StreamSurfaces:
-	return _streams.fetch(tile)
+## Bäche, Teiche und Becken einer Kachel mit ihren Ufern.
+func water_surfaces(tile: Vector2i) -> WaterSurfaces:
+	return _waters.fetch(tile)
 
 
 ## Absenkungen und Haltestellenborde rund um eine Kachel.
@@ -143,18 +159,16 @@ static func _add(target: Dictionary[Vector2i, Array], at: Vector3, item: Variant
 	target[tile].append(item)
 
 
-func _add_yard(yard: YardData) -> void:
-	const RIM: float = 2.0
-	yard.update_bounds()
-	var area: Rect2 = yard.bounds.grow(RIM)
+## Trägt [param item] in jede Kachel ein, die [param area] berührt.
+static func _add_area(target: Dictionary[Vector2i, Array], area: Rect2, item: Variant) -> void:
 	var first: Vector2i = WorldStreamer.tile_of(area.position)
 	var last: Vector2i = WorldStreamer.tile_of(area.end)
 	for x: int in range(first.x, last.x + 1):
 		for y: int in range(first.y, last.y + 1):
 			var tile: Vector2i = Vector2i(x, y)
-			if not yards.has(tile):
-				yards[tile] = []
-			yards[tile].append(yard)
+			if not target.has(tile):
+				target[tile] = []
+			target[tile].append(item)
 
 
 ## Hof an einer Stelle oder [code]null[/code].
@@ -249,27 +263,22 @@ func road_spot(
 	lowest: WorldTypes.RoadClass = WorldTypes.LAST_DRIVABLE_CLASS
 ) -> RoadSpot:
 	var number: int = _road_grid.nearest(place, reach, lowest)
-	if number < 0:
-		return null
-	var a: Vector2 = _road_grid.from[number]
-	var b: Vector2 = _road_grid.to[number]
-	var step: int = _road_grid.steps[number]
-	var closest: Vector2 = Geometry2D.get_closest_point_to_segment(place, a, b)
-	var spot: RoadSpot = RoadSpot.new()
-	spot.number = _road_grid.roads[number]
-	spot.geometry = geometries[spot.number]
-	spot.distance = lerpf(
-		spot.geometry.distances[step - 1], spot.geometry.distances[step],
-		a.distance_to(closest) / maxf(a.distance_to(b), 0.001)
-	)
-	var side: Vector2 = Vector2(spot.geometry.sides[step].x, spot.geometry.sides[step].z)
-	spot.offset = (place - closest).dot(side)
-	# An Knicken steht der Versatz schräg zur Querrichtung; es zählt der wahre Abstand. Nur
-	# hinter den Straßenenden bleibt die Projektion.
-	if spot.distance > 0.01 and spot.distance < spot.geometry.length() - 0.01:
-		var distance: float = closest.distance_to(place)
-		spot.offset = distance if spot.offset >= 0.0 else -distance
-	return spot
+	return _road_grid.spot_on(number, place) if number >= 0 else null
+
+
+## Wie [method road_spot], doch gilt der Abstand im Raum: Unter einer Brücke zählt die Straße
+## darunter, auf ihr die Brücke.
+func road_spot_at(place: Vector3, reach: float) -> RoadSpot:
+	var flat: Vector2 = Vector2(place.x, place.z)
+	var number: int = _road_grid.nearest(flat, reach, WorldTypes.LAST_DRIVABLE_CLASS, place.y)
+	return _road_grid.spot_on(number, flat) if number >= 0 else null
+
+
+## Wie [method RoadGrid.lane_at]: andere Straße, auf deren Fahrbahn eine Stelle liegt.
+func lane_at(
+	place: Vector3, own: RoadGeometry = null, level: float = INF, gap: float = 0.0
+) -> RoadSpot:
+	return _road_grid.lane_at(place, own, level, gap)
 
 
 ## Gebäude, deren Umriss den Ausschnitt berührt.

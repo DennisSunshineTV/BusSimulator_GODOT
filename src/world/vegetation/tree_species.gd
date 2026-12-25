@@ -8,7 +8,8 @@ enum Habit { BROADLEAF, CONIFER, SHRUB, COLUMN }
 ## Verschieden gewachsene Exemplare je Art.
 const VARIANTS: int = 2
 
-static var _all: Array[TreeSpecies] = []
+## Entsteht schon beim Laden der Klasse: Kachelaufträge fragen aus mehreren Threads zugleich danach.
+static var _all: Array[TreeSpecies] = _create_all()
 
 var id: Id
 var habit: Habit = Habit.BROADLEAF
@@ -39,10 +40,6 @@ var is_deciduous: bool = true
 
 
 static func all() -> Array[TreeSpecies]:
-	if _all.is_empty():
-		_all = [
-			_oak(), _beech(), _birch(), _spruce(), _fruit(), _bush(), _linden(), _flowering(), _thuja()
-		]
 	return _all
 
 
@@ -66,6 +63,12 @@ static func species_of(kind: int) -> Id:
 ## Umkreis samt überstehendem Laub.
 func reach() -> float:
 	return crown_radius + spray_size * 0.55
+
+
+static func _create_all() -> Array[TreeSpecies]:
+	return [
+		_oak(), _beech(), _birch(), _spruce(), _fruit(), _bush(), _linden(), _flowering(), _thuja()
+	]
 
 
 static func _create(

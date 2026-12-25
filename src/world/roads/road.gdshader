@@ -21,6 +21,8 @@ const int STYLE_BAYS = 4;
 // STYLE_RURAL. CUSTOM0.zw ist 1, wo links und rechts eine Straße einmündet.
 const float STYLE_THROUGH = 5.0;
 const int STYLE_RAMP = 7;
+// Band mit einer Randlinie, das wie die Bänder der Hauptstraßen auf der Decke liegt.
+const int STYLE_RAMP_EDGE = 8;
 // Steht als Vielfaches von MIDDLE_STEP im selben Wert: was zwischen den inneren Linien liegt.
 const float MIDDLE_STEP = 16.0;
 const int MIDDLE_CLOSED = 0;
@@ -58,11 +60,12 @@ void vertex() {
 	middle = int(road.y / MIDDLE_STEP + 0.01);
 	road.y -= float(middle) * MIDDLE_STEP;
 	inner = UV2;
-	if (road.y > 3.5 && road.y < float(STYLE_RAMP) - 0.5) {
-		// Stellplätze liegen auf der Decke; etwas näher am Betrachter flimmern sie nicht.
+	if ((road.y > 3.5 && road.y < float(STYLE_RAMP) - 0.5) || road.y > float(STYLE_RAMP_EDGE) - 0.5) {
+		// Stellplätze und Bänder liegen auf der Decke; etwas näher am Betrachter flimmern sie nicht.
 		vec3 toward = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - world_position;
 		VERTEX += normalize(toward) * (0.012 + length(toward) * 0.0006);
 	}
+	road.y = min(road.y, float(STYLE_RAMP));
 	mouths = vec2(0.0);
 	if (road.y > STYLE_THROUGH - 0.5 && road.y < float(STYLE_RAMP) - 0.5) {
 		mouths = road.zw;
@@ -174,6 +177,8 @@ Asphalt describe(vec2 uv, vec2 position, bool is_lane, float age, float seed) {
 	result.age = clamp(age, 0.0, 1.0);
 	result.seed = clamp(seed, 0.0, 1.0);
 	result.in_town = road.y < 1.5;
+	int style = int(road.y + 0.5);
+	result.is_patched = style != STYLE_MOTORWAY && style != STYLE_RAMP;
 	return result;
 }
 

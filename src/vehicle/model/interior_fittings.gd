@@ -3,6 +3,8 @@ extends RefCounted
 ## Ausstattung des Fahrgastraums im Stadtbus: Heizleisten, Entwerter, Nothämmer, Schilder,
 ## Mehrzweckfläche, Klapprampe, Dachluken und Kameras.
 
+## So weit vor der zweiten Tür endet das Lehnpolster der Mehrzweckfläche.
+const BACKREST_REACH: float = 0.66
 const _RED: Color = Color(0.62, 0.02, 0.02)
 const _WALL_X: float = 1.205
 

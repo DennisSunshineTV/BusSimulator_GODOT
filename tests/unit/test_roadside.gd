@@ -34,6 +34,28 @@ func test_corner_curves_never_turn_back() -> void:
 	check(bad.is_empty(), "Kehren in Bordsteinkurven: %s" % bad.slice(0, 5))
 
 
+## Bordstein und Gehweg einer Kreuzung gehen ohne Fuge in die der Straße über.
+func test_kerbs_join_at_every_mouth() -> void:
+	const SEAM: float = 0.03
+	_load_world()
+	var open: PackedStringArray = []
+	var ends: int = 0
+	for junction: RoadJunction in _world.junctions:
+		var arms: JunctionArms = _index.arms_of(junction)
+		for corner: PackedVector3Array in junction.corners:
+			for edge: Vector3 in [corner[0], corner[-1]] as Array[Vector3]:
+				var gap: float = INF
+				for arm: JunctionArms.Arm in arms.arms:
+					var side: Vector3 = arm.geometry.sides[-1 if arm.at_end else 0] * arm.half()
+					gap = minf(gap, (arm.place() + side).distance_to(edge))
+					gap = minf(gap, (arm.place() - side).distance_to(edge))
+				ends += 1
+				if gap > SEAM:
+					open.append("%s %.2f m" % [edge.round(), gap])
+	check(ends > 6000, "%d Enden geprüft" % ends)
+	check(open.is_empty(), "%d Fugen: %s" % [open.size(), ", ".join(open.slice(0, 5))])
+
+
 func test_corner_directions_keep_the_width() -> void:
 	# Viertelkreis im Uhrzeigersinn: Außen liegt auf der Seite des Mittelpunkts.
 	var corner: PackedVector3Array = []

@@ -70,6 +70,10 @@ func is_commercial(position: Vector2) -> bool:
 	return _commercial[_cell_at(position)] == 1
 
 
+func is_trade_cell(cell: int) -> bool:
+	return _commercial[cell] == 1
+
+
 func _cell_at(position: Vector2) -> int:
 	var cell: Vector2i = Vector2i(((position - raster.origin) / raster.step).round())
 	cell = cell.clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
@@ -109,7 +113,10 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 func clear_paths(segments: Array[RoadSegment]) -> void:
 	const SPACING: float = 1.5
 	const CLEARANCE: float = 0.04
-	var before: PackedFloat32Array = heights.duplicate()
+	const DEEPEST: float = 0.45
+	var lowest: PackedFloat32Array = heights.duplicate()
+	for cell: int in lowest.size():
+		lowest[cell] -= DEEPEST
 	for segment: RoadSegment in segments:
 		if segment.is_drivable() or segment.bridge or segment.tunnel:
 			continue
@@ -121,7 +128,7 @@ func clear_paths(segments: Array[RoadSegment]) -> void:
 				var middle: Vector3 = path.points[index - 1].lerp(path.points[index], share)
 				var across: Vector3 = path.sides[index - 1].lerp(path.sides[index], share) * segment.width
 				for side: float in [-0.5, 0.0, 0.5] as Array[float]:
-					_lower_to(middle + across * side - Vector3.UP * CLEARANCE, before)
+					lower_to(middle + across * side - Vector3.UP * CLEARANCE, lowest, _is_roadbed)
 	for segment: RoadSegment in segments:
 		if not (segment.is_drivable() or segment.bridge or segment.tunnel):
 			_lift_path(segment)
@@ -141,11 +148,10 @@ func _lift_path(segment: RoadSegment) -> void:
 		segment.points[index].y = minf(needed, point.y + HIGHEST)
 
 
-## Senkt das Dreieck unter [param limit], bis es dort nicht mehr darüberliegt. Ecken unter
-## Straßen bleiben, dafür sinken die übrigen stärker, aber nie zu einer Grube.
-func _lower_to(limit: Vector3, before: PackedFloat32Array) -> void:
+## Senkt das Dreieck unter [param limit], bis es dort nicht mehr darüberliegt. Ecken mit einer 1 in
+## [param fixed] bleiben, dafür sinken die übrigen stärker, aber nie unter [param lowest].
+func lower_to(limit: Vector3, lowest: PackedFloat32Array, fixed: PackedByteArray) -> void:
 	const LEAST_WEIGHT: float = 0.15
-	const DEEPEST: float = 0.45
 	var local: Vector2 = (Vector2(limit.x, limit.z) - raster.origin) / raster.step
 	var part: Vector2 = local - local.floor()
 	var corners: PackedInt32Array = triangle_at(Vector2(limit.x, limit.z))
@@ -156,11 +162,11 @@ func _lower_to(limit: Vector3, before: PackedFloat32Array) -> void:
 	var free: float = 0.0
 	for index: int in 3:
 		excess += heights[corners[index]] * weights[index]
-		free += weights[index] if _is_roadbed[corners[index]] == 0 else 0.0
+		free += weights[index] if fixed[corners[index]] == 0 else 0.0
 	if excess > 0.0 and free > LEAST_WEIGHT:
 		for corner: int in corners:
-			if _is_roadbed[corner] == 0:
-				heights[corner] = maxf(heights[corner] - excess / free, before[corner] - DEEPEST)
+			if fixed[corner] == 0:
+				heights[corner] = maxf(heights[corner] - excess / free, lowest[corner])
 
 
 ## Ob Straße, Hof oder Gebäude die Stelle belegt.
@@ -244,6 +250,21 @@ func height_at(position: Vector2) -> float:
 	)
 
 
+## Übergibt Bodenarten und Höhen in der Form, die [WorldData] speichert.
+func store(world: WorldData) -> void:
+	world.grid_origin = raster.origin
+	world.grid_size = raster.size
+	world.grid_step = raster.step
+	world.ground = ground
+	var lowest: float = INF
+	for height: float in heights:
+		lowest = minf(lowest, height)
+	world.height_base = floorf(lowest) - 1.0
+	world.heights.resize(heights.size() * 2)
+	for cell: int in heights.size():
+		world.heights.encode_u16(cell * 2, roundi((heights[cell] - world.height_base) * 100.0))
+
+
 static func _matches(area: OsmExtract.Area, layer: Dictionary) -> bool:
 	for key: String in layer:
 		if area.tag(key) in (layer[key] as Array):
@@ -252,6 +273,11 @@ static func _matches(area: OsmExtract.Area, layer: Dictionary) -> bool:
 
 
 static func _ground_of(area: OsmExtract.Area) -> WorldTypes.Ground:
+	match BasinPlanner.kind_of(area):
+		BasinData.Kind.TANK:
+			return WorldTypes.Ground.LAWN
+		BasinData.Kind.HOLLOW:
+			return WorldTypes.Ground.MEADOW
 	if area.tag("natural") == "water" or area.tag("waterway") == "riverbank":
 		return WorldTypes.Ground.WATER
 	if area.tag("natural") == "wood":

@@ -34,9 +34,15 @@ func add_border(border: Plot.Border) -> void:
 	if border.kind == Plot.Fence.HEDGE:
 		HedgeMesher.plant(_canvas, _ground, border)
 		return
-	var feet: PackedVector3Array = _feet(border.from, border.to, _BAY)
+	var bays: int = maxi(1, roundi(border.from.distance_to(border.to) / _BAY))
+	var feet: PackedVector3Array = []
+	for post: int in bays + 1:
+		feet.append(border.foot(border.from.lerp(border.to, post / float(bays)), _ground))
+	if border.kind == Plot.Fence.MESH:
+		_add_wire_fence(border, feet)
+		return
 	var run: float = 0.0
-	for bay: int in feet.size() - 1:
+	for bay: int in bays:
 		_add_bay(border.kind, feet[bay], feet[bay + 1], border.height, border.look, run)
 		run += Vector2(feet[bay + 1].x - feet[bay].x, feet[bay + 1].z - feet[bay].z).length()
 	for post: int in feet.size():
@@ -46,12 +52,32 @@ func add_border(border: Plot.Border) -> void:
 		_add_post(border.kind, feet[post], feet[-1] - feet[0], border.height, border.look, is_free_end)
 
 
-func _feet(from: Vector2, to: Vector2, spacing: float) -> PackedVector3Array:
-	var bays: int = maxi(1, roundi(from.distance_to(to) / spacing))
-	var feet: PackedVector3Array = []
-	for post: int in bays + 1:
-		feet.append(_ground.at(from.lerp(to, post / float(bays))))
-	return feet
+## Drahtgeflecht an runden Pfosten. Fällt das Gelände unter der Ebene des Zauns ab, reicht beides
+## bis auf den Boden hinunter.
+func _add_wire_fence(border: Plot.Border, feet: PackedVector3Array) -> void:
+	const DEPTH: float = 0.2
+	var color: Color = _wire_color(border.look)
+	var right: Vector3 = _level(feet[-1] - feet[0])
+	var drops: PackedFloat32Array = []
+	var deepest: float = 0.0
+	for foot: Vector3 in feet:
+		drops.append(border.drop(Vector2(foot.x, foot.z), _ground))
+		deepest = maxf(deepest, drops[-1])
+		_place_post(
+			PlotKit.ROUND_POST, foot, right, right.cross(Vector3.UP), DEPTH + drops[-1],
+			border.height + 0.05, color
+		)
+	var run: float = 0.0
+	for bay: int in feet.size() - 1:
+		_add_wire(
+			feet[bay], feet[bay + 1], Vector2(drops[bay], drops[bay + 1]), border.height, border.look, run
+		)
+		run += Vector2(feet[bay + 1].x - feet[bay].x, feet[bay + 1].z - feet[bay].z).length()
+	_add_far_posts(feet, DEPTH + deepest, border.height, border.look)
+
+
+static func _level(along: Vector3) -> Vector3:
+	return Vector3(along.x, 0.0, along.z).normalized()
 
 
 static func _across(a: Vector3, b: Vector3) -> Vector3:
@@ -66,8 +92,6 @@ func _add_bay(
 			_add_pickets(a, b, 0.06, height, look)
 		Plot.Fence.BARS:
 			_add_bars(a, b, 0.08, height, look)
-		Plot.Fence.MESH:
-			_add_wire(a, b, height, look, run)
 		Plot.Fence.SCREEN:
 			_place_panel(
 				PlotKit.SCREEN + (look >> 5) % 2, a, b, 0.04, height, _wood(look % 4 + 1)
@@ -86,7 +110,7 @@ func _add_bay(
 func _add_post(
 	kind: Plot.Fence, foot: Vector3, along: Vector3, height: float, look: int, is_free_end: bool
 ) -> void:
-	var right: Vector3 = Vector3(along.x, 0.0, along.z).normalized()
+	var right: Vector3 = _level(along)
 	var side: Vector3 = right.cross(Vector3.UP)
 	match kind:
 		Plot.Fence.PICKETS, Plot.Fence.SCREEN:
@@ -94,14 +118,26 @@ func _add_post(
 			_place_post(PlotKit.TIMBER_POST, foot, right, side, _FOOTING, top, _wood(look))
 		Plot.Fence.BARS:
 			_place_post(PlotKit.STEEL_POST, foot, right, side, 0.14, height + 0.04, _metal(look))
-		Plot.Fence.MESH:
-			_place_post(PlotKit.ROUND_POST, foot, right, side, 0.2, height + 0.05, _wire_color(look))
 		Plot.Fence.WALL:
 			if is_free_end:
 				_add_pillar(foot, right, side, 0.19, height + 0.22, look)
 		Plot.Fence.LOW_WALL:
 			if is_free_end or look % 4 < 2:
 				_add_pillar(foot, right, side, 0.16, height + (0.72 if look % 4 < 2 else 0.35), look)
+
+
+## Pfosten von Drahtzäunen aus der Ferne: je Stück bis zu [constant FencePanels.ROW] auf einmal.
+func _add_far_posts(feet: PackedVector3Array, depth: float, height: float, look: int) -> void:
+	var side: Vector3 = _across(feet[-1], feet[0])
+	for first: int in range(0, feet.size(), FencePanels.ROW):
+		var last: int = mini(first + FencePanels.ROW, feet.size()) - 1
+		var spacing: Vector3 = (feet[last] - feet[first]) / maxi(last - first, 1)
+		if last == first:
+			spacing = side.cross(Vector3.UP)
+		_canvas.place(PlotKit.FAR_POSTS + last - first, Transform3D(
+			Basis(spacing / FencePanels.LENGTH, Vector3.UP * (height + 0.05 + depth), side),
+			feet[first] + Vector3.DOWN * depth
+		), _wire_color(look))
 
 
 func _place_post(
@@ -144,15 +180,20 @@ func _add_bars(a: Vector3, b: Vector3, low: float, high: float, look: int) -> vo
 	_place_panel(PlotKit.BARS + (1 if look % 3 == 0 else 0), a, b, low, high, _metal(look))
 
 
-func _add_wire(a: Vector3, b: Vector3, height: float, look: int, run: float) -> void:
+## [param drops]: so weit reicht das Geflecht an beiden Enden unter den Fußpunkt.
+func _add_wire(
+	a: Vector3, b: Vector3, drops: Vector2, height: float, look: int, run: float
+) -> void:
+	const GAP: float = 0.04
 	var color: Color = _wire_color(look)
 	color.a = 1.0 if (look >> 3) % 2 == 0 else 0.0
 	var length: float = Vector2(b.x - a.x, b.z - a.z).length()
 	var from: Vector3 = a - _canvas.origin
 	var to: Vector3 = b - _canvas.origin
+	var depth: float = height - GAP + (drops.x + drops.y) * 0.5
 	_canvas.wire.add_quad(
-		from + Vector3.UP * height, to + Vector3.UP * height, to + Vector3.UP * 0.04,
-		from + Vector3.UP * 0.04, Rect2(run, height, length, 0.04 - height), color
+		from + Vector3.UP * height, to + Vector3.UP * height, to + Vector3.UP * (GAP - drops.y),
+		from + Vector3.UP * (GAP - drops.x), Rect2(run, height, length, -depth), color
 	)
 
 

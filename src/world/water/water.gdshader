@@ -1,8 +1,9 @@
 shader_type spatial;
 render_mode cull_back;
-// Bäche und Teiche: trübes Wasser mit bewegter Oberfläche.
+// Bäche, Teiche und Klärbecken: trübes Wasser mit bewegter Oberfläche.
 // COLOR.r = 1 für Bäche; dann ist COLOR.g das Gefälle, COLOR.b die halbe Breite / 4 m und
 // UV = (Lage quer, ±1 an der Uferlinie; Strecke entlang des Bachs).
+// Sonst steht das Wasser: UV.x nennt den Abstand vom Ufer in Metern, COLOR.b = 1 ein Klärbecken.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/world/roads/pattern.gdshaderinc"
@@ -82,10 +83,34 @@ void fragment() {
 		vec2 drift = vec2(TIME * 0.05, TIME * 0.03);
 		vec2 a = texture(macro_noise, (world_position.xz + drift) / 2.6).rg;
 		vec2 b = texture(macro_noise, (world_position.xz * 1.7 + drift * 1.4 + 3.1) / 1.9).rg;
+		vec2 still = texture(macro_noise, world_position.xz / 4.3).rg;
 		tilt = (a + b - 1.0) * 0.16;
-		ALBEDO = mix(vec3(0.028, 0.036, 0.026), vec3(0.05, 0.05, 0.034), a.r);
+		vec3 color = mix(vec3(0.028, 0.036, 0.026), vec3(0.05, 0.05, 0.034), a.r);
+		float rough = 0.07;
+		if (COLOR.b > 0.5) {
+			// Belebtschlamm: braun und undurchsichtig, mit dünnen Schaumschlieren.
+			vec2 curl = world_position.xz + (still - 0.5) * 3.0;
+			float foam = 1.0 - smoothstep(0.0, 0.09, abs(texture(macro_noise, curl / 7.0 + drift * 0.2).r - 0.5));
+			foam *= smoothstep(0.42, 0.62, texture(macro_noise, world_position.xz / 19.0).g) * smoothstep(0.35, 0.6, a.g);
+			color = mix(vec3(0.052, 0.044, 0.026), vec3(0.2, 0.185, 0.15), foam * 0.6);
+			rough = mix(0.1, 0.5, foam);
+		} else {
+			// Zum Ufer hin wird es flach: Schlamm und Kiesel scheinen durch.
+			float depth = clamp(UV.x * 0.34 + (still.r - 0.5) * 0.22, 0.0, 1.8);
+			vec2 ground = world_position.xz + eye.xz / max(-eye.y, 0.3) * depth * 0.6 + tilt * depth;
+			vec3 mud = mix(vec3(0.085, 0.07, 0.045), vec3(0.05, 0.052, 0.028), still.g);
+			vec3 bed = mix(mud, pebbles(ground, 0.2, pixel), smoothstep(0.52, 0.66, still.g) * 0.8);
+			color = mix(bed * 0.75, color, 1.0 - exp(-depth / max(-eye.y, 0.35) * 2.4));
+			// In stillen Winkeln treiben Wasserlinsen.
+			float calm = smoothstep(2.9, 0.3, UV.x) * smoothstep(0.54, 0.62, texture(macro_noise, world_position.xz / 27.0).r);
+			float leaves = calm * smoothstep(0.5, 0.56, still.r * 0.55 + texture(macro_noise, world_position.xz / 0.9).g * 0.5);
+			color = mix(color, vec3(0.075, 0.12, 0.022), leaves * 0.85);
+			rough = mix(rough, 0.55, leaves);
+			tilt *= smoothstep(0.0, 0.05, depth) * (1.0 - leaves);
+		}
+		ALBEDO = color;
 		AO = 0.9;
-		ROUGHNESS = 0.07;
+		ROUGHNESS = rough;
 		SPECULAR = 0.5;
 	}
 	tilt += rain_ripples(world_position.xz, TIME, 1.0 - smoothstep(14.0, 38.0, away));

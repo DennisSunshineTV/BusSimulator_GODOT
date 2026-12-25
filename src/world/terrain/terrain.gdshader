@@ -1,18 +1,20 @@
 shader_type spatial;
 // Gelände: mischt Bodenarten aus einer Weltkarte mit unregelmäßigen Rändern.
 // COLOR.r erzwingt Schotter, COLOR.g bewächst das Bankett auch neben Äckern mit Gras,
-// COLOR.b erlaubt, das Gelände in der Ferne auf die Höhe des Getreides zu heben,
+// COLOR.b hebt das Gelände in der Ferne auf die Höhe des Getreides, zum Feldrand hin weniger,
 // COLOR.a unter 1 hält Ufer feucht.
 // UV.y nennt auf Banketten den Abstand entlang der Straße, für Stützmauern.
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/streaming/merged.gdshaderinc"
 #include "ground_tone.gdshaderinc"
 #include "res://src/world/fields/fields.gdshaderinc"
 
 const int GROUND_COUNT = 10;
 // Bruchstein der Stützmauern, im Texturfeld hinter allen Bodenarten.
 const int WALL_LAYER = GROUND_COUNT;
+const int OCCUPIED = 128;
 
 uniform sampler2DArray albedo_maps : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normal_maps : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -25,63 +27,95 @@ uniform vec3 ground_colors[GROUND_COUNT];
 
 varying vec3 world_position;
 varying vec3 world_normal;
-// Anteil der Bestandshöhe, um den das Gelände hier angehoben ist.
-varying float raised;
 
 void vertex() {
+	TAKE_TILE
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
-	raised = 0.0;
-	if (COLOR.b > 0.5) {
+	if (COLOR.b > 0.0) {
 		// Auch die Schattenkarte misst ab dem Betrachter, sonst läge das Feld im eigenen Schatten.
 		float away = distance(world_position.xz, MAIN_CAM_INV_VIEW_MATRIX[3].xz);
-		raised = smoothstep(plant_reach * 0.55, plant_reach * 0.85, away);
+		float raised = COLOR.b * smoothstep(plant_reach * 0.55, plant_reach * 0.85, away);
 		float height = crop_height(world_position.xz) * 0.94;
 		VERTEX.y += height * raised;
 		world_position.y += height * raised;
 	}
 }
 
+// Eintrag der Bodenkarte: die Bodenart und OCCUPIED für Straßen, Höfe und Häuser darüber.
+int entry_at(ivec2 cell) {
+	float value = texelFetch(ground_map, clamp(cell, ivec2(0), textureSize(ground_map, 0) - 1), 0).r;
+	return int(value * 255.0 + 0.5);
+}
+
 int ground_at(ivec2 cell, bool is_verge) {
-	ivec2 size = textureSize(ground_map, 0);
-	float value = texelFetch(ground_map, clamp(cell, ivec2(0), size - 1), 0).r;
-	int kind = int(value * 255.0 + 0.5) & 127;
+	int kind = entry_at(cell) & ~OCCUPIED;
 	kind = kind == GROUND_SCRUB ? GROUND_MEADOW : min(kind, GROUND_COUNT - 1);
 	return is_verge && kind >= GROUND_CROP && kind <= GROUND_FOREST ? GROUND_MEADOW : kind;
+}
+
+// Anteil des offenen Landes rund um eine Stelle im Wald, auch Straßen lassen Licht herein.
+float open_land_at(ivec2 cell) {
+	float open = 0.0;
+	for (int k = 0; k < 4; k++) {
+		open += entry_at(cell + ivec2(k & 1, k >> 1) * 5 - 2) == GROUND_FOREST ? 0.0 : 0.25;
+	}
+	return open;
+}
+
+// Wie weit das Gelände hier unter Straßen, Höfen und Häusern liegt.
+float covered_at(vec2 position) {
+	vec2 cell = (position - map_origin) / map_step;
+	ivec2 corner = ivec2(floor(cell));
+	vec4 found;
+	for (int k = 0; k < 4; k++) {
+		found[k] = (entry_at(corner + ivec2(k & 1, k >> 1)) & OCCUPIED) != 0 ? 1.0 : 0.0;
+	}
+	vec2 part = fract(cell);
+	return mix(mix(found.x, found.y, part.x), mix(found.z, found.w, part.x), part.y);
 }
 
 // Die Ableitungen kommen von außen: Benachbarte Bildpunkte können verschiedene Böden zeigen,
 // aus der Kachelgröße abgeleitete Mipstufen würden an der Grenze springen.
 void add_ground(
-	int kind, float weight, vec2 position, vec2 step_x, vec2 step_y, float mix_noise, float far,
+	int kind, float weight, vec2 position, vec2 step_x, vec2 step_y, float mix_noise, float away,
 	float calm, vec3 tone, inout vec3 albedo, inout vec2 bump, inout vec3 orm
 ) {
 	if (weight < 0.004) {
 		return;
 	}
-	// Zwei verschieden große, gedrehte Kacheln verbergen die Wiederholung.
+	// Eine zweite, gedrehte Kachel verbirgt die Wiederholung. Vor der Kamera ist sie kaum größer als
+	// die erste, sonst wüchsen dort Riesenblätter; in der Ferne viel gröber. Wo sie wechselt, steht
+	// die erste allein.
+	const mat2 TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	const float CHANGE = 42.0;
+	bool is_near = away < CHANGE;
+	float share = smoothstep(0.35, 0.65, mix_noise);
+	share = is_near ? share * smoothstep(CHANGE, 26.0, away)
+		: max(share * smoothstep(CHANGE, 70.0, away), smoothstep(CHANGE, 180.0, away));
 	float tile = tile_sizes[kind];
+	mat2 turn = TURN / (tile * (is_near ? 1.3 : 3.3));
 	vec3 uv_a = vec3(position / tile, float(kind));
-	// Bei Schotter bliebe die Steingröße sonst nicht glaubhaft.
-	float coarser = kind == GROUND_GRAVEL ? 1.3 : 3.3;
-	mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) / (tile * coarser);
 	vec3 uv_b = vec3(turn * position, float(kind));
 	vec2 a_x = step_x / tile;
 	vec2 a_y = step_y / tile;
-	float share = max(smoothstep(0.35, 0.65, mix_noise), far);
 	vec3 color = vec3(0.0);
 	vec3 surface = vec3(0.0);
 	if (share < 0.99) {
 		color = textureGrad(albedo_maps, uv_a, a_x, a_y).rgb * (1.0 - share);
 		surface = textureGrad(orm_maps, uv_a, a_x, a_y).rgb * (1.0 - share);
-		vec2 relief = textureGrad(normal_maps, uv_a, a_x, a_y).xy * 2.0 - 1.0;
-		bump += weight * relief * (1.0 - share * 0.7);
+		bump += weight * (1.0 - share) * (textureGrad(normal_maps, uv_a, a_x, a_y).xy * 2.0 - 1.0);
 	}
 	if (share > 0.01) {
 		vec2 b_x = turn * step_x;
 		vec2 b_y = turn * step_y;
 		color += textureGrad(albedo_maps, uv_b, b_x, b_y).rgb * share;
 		surface += textureGrad(orm_maps, uv_b, b_x, b_y).rgb * share;
+		if (is_near) {
+			vec2 tilt = textureGrad(normal_maps, uv_b, b_x, b_y).xy * 2.0 - 1.0;
+			tilt = vec2(tilt.x, -tilt.y) * TURN;
+			bump += weight * share * vec2(tilt.x, -tilt.y);
+		}
 	}
 	if (calm > 0.0) {
 		color = mix(color, textureLod(albedo_maps, uv_b, 7.0).rgb, calm);
@@ -105,10 +139,11 @@ float crop_cover(Crop crop, vec2 frame, vec2 fine, float blur) {
 	return cover * (1.0 - track * crop.tracks * 0.9 / (1.0 + blur * 2.2));
 }
 
-// Acker: bearbeiteter Boden oder Stoppel, darüber der Bestand.
+// Acker: bearbeiteter Boden oder Stoppel, darüber der Bestand. Wo er am Rand abfällt, sieht man
+// von der Seite Stängel im Schatten; stems nennt, wie stark.
 void add_field(
 	float weight, vec2 position, vec2 step_x, vec2 step_y, vec2 broad, vec2 medium, vec2 fine,
-	float far, float calm, float away, inout vec3 albedo, inout vec2 bump, inout vec3 orm
+	float depth, float calm, float away, float stems, inout vec3 albedo, inout vec2 bump, inout vec3 orm
 ) {
 	if (weight < 0.004) {
 		return;
@@ -116,7 +151,7 @@ void add_field(
 	Field field = field_at(position);
 	if (field.row == 0) {
 		add_ground(
-			GROUND_MEADOW, weight, position, step_x, step_y, medium.g, far, calm,
+			GROUND_MEADOW, weight, position, step_x, step_y, medium.g, depth, calm,
 			ground_tone(GROUND_MEADOW, broad, medium), albedo, bump, orm
 		);
 		return;
@@ -129,7 +164,7 @@ void add_field(
 	vec3 color = vec3(0.0);
 	vec3 surface = vec3(0.0);
 	add_ground(
-		crop.soil, 1.0, field.frame.yx, turn * step_x, turn * step_y, medium.g, far, calm,
+		crop.soil, 1.0, field.frame.yx, turn * step_x, turn * step_y, medium.g, depth, calm,
 		ground_tone(crop.soil, broad, medium), color, relief, surface
 	);
 	float blur = max(length(vec2(dot(step_x, across), dot(step_y, across))), 0.001);
@@ -139,7 +174,7 @@ void add_field(
 		vec3 leaf_surface = vec3(0.0);
 		vec2 leaf_relief = vec2(0.0);
 		add_ground(
-			GROUND_CROP, 1.0, field.frame.yx, turn * step_x, turn * step_y, medium.g, far, calm,
+			GROUND_CROP, 1.0, field.frame.yx, turn * step_x, turn * step_y, medium.g, depth, calm,
 			vec3(1.0), leaves, leaf_relief, leaf_surface
 		);
 		float texture_tone = dot(leaves, vec3(0.3, 0.6, 0.1)) / dot(ground_colors[GROUND_CROP], vec3(0.3, 0.6, 0.1));
@@ -147,9 +182,7 @@ void add_field(
 		// Unter echten Halmen liegt der Boden im Schatten.
 		float standing = 1.0 - smoothstep(plant_reach * 0.5, plant_reach * 0.8, away);
 		leaves *= mix(1.0, 0.5, standing * clamp(crop.height * 1.3, 0.0, 1.0));
-		// Der Rand eines hohen Bestands zeigt Stängel im Schatten.
-		float wall = raised * (1.0 - raised) * 4.0 * clamp(crop.height, 0.0, 1.0);
-		leaves *= 1.0 - 0.45 * wall * (1.0 - standing);
+		leaves *= 1.0 - 0.45 * stems * clamp(crop.height, 0.0, 1.0) * (1.0 - standing);
 		color = mix(color, leaves, cover);
 		surface = mix(surface, vec3(1.0, 0.86, 0.0), cover);
 		relief = mix(relief, leaf_relief, cover);
@@ -182,16 +215,52 @@ void add_wall(
 	normal = normalize(mix(normal, normalize(up + along * relief.x + down * relief.y), amount));
 }
 
+// Fels an steilen Hängen. Er ist von den Seiten her aufgetragen; von oben gesehen zöge sich jede
+// Textur dort in die Länge.
+void add_cliff(
+	float amount, vec3 step_x, vec3 step_y, vec3 face, vec3 up, vec2 medium, vec2 fine, inout vec3 albedo,
+	inout vec3 orm, inout vec3 normal
+) {
+	float tile = tile_sizes[GROUND_ROCK] * 1.6;
+	vec2 facing = pow(abs(face.xz), vec2(4.0));
+	facing /= max(facing.x + facing.y, 1e-5);
+	vec3 stone = vec3(0.0);
+	vec3 surface = vec3(0.0);
+	vec3 relief = vec3(0.0);
+	for (int side = 0; side < 2; side++) {
+		if (facing[side] < 0.02) {
+			continue;
+		}
+		int along = side == 0 ? 2 : 0;
+		vec3 uv = vec3(vec2(world_position[along], -world_position.y) / tile, float(GROUND_ROCK));
+		vec2 a = vec2(step_x[along], -step_x.y) / tile;
+		vec2 b = vec2(step_y[along], -step_y.y) / tile;
+		stone += facing[side] * textureGrad(albedo_maps, uv, a, b).rgb;
+		surface += facing[side] * textureGrad(orm_maps, uv, a, b).rgb;
+		vec2 tilt = textureGrad(normal_maps, uv, a, b).xy * 2.0 - 1.0;
+		relief[along] += facing[side] * tilt.x;
+		relief.y -= facing[side] * tilt.y;
+	}
+	// Moos und Erde sammeln sich in den Fugen und auf Absätzen.
+	float moss = smoothstep(0.5, 0.85, medium.g * 0.55 + fine.r * 0.45 + (1.0 - surface.r) * 0.45);
+	stone = mix(stone * mix(0.7, 1.05, medium.r), vec3(0.05, 0.062, 0.022), moss * 0.6);
+	albedo = mix(albedo, stone, amount);
+	orm = mix(orm, surface, amount);
+	normal = normalize(mix(normal, normalize(up + relief * 1.2), amount));
+}
+
 void fragment() {
 	vec2 position = world_position.xz;
-	vec2 step_x = dFdx(position);
-	vec2 step_y = dFdy(position);
+	vec3 across = dFdx(world_position);
+	vec3 down = dFdy(world_position);
+	vec2 step_x = across.xz;
+	vec2 step_y = down.xz;
 	vec2 broad = texture(macro_noise, position / BROAD_SCALE).rg;
 	vec2 medium = texture(macro_noise, position / MEDIUM_SCALE).rg;
 	vec2 fine = texture(macro_noise, position / 3.1).rg;
-	float far = smoothstep(40.0, 220.0, length(VERTEX));
+	float depth = length(VERTEX);
 	// Weit weg zählt nur noch der mittlere Farbton, sonst wird die Kachelung sichtbar.
-	float calm = smoothstep(70.0, 320.0, length(VERTEX)) * 0.9;
+	float calm = smoothstep(70.0, 320.0, depth) * 0.9;
 
 	vec2 jitter = (medium - 0.5) * 5.0 + (fine - 0.5) * 1.6;
 	vec2 cell = (position + jitter - map_origin) / map_step;
@@ -210,9 +279,10 @@ void fragment() {
 	float stones = smoothstep(0.35, 0.65, COLOR.r + (fine.r - 0.5) * 0.7 + (medium.g - 0.5) * 0.5);
 	stones *= step(0.001, COLOR.r);
 	float soil = 1.0 - stones;
+	// Im Bankett steckt der Schotter voller Erde.
 	add_ground(
-		GROUND_GRAVEL, stones, position, step_x, step_y, medium.g, far, calm,
-		ground_tone(GROUND_GRAVEL, broad, medium), albedo, bump, orm
+		GROUND_GRAVEL, stones, position, step_x, step_y, medium.g, depth, calm,
+		ground_tone(GROUND_GRAVEL, broad, medium) * vec3(0.76, 0.7, 0.62), albedo, bump, orm
 	);
 	// Gleiche Böden zusammenfassen: Fast überall genügt dann ein einziger.
 	vec4 weights = soil * vec4(
@@ -241,15 +311,39 @@ void fragment() {
 	}
 	ivec4 kinds = ivec4(g00, g10, g01, g11);
 	float away = distance(position, CAMERA_POSITION_WORLD.xz);
+	float stems = smoothstep(0.0, 0.12, COLOR.b) * (1.0 - smoothstep(0.12, 0.5, COLOR.b));
+	stems *= 1.0 - smoothstep(0.08, 0.35, abs(CAMERA_POSITION_WORLD.y - world_position.y) / max(away, 1.0));
 	for (int k = 0; k < 4; k++) {
 		if (kinds[k] == GROUND_CROP) {
 			add_field(
-				weights[k], position, step_x, step_y, broad, medium, fine, far, calm, away, albedo, bump, orm
+				weights[k], position, step_x, step_y, broad, medium, fine, depth, calm, away, stems, albedo, bump,
+				orm
 			);
 			continue;
 		}
+		if (kinds[k] == GROUND_ROCK) {
+			// Auf dem Grund von Steinbrüchen liegen Geröll und Erde; Fels steht nur an den Stufen an.
+			float earth = smoothstep(0.4, 0.62, medium.g * 0.65 + broad.r * 0.35);
+			add_ground(
+				GROUND_GRAVEL, weights[k] * (1.0 - earth), position, step_x, step_y, medium.r, depth, calm,
+				ground_tone(GROUND_GRAVEL, broad, medium) * vec3(0.6, 0.52, 0.46), albedo, bump, orm
+			);
+			add_ground(
+				GROUND_SOIL, weights[k] * earth, position, step_x, step_y, medium.r, depth, calm,
+				ground_tone(GROUND_SOIL, broad, medium), albedo, bump, orm
+			);
+			continue;
+		}
+		if (kinds[k] == GROUND_FOREST && weights[k] > 0.0) {
+			float grown = weights[k] * undergrowth(open_land_at(corner), medium, fine);
+			weights[k] -= grown;
+			add_ground(
+				GROUND_MEADOW, grown, position, step_x, step_y, medium.g, depth, calm,
+				ground_tone(GROUND_MEADOW, broad, medium) * UNDERGROWTH, albedo, bump, orm
+			);
+		}
 		add_ground(
-			kinds[k], weights[k], position, step_x, step_y, medium.g, far, calm,
+			kinds[k], weights[k], position, step_x, step_y, medium.g, depth, calm,
 			ground_tone(kinds[k], broad, medium), albedo, bump, orm
 		);
 	}
@@ -259,10 +353,19 @@ void fragment() {
 	vec3 up = unit_normal(world_normal);
 	vec3 normal = normalize(up + vec3(bump.x, 0.0, -bump.y));
 	float wall = is_verge ? 1.0 - smoothstep(0.45, 0.52, up.y + (medium.r - 0.5) * 0.08) : 0.0;
-	grassy *= 1.0 - wall;
+	// Wahre Lage der Dreiecke: Geglättet wirken Zacken am Hang flacher, als sie sind.
+	vec3 face = cross(across, down);
+	face /= max(length(face), 1e-9);
+	float steep = min(up.y + 0.08, mix(up.y, abs(face.y), 0.6)) + (medium.r - 0.5) * 0.14 + (fine.g - 0.5) * 0.06;
+	steep -= g00 == GROUND_ROCK ? 0.12 : 0.0;
+	float cliff = is_verge ? 0.0 : 1.0 - smoothstep(0.68, 0.76, steep);
+	grassy *= 1.0 - max(wall, cliff);
 	vec3 color = wither(albedo, season_state.z * grassy);
 	if (wall > 0.0) {
 		add_wall(wall, vec2(UV.y, -world_position.y), up, medium, fine, color, orm, normal);
+	}
+	if (cliff > 0.0) {
+		add_cliff(cliff, across, down, face, up, medium, fine, color, orm, normal);
 	}
 	float roughness = orm.g;
 	float dry_roughness = roughness;
@@ -270,11 +373,18 @@ void fragment() {
 	soak(color, roughness, 0.7, max(ground_weather.x * 0.85, 1.0 - COLOR.a));
 	// Halme und Krume streuen auch nass; nur offener Boden glänzt etwas.
 	roughness = max(roughness, dry_roughness * 0.78);
+	// Am Fels hält sich Schnee nur auf Absätzen; nach der Neigung der Dreiecke läge er dort in Zacken.
+	float perch = clamp(0.5 + (normal.y - up.y) * 1.4 + (medium.g - 0.5) * 0.25, 0.0, 1.0);
 	// Zuletzt ragen Schollen und Halme aus der Decke.
-	float cover = snow_cover(up.y, clamp(medium.r * 0.45 + fine.g * 0.35 + (1.0 - orm.r) * 0.6, 0.0, 1.0), ground_weather.z);
+	float cover = snow_cover(mix(up.y, perch, max(cliff, wall)), clamp(medium.r * 0.45 + fine.g * 0.35 + (1.0 - orm.r) * 0.6, 0.0, 1.0), ground_weather.z);
 	lay_snow(color, roughness, metallic, cover);
-	vec3 drift = vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.3 * (1.0 - far);
+	vec3 drift = vec3(fine.r - 0.5, 0.0, fine.g - 0.5) * 0.3 * smoothstep(140.0, 30.0, depth);
 	normal = normalize(mix(normal, normalize(up + drift), cover * 0.9));
+	if (PROJECTION_MATRIX[3][3] > 0.5) {
+		// Aufnahme ohne Perspektive für das indirekte Licht: Dort teilt sich das Gelände seine Zelle mit
+		// dem Belag darüber. Sonst strahlte jede Straße grün wie eine Wiese zurück.
+		color = mix(color, ground_colors[GROUND_PAVED], smoothstep(0.2, 0.7, covered_at(position)));
+	}
 	ALBEDO = color * cloud_light(world_position, dot(normal, cloud_sun.xyz));
 	// Himmelslicht fällt vor allem von oben ein: Halme und Krume verdecken davon weniger als vom Horizont.
 	AO = mix(orm.r * (2.0 - orm.r), 1.0, cover);

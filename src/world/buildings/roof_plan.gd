@@ -78,7 +78,7 @@ func _build_wings() -> void:
 			flat_areas.append(_box_ring(box))
 	for wing: RoofWing in wings:
 		if _build_wing(wing):
-			_add_gables(wing.ring(), wing.height_at, wing.center, wing.across())
+			RoofGables.above(self, wing.ring(), wing.height_at, wing.center, wing.across())
 
 
 ## Schiefer oder stark gegliederter Bau: Flügel über den größten Rechtecken, die Dachflächen am
@@ -105,35 +105,9 @@ func _build_rough_wings(outline: RoofOutline) -> void:
 	flat_areas.append_array(rest)
 	if not outline.apse.is_empty():
 		_build_apse(outline.apse)
-	_close_walls()
+	RoofGables.over_walls(self)
 	for wing: RoofWing in wings:
-		_close_inner_ends(wing)
-
-
-## Giebel über dem Inneren des Baus, wo keine Außenwand bis unter das Dach reicht.
-func _close_inner_ends(wing: RoofWing) -> void:
-	const BESIDE_WALL: float = 0.6
-	if wing.has_hips():
-		return
-	for end: float in [-1.0, 1.0] as Array[float]:
-		var middle: Vector2 = wing.point(wing.half_length * end, 0.0)
-		var is_inside: bool = wing.start_inside if end < 0.0 else wing.end_inside
-		if is_inside or not Geometry2D.is_point_in_polygon(middle, ring):
-			continue
-		var has_wall: bool = false
-		for index: int in ring.size():
-			var a: Vector2 = ring[index - 1]
-			var b: Vector2 = ring[index]
-			var distance: float = Geometry2D.get_closest_point_to_segment(middle, a, b).distance_to(middle)
-			var is_parallel: bool = absf(a.direction_to(b).dot(wing.across())) > 0.97
-			has_wall = has_wall or is_parallel and distance < BESIDE_WALL
-		if not has_wall:
-			var left: Vector2 = wing.point(wing.half_length * end, -wing.half_width * end)
-			var right: Vector2 = wing.point(wing.half_length * end, wing.half_width * end)
-			gables.append(PackedVector3Array([
-				Vector3(right.x, 0.0, right.y), Vector3(middle.x, wing.rise, middle.y),
-				Vector3(left.x, 0.0, left.y)
-			]))
+		RoofGables.inside(self, wing)
 
 
 ## Halbes Zeltdach: Jede Seite steigt von ihrer Traufe zur Mitte der Sehne an.
@@ -290,7 +264,7 @@ func _build_common_roof() -> void:
 			]
 			for part: PackedVector2Array in Geometry2D.intersect_polygons(grown, half):
 				_add_piece(part, wing.across() * -side * slope, wing.center, wing.rise, true)
-	_add_gables(ring, wing.height_at, wing.center, wing.across())
+	RoofGables.above(self, ring, wing.height_at, wing.center, wing.across())
 
 
 func _build_shed() -> void:
@@ -309,77 +283,10 @@ func _build_shed() -> void:
 		ring, _verge, Geometry2D.JOIN_MITER
 	):
 		_add_piece(grown, wing.across() * slope, wing.center, wing.rise * 0.5, false)
-	_add_gables(ring, height, wing.center, Vector2.ZERO)
+	RoofGables.above(self, ring, height, wing.center, Vector2.ZERO)
 
 
 func _add_piece(
 	polygon: PackedVector2Array, gradient: Vector2, at: Vector2, height: float, has_ridge: bool
 ) -> void:
 	pieces.append(RoofPiece.create(polygon, gradient, at, height, has_ridge))
-
-
-## Wandflächen zwischen Traufhöhe und Dachunterseite.
-func _add_gables(
-	outline: PackedVector2Array, height: Callable, center: Vector2, across: Vector2
-) -> void:
-	for index: int in outline.size():
-		var a: Vector2 = outline[index]
-		var b: Vector2 = outline[(index + 1) % outline.size()]
-		var stops: PackedVector2Array = [a, b]
-		var side_a: float = (a - center).dot(across)
-		var side_b: float = (b - center).dot(across)
-		if side_a * side_b < -0.0001:
-			stops.insert(1, a.lerp(b, side_a / (side_a - side_b)))
-		var top: PackedVector3Array = []
-		var highest: float = 0.0
-		for stop: Vector2 in stops:
-			var level: float = height.call(stop)
-			highest = maxf(highest, level)
-			top.append(Vector3(stop.x, maxf(level, 0.0), stop.y))
-		if highest > 0.03:
-			gables.append(top)
-
-
-## Wie [method _add_gables] für Wände, über denen mehrere Flügel zusammentreffen.
-func _close_walls() -> void:
-	const STEP: float = 0.6
-	for index: int in ring.size():
-		var a: Vector2 = ring[index]
-		var b: Vector2 = ring[(index + 1) % ring.size()]
-		var steps: int = maxi(1, ceili(a.distance_to(b) / STEP))
-		var stops: PackedFloat32Array = []
-		for step: int in steps + 1:
-			stops.append(step / float(steps))
-		for wing: RoofWing in wings:
-			var side_a: float = (a - wing.center).dot(wing.across())
-			var side_b: float = (b - wing.center).dot(wing.across())
-			if side_a * side_b < -0.0001:
-				stops.append(side_a / (side_a - side_b))
-		stops.sort()
-		var top: PackedVector3Array = []
-		var highest: float = 0.0
-		for share: float in stops:
-			var place: Vector2 = a.lerp(b, share)
-			var level: float = _height_over(place)
-			highest = maxf(highest, level)
-			# Punkte auf einer Geraden sind überflüssig; ein Giebel behält so genau drei.
-			var stop: Vector3 = Vector3(place.x, level, place.y)
-			while top.size() > 1 and _is_between(top[-2], top[-1], stop):
-				top.remove_at(top.size() - 1)
-			top.append(stop)
-		if highest > 0.03:
-			gables.append(top)
-
-
-static func _is_between(a: Vector3, middle: Vector3, b: Vector3) -> bool:
-	var share: float = a.distance_to(middle) / maxf(a.distance_to(b), 0.001)
-	return a.lerp(b, minf(share, 1.0)).distance_to(middle) < 0.015
-
-
-func _height_over(place: Vector2) -> float:
-	const MARGIN: float = 0.6
-	var height: float = 0.0
-	for wing: RoofWing in wings:
-		if wing.contains(place, MARGIN):
-			height = maxf(height, wing.height_at(place))
-	return height

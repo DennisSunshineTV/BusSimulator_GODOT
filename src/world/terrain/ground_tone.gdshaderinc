@@ -29,3 +29,12 @@ vec3 ground_tone(int kind, vec2 broad, vec2 medium) {
 	}
 	return tone;
 }
+
+// Farbton von Kraut und Moos im Schatten der Bäume, bezogen auf die Wiese.
+const vec3 UNDERGROWTH = vec3(0.7, 0.78, 0.66);
+
+// Wie weit Kraut und Gras die Laubstreu überwachsen: am Waldrand fast überall, im Inneren nur in
+// Flecken. open ist der Anteil des offenen Landes ringsum, fine das Rauschen mit 3 m Maßstab.
+float undergrowth(float open, vec2 medium, vec2 fine) {
+	return smoothstep(0.55, 0.63, medium.r * 0.6 + fine.g * 0.4 + open * 0.34);
+}

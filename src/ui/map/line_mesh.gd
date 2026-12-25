@@ -65,12 +65,21 @@ func is_empty() -> bool:
 
 
 func create() -> ArrayMesh:
+	return create_flat(_places, _sides, _details, _indices)
+
+
+## Flaches Mesh, dessen Punkte erst der Shader in Richtung [param sides] auseinanderrückt.
+## [param details]: vier freie Werte je Punkt.
+static func create_flat(
+	places: PackedVector2Array, sides: PackedVector2Array, details: PackedFloat32Array,
+	indices: PackedInt32Array
+) -> ArrayMesh:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _places
-	arrays[Mesh.ARRAY_TEX_UV] = _sides
-	arrays[Mesh.ARRAY_CUSTOM0] = _details
-	arrays[Mesh.ARRAY_INDEX] = _indices
+	arrays[Mesh.ARRAY_VERTEX] = places
+	arrays[Mesh.ARRAY_TEX_UV] = sides
+	arrays[Mesh.ARRAY_CUSTOM0] = details
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh: ArrayMesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(
 		Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},

@@ -142,8 +142,8 @@ static func _ground() -> Array[SurfaceRecipe]:
 			Color(0.4, 0.33, 0.25), Color(0.6, 0.5, 0.32), Color(0.84, 0.76, 0.55)
 		]).with_values([18.0]),
 		_recipe(FOREST_FLOOR, "forest_floor", 2.0, 0.04).with_colors([
-			Color(0.2, 0.15, 0.1), Color(0.3, 0.2, 0.12), Color(0.45, 0.32, 0.19),
-			Color(0.58, 0.45, 0.29), Color(0.25, 0.31, 0.12)
+			Color(0.18, 0.145, 0.11), Color(0.28, 0.215, 0.155), Color(0.41, 0.32, 0.23),
+			Color(0.55, 0.455, 0.335), Color(0.25, 0.29, 0.14)
 		]).with_values([22.0]),
 		_recipe(GRAVEL, "gravel", 1.6, 0.04).with_colors([
 			Color(0.45, 0.44, 0.43), Color(0.56, 0.53, 0.48), Color(0.66, 0.63, 0.58)

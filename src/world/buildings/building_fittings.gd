@@ -124,7 +124,7 @@ func _add_french_balcony(panel: BuildingModel.WallPanel) -> void:
 
 
 func add_door(panel: BuildingModel.WallPanel) -> void:
-	if _style.kind not in PlotPlanner.DWELLINGS:
+	if _style.kind not in WorldTypes.DWELLINGS:
 		return
 	var beside: float = panel.size.x + 0.32
 	if panel.clearance > 0.55:
@@ -135,10 +135,13 @@ func add_door(panel: BuildingModel.WallPanel) -> void:
 				Color(0.86, 0.86, 0.85), Color(0.22, 0.22, 0.23), Color(0.6, 0.61, 0.62), Color(0.32, 0.18, 0.12)
 			][_random.randi_range(0, 3)]
 			_canvas.place(BuildingKit.Part.MAILBOX, _on_panel(panel, beside + 0.06, 1.25, 0.0), color)
+	const SEAT_ROOM: float = 1.0
+	var room: float = _model.room_before(panel.origin, panel.right.cross(panel.up), SEAT_ROOM)
 	if _random.randf() < 0.3:
 		var scale: Vector3 = Vector3.ONE * _random.randf_range(0.85, 1.1)
-		_canvas.place(BuildingKit.Part.PLANTER, _on_panel(panel, -0.02, -0.02, 0.32, scale))
-	if panel.clearance > 1.3 and _random.randf() < 0.12:
+		if room >= 0.75:
+			_canvas.place(BuildingKit.Part.PLANTER, _on_panel(panel, -0.02, -0.02, 0.32, scale))
+	if panel.clearance > 1.3 and _random.randf() < 0.12 and room >= SEAT_ROOM:
 		var place: Vector3 = panel.at(-1.2, 0.0, 0.3)
 		var ground: float = _model.ground_at(Vector2(place.x, place.z))
 		_canvas.place(BuildingKit.Part.BENCH, _on_panel(panel, -1.2, ground - panel.origin.y, 0.02))
@@ -151,7 +154,7 @@ func add_roof() -> void:
 		_add_ridge_caps(wing)
 	for chimney: Vector3 in _model.chimneys:
 		_top_chimney(chimney)
-	if _style.kind not in PlotPlanner.DWELLINGS or _style.shape != WorldTypes.RoofShape.GABLED:
+	if _style.kind not in WorldTypes.DWELLINGS or _style.shape != WorldTypes.RoofShape.GABLED:
 		return
 	var main: RoofWing = _model.plan.wings[0]
 	var ridge: float = _model.floor_height + _style.eaves + main.rise + BuildingModel.ROOF_LIFT
@@ -180,7 +183,7 @@ func _on_roof(wing: RoofWing, along: float, side: float) -> Vector3:
 func _add_ridge_caps(wing: RoofWing) -> void:
 	if _style.roof_layer == BuildingStyle.Layer.SLATE:
 		return
-	var span: Vector2 = BuildingMesher.ridge_span(wing, _style)
+	var span: Vector2 = BuildingRoofMesher.ridge_span(wing, _style)
 	var length: float = span.y - span.x
 	if length < 0.5:
 		return

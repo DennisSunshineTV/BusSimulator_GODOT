@@ -44,8 +44,7 @@ func _build() -> void:
 		_add_rails()
 		_add_door_screens()
 		InteriorFittings.build(_plan, _parts, _ceiling)
-	if _plan.is_first():
-		_add_info_display()
+	_add_passenger_screen()
 
 
 func _add_lining() -> void:
@@ -140,7 +139,16 @@ static func add_floor_area(
 
 func _add_city_floor() -> void:
 	var y: float = _spec.floor_height
-	add_floor_area(_plan, _parts, -1.22, 1.22, _plan.side_from, _plan.side_to, y)
+	var from: float = _plan.side_from
+	for axle: BusSpec.Axle in _plan.segment.axles:
+		# In den Radhäusern liegt kein Boden, sonst schnitte er durch eingeschlagene Räder.
+		var reach: float = _spec.wheel_radius + BodyPlan.ARCH_GAP
+		add_floor_area(_plan, _parts, -1.22, 1.22, from, axle.station - reach, y)
+		add_floor_area(
+			_plan, _parts, -BodyMesher.WHEEL_WELL, BodyMesher.WHEEL_WELL, axle.station - reach, axle.station + reach, y
+		)
+		from = axle.station + reach
+	add_floor_area(_plan, _parts, -1.22, 1.22, from, _plan.side_to, y)
 	for panel: BodyPanel in _plan.panels():
 		if panel.face >= BodyPanel.Face.FRONT:
 			var end: float = _plan.side_from if panel == _plan.front else _plan.side_to
@@ -182,10 +190,10 @@ func _add_tongue(station: float, direction: float) -> void:
 	_parts.on(PartSet.FLOOR).add_quad(corners[0], corners[1], corners[2], corners[3], Rect2(), FLOOR)
 
 
-## Zum Radhaus hin offen, sonst verdeckt der Kasten von außen das Rad.
+## Zum Radhaus hin und unten offen, sonst verdeckt der Kasten von außen das Rad.
 func _add_wheel_boxes() -> void:
 	var top: float = _spec.wheel_radius * 2.0 + BodyPlan.ARCH_GAP + 0.03
-	var inner: float = BodyMesher.wheel_well_depth() - 0.02
+	var inner: float = BodyMesher.WHEEL_WELL - 0.02
 	for axle: BusSpec.Axle in _plan.segment.axles:
 		for side: float in [-1.0, 1.0] as Array[float]:
 			var width: float = 1.22 - inner
@@ -196,7 +204,7 @@ func _add_wheel_boxes() -> void:
 					Vector3(side * (inner + width * 0.5), (top + 0.3) * 0.5, _plan.z(axle.station))
 				),
 				Vector3(width, top - 0.3, (_spec.wheel_radius + BodyPlan.ARCH_GAP) * 2.0 + 0.1),
-				0.05, WALL_LOW, 3, Vector3.RIGHT * side
+				0.05, WALL_LOW, 3, Vector3(side, -1.0, 0.0)
 			)
 
 
@@ -207,7 +215,7 @@ func _pole(x: float, station: float, from: float, to: float) -> void:
 
 
 ## Stationen, zwischen denen die Haltestangen eines Wagenteils verlaufen.
-static func _rail_span(spec: BusSpec, index: int) -> Vector2:
+static func rail_span(spec: BusSpec, index: int) -> Vector2:
 	var segment: BusSpec.Segment = spec.segments[index]
 	var is_last: bool = index == spec.segments.size() - 1
 	return Vector2(segment.front + (2.35 if index == 0 else 0.3), segment.back - (1.0 if is_last else 0.3))
@@ -216,7 +224,7 @@ static func _rail_span(spec: BusSpec, index: int) -> Vector2:
 ## Stationen der Halteschlaufen eines Wagenteils, auf beiden Seiten gleich.
 static func strap_stations(spec: BusSpec, index: int) -> PackedFloat32Array:
 	const SPACING: float = 0.7
-	var span: Vector2 = _rail_span(spec, index) + Vector2(0.5, -0.5)
+	var span: Vector2 = rail_span(spec, index) + Vector2(0.5, -0.5)
 	var count: int = floori((span.y - span.x) / SPACING)
 	var result: PackedFloat32Array = []
 	for number: int in count:
@@ -227,8 +235,8 @@ static func strap_stations(spec: BusSpec, index: int) -> PackedFloat32Array:
 func _add_rails() -> void:
 	var floor_y: float = _spec.floor_height
 	var height: float = floor_y + 1.92
-	var from: float = _rail_span(_spec, _plan.index).x
-	var to: float = _rail_span(_spec, _plan.index).y
+	var from: float = rail_span(_spec, _plan.index).x
+	var to: float = rail_span(_spec, _plan.index).y
 	for side: float in [-1.0, 1.0] as Array[float]:
 		var path: PackedVector3Array = [
 			Vector3(side * 0.6, _ceiling, _plan.z(from)), Vector3(side * RAIL_X, height, _plan.z(from + 0.12)),
@@ -317,14 +325,27 @@ static func add_glass(parts: PartSet, low: Vector3, high: Vector3) -> void:
 	)
 
 
-func _add_info_display() -> void:
-	var station: float = CoachInterior.FLOOR_START if _is_coach() else 2.2
-	var place: Vector3 = Vector3(0.0, _ceiling - 0.13, _plan.z(station))
+## Bildschirm für die Fahrgäste, der vorn in jedem Wagenteil von der Decke hängt.
+func _add_passenger_screen() -> void:
+	const BEZEL: float = 0.022
+	const DEPTH: float = 0.055
+	var width: float = 0.76 if _is_coach() else 1.0
+	var height: float = width * PassengerScreen.EXTENT.y / PassengerScreen.EXTENT.x
+	var station: float = _plan.segment.front + 0.16
+	if _plan.is_first():
+		station = CoachInterior.FLOOR_START if _is_coach() else 2.2
+	var place: Vector3 = Vector3(0.0, _ceiling - 0.02 - BEZEL - height * 0.5, _plan.z(station))
 	ShapeKit.rounded_box(
-		_parts.on(PartSet.PLASTIC), Transform3D(Basis.IDENTITY, place), Vector3(1.02, 0.2, 0.07), 0.015, DARK
+		_parts.on(PartSet.PLASTIC), Transform3D(Basis.IDENTITY, place),
+		Vector3(width + BEZEL * 2.0, height + BEZEL * 2.0, DEPTH), 0.012, DARK, 3
 	)
-	var back: Vector3 = place + Vector3(0.0, 0.0, 0.037)
-	_parts.on(PartSet.DISPLAY).add_quad(
-		back + Vector3(-0.47, 0.065, 0.0), back + Vector3(0.47, 0.065, 0.0),
-		back + Vector3(0.47, -0.065, 0.0), back + Vector3(-0.47, -0.065, 0.0), Rect2(0, 0, 1, 1)
+	for side: float in [-1.0, 1.0] as Array[float]:
+		_parts.on(PartSet.PLASTIC).add_box(
+			Vector3(side * width * 0.32, _ceiling - 0.012, place.z), Basis.from_scale(Vector3(0.05, 0.016, 0.02)), DARK
+		)
+	var face: Vector3 = place + Vector3(0.0, 0.0, DEPTH * 0.5 + 0.0015)
+	var half: Vector3 = Vector3(width * 0.5, 0.0, 0.0)
+	var up: Vector3 = Vector3(0.0, height * 0.5, 0.0)
+	_parts.on(PartSet.SCREEN).add_quad(
+		face - half + up, face + half + up, face + half - up, face - half - up, Rect2(0.0, 0.0, 1.0, 1.0)
 	)

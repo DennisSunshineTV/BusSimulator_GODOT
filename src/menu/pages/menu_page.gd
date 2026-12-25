@@ -25,5 +25,16 @@ func first_focus() -> Control:
 	return null
 
 
-func _add_caption(text: String) -> void:
-	add_child(UiStyle.label(text, 16, UiStyle.TEXT_MUTED))
+## Am oberen und unteren Rand bleibt die Auswahl in der Seite, statt in die Leiste zu springen.
+func _input(event: InputEvent) -> void:
+	var side: int = -1
+	if event.is_action_pressed(&"ui_down", true):
+		side = SIDE_BOTTOM
+	elif event.is_action_pressed(&"ui_up", true):
+		side = SIDE_TOP
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	if side < 0 or focused == null or not is_visible_in_tree() or not is_ancestor_of(focused):
+		return
+	var next: Control = focused.find_valid_focus_neighbor(side as Side)
+	if next == null or not is_ancestor_of(next):
+		get_viewport().set_input_as_handled()

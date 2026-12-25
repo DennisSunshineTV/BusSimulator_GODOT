@@ -3,7 +3,7 @@ extends RefCounted
 ## Materialien der Spielwelt. Wird einmal erzeugt und von allen Kacheln geteilt.
 
 const _TERRAIN_SHADER: Shader = preload("res://src/world/terrain/terrain.gdshader")
-const _HORIZON_SHADER: Shader = preload("res://src/world/terrain/horizon.gdshader")
+const _SURROUNDINGS_SHADER: Shader = preload("res://src/world/surroundings/surroundings_ground.gdshader")
 const _ROAD_SHADER: Shader = preload("res://src/world/roads/road.gdshader")
 ## Reihenfolge entspricht WorldTypes.Ground; unter Gebüsch wächst Wiese.
 const GROUND_SURFACES: Array[StringName] = [
@@ -54,7 +54,8 @@ static var _crack_map: ImageTexture
 static var herb_arrays: Array[Texture2DArray] = []
 
 var terrain: ShaderMaterial = ShaderMaterial.new()
-var horizon: ShaderMaterial = ShaderMaterial.new()
+## Boden außerhalb des Spielgebiets.
+var surroundings: ShaderMaterial = ShaderMaterial.new()
 var sidewalk: ShaderMaterial
 ## Gehwegbeläge in der Reihenfolge von [enum StreetCharacter.Walk].
 var walks: Array[ShaderMaterial] = []
@@ -88,8 +89,9 @@ var _roads: Dictionary[WorldTypes.Surface, ShaderMaterial] = {}
 var _building_kit: BuildingKit
 var _yard_kit: YardKit
 var _fixture_kit: FixtureKit
+var _plot_kit: PlotKit
 ## Je Sammlung eine Sperre, damit niemand auf fremde Teile wartet.
-var _kit_mutexes: Array[Mutex] = [Mutex.new(), Mutex.new(), Mutex.new()]
+var _kit_mutexes: Array[Mutex] = [Mutex.new(), Mutex.new(), Mutex.new(), Mutex.new()]
 var _library: MaterialLibrary = MaterialLibrary.shared()
 
 
@@ -105,9 +107,6 @@ func create(world: WorldData) -> void:
 		herb_arrays = _library.create_texture_arrays(SurfaceRecipes.HERBS)
 	_create_terrain(world)
 	_create_facades()
-	horizon.shader = _HORIZON_SHADER
-	horizon.set_shader_parameter(&"macro_noise", MacroNoise.shared())
-	horizon.set_shader_parameter(&"crop_table", crops.texture)
 	for surface: WorldTypes.Surface in _ROAD_SURFACES:
 		_roads[surface] = _create_road(_ROAD_SURFACES[surface], surface == WorldTypes.Surface.ASPHALT)
 		_roads[surface].set_shader_parameter(&"tint", _TINTS.get(surface, Color.WHITE))
@@ -144,9 +143,24 @@ func create(world: WorldData) -> void:
 	plots = PlotMaterials.create(self)
 
 
+func create_surroundings(data: SurroundingsData) -> void:
+	surroundings.shader = _SURROUNDINGS_SHADER
+	surroundings.set_shader_parameter(&"macro_noise", MacroNoise.shared())
+	surroundings.set_shader_parameter(&"crop_table", crops.texture)
+	surroundings.set_shader_parameter(&"ground_map", ImageTexture.create_from_image(data.ground_map))
+	surroundings.set_shader_parameter(&"field_map", ImageTexture.create_from_image(data.field_map))
+	surroundings.set_shader_parameter(&"map_origin", data.map_origin)
+	surroundings.set_shader_parameter(&"map_step", data.map_step)
+	surroundings.set_shader_parameter(&"ground_colors", ground_colors())
+	var houses: Rect2 = data.house_area
+	surroundings.set_shader_parameter(
+		&"house_area", Vector4(houses.position.x, houses.position.y, houses.end.x, houses.end.y)
+	)
+
+
 ## Baut alle Sammlungen von Bauteilen im Hintergrund, bevor die ersten Kacheln sie brauchen.
 func build_kits() -> void:
-	for kit: Callable in [building_kit, yard_kit, fixture_kit, plots.kit] as Array[Callable]:
+	for kit: Callable in [building_kit, yard_kit, fixture_kit, plot_kit] as Array[Callable]:
 		Jobs.submit(kit, Callable())
 
 
@@ -173,6 +187,14 @@ func fixture_kit() -> FixtureKit:
 		_fixture_kit = FixtureKit.new(self)
 	_kit_mutexes[2].unlock()
 	return _fixture_kit
+
+
+func plot_kit() -> PlotKit:
+	_kit_mutexes[3].lock()
+	if _plot_kit == null:
+		_plot_kit = PlotKit.new(self)
+	_kit_mutexes[3].unlock()
+	return _plot_kit
 
 
 func road(surface: WorldTypes.Surface) -> ShaderMaterial:

@@ -7,6 +7,8 @@ const _BEAM_ENERGY: float = 85.0
 ## Nachts ist das Bild stark aufgehellt; am Tag geht der Lichtkegel im Umgebungslicht unter.
 const _BEAM_ENERGY_AT_DAY: float = 7.0
 const _ENTRY_ENERGY: float = 1.5
+## So weit hinter der Front beginnt die Deckenbeleuchtung.
+const _DARK_FRONT: float = 1.8
 
 var _materials: BusMaterials
 var _beam: SpotLight3D
@@ -28,6 +30,7 @@ static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
 	lights._beam.position = front.point(front.at_x(0.0), 0.71, 0.08)
 	lights._beam.light_projector = BeamPattern.shared()
 	lights._beam.shadow_enabled = true
+	lights._beam.shadow_caster_mask &= ~RenderLayers.DISTANT_SHADOW
 	lights._beam.shadow_bias = 0.05
 	model.bodies[0].add_child(lights._beam)
 	var rear: BodyPlan = plans[-1]
@@ -37,18 +40,20 @@ static func create(plans: Array[BodyPlan], model: BusModel) -> BusLights:
 	model.bodies[-1].add_child(lights._reverse)
 	for index: int in plans.size():
 		var segment: BusSpec.Segment = plans[index].segment
-		var count: int = maxi(1, roundi((segment.back - segment.front) / 4.5))
+		# Über dem Fahrerplatz hängt keine Leuchte.
+		var lit_from: float = segment.front + (_DARK_FRONT if index == 0 else 0.0)
+		var count: int = maxi(1, roundi((segment.back - lit_from) / 4.0))
 		for number: int in count:
 			var lamp: OmniLight3D = OmniLight3D.new()
 			lamp.light_color = _WARM
 			lamp.light_energy = 0.55
 			lamp.omni_range = 4.2
 			lamp.light_specular = 0.2
-			lamp.light_cull_mask = PartSet.INTERIOR_LAYER
+			lamp.light_cull_mask = RenderLayers.INTERIOR | RenderLayers.CAB
 			lamp.visible = false
 			lamp.distance_fade_enabled = true
 			lamp.distance_fade_begin = 60.0
-			var station: float = lerpf(segment.front, segment.back, (number + 0.5) / count)
+			var station: float = lerpf(lit_from, segment.back, (number + 0.5) / count)
 			lamp.position = Vector3(0.0, plans[index].shape.roof - 0.4, plans[index].z(station))
 			model.bodies[index].add_child(lamp)
 			lights._cabin.append(lamp)

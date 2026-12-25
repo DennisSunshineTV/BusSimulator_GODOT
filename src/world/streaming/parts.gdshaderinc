@@ -1,8 +1,10 @@
 // Eckpunkte aus der Textur eines PartAtlas. Gilt nur in der Fassung FROM_PARTS eines Shaders;
 // sonst kommen die Eckpunkte wie üblich aus dem Mesh.
 #ifdef FROM_PARTS
+#include "res://src/rendering/views.gdshaderinc"
+
 uniform sampler2D part_data : filter_nearest, repeat_disable;
-// Kleinteile schrumpfen kurz vor dieser Entfernung in ihren Ansatzpunkt; 0 = immer sichtbar.
+// Genaue Formen enden in dieser Entfernung; negativ: Schlichte Formen beginnen dort. 0 = immer.
 uniform float part_reach = 0.0;
 // Ecken je Splitter.
 uniform int part_corners = 72;
@@ -27,9 +29,10 @@ vec3 unpack_direction(float code) {
 	return normalize(direction);
 }
 
-// splinter: letzter Wert des Exemplars, corner: VERTEX_ID.
+// splinter: letzter Wert des Exemplars, bei Kleinteilen -1 - Nummer; corner: VERTEX_ID.
 PartVertex load_part(float splinter, int corner) {
-	int texel = (int(splinter + 0.5) * part_corners + corner) * PART_TEXELS;
+	float number = splinter < 0.0 ? -1.0 - splinter : splinter;
+	int texel = (int(number + 0.5) * part_corners + corner) * PART_TEXELS;
 	int width = textureSize(part_data, 0).x;
 	ivec2 at = ivec2(texel % width, texel / width);
 	vec4 first = texelFetch(part_data, at, 0);
@@ -43,12 +46,25 @@ PartVertex load_part(float splinter, int corner) {
 	return result;
 }
 
-float part_size(vec3 foot, vec3 eye) {
-	return part_reach > 0.0 ? 1.0 - smoothstep(part_reach * 0.8, part_reach, distance(foot, eye)) : 1.0;
+// Blendet die Form aus, die in dieser Entfernung nicht gilt. Kleinteile haben keine schlichte
+// Form; sie schrumpfen vorher in ihren Ansatzpunkt. Spiegel zeigen stets die schlichte.
+float part_size(float splinter, mat4 stand, mat4 main_camera, mat4 projection) {
+	if (part_reach == 0.0) {
+		return 1.0;
+	}
+	float away = distance(stand[3].xyz, main_camera[3].xyz);
+	if (part_reach < 0.0) {
+		return away > -part_reach || is_mirror_view(projection) ? 1.0 : 0.0;
+	}
+	return splinter < 0.0 ? 1.0 - smoothstep(part_reach * 0.8, part_reach, away) : step(away, part_reach);
 }
 
 // Erste Anweisung in vertex(): setzt Ort, Normale, UV und Farbe des Bauteils ein.
-#define TAKE_PART PartVertex part = load_part(COLOR.a, VERTEX_ID); VERTEX = part.place * part_size(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz); NORMAL = part.normal; UV = part.uv; COLOR = vec4(COLOR.rgb * part.color.rgb, part.color.a);
+#define TAKE_PART PartVertex part = load_part(COLOR.a, VERTEX_ID); VERTEX = part.place * part_size(COLOR.a, MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, PROJECTION_MATRIX); NORMAL = part.normal; UV = part.uv; COLOR = vec4(COLOR.rgb * part.color.rgb, part.color.a);
+// Dasselbe für Shader, die am Umriss danach nichts mehr ändern: Ihre Teile werfen einen
+// gemeinsamen Schatten.
+#define TAKE_RIGID_PART TAKE_PART
 #else
 #define TAKE_PART
+#define TAKE_RIGID_PART
 #endif

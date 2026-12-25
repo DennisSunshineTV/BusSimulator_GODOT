@@ -143,14 +143,86 @@ func test_driver_follows_gamepad_and_keys() -> void:
 	_run(driver, 1.0)
 	check_equal(controls.steering, -1.0, "Gehalten: voller Einschlag")
 	_send_key(KEY_A, false)
-	_run(driver, 1.0)
-	check_equal(controls.steering, 0.0, "Losgelassen: geradeaus")
 	driver.bus.free()
 
 
+## Losgelassen schlagen die Räder nicht weiter ein, sondern laufen langsam geradeaus.
+func test_wheels_run_back_slowly_after_releasing_the_keys() -> void:
+	var driver: BusDriver = BusDriver.new()
+	driver.bus = Bus.create(BusSpec.Id.SOLO)
+	add_child(driver)
+	driver.set_physics_process(false)
+	var steering: BusSteering = driver.bus.steering
+	var lock: float = steering.limit_at(0.0)
+	_send_key(KEY_A, true)
+	_run(driver, 0.6)
+	_send_key(KEY_A, false)
+	var turned: float = -steering.angle
+	check(turned > lock * 0.2 and turned < lock * 0.5, "Kurz gedrückt: %.0f°" % rad_to_deg(turned))
+	_run(driver, 0.1)
+	check(-steering.angle < turned and -steering.angle > turned * 0.8, "Dreht nicht weiter ein, geht langsam zurück")
+	_send_key(KEY_A, true)
+	_run(driver, 3.0)
+	check_near(-steering.angle, lock, 0.001, "Gehalten: voller Einschlag")
+	_send_key(KEY_A, false)
+	var alone: float = _seconds_until_straight(driver)
+	check_near(alone, Settings.get_float(SettingKeys.KEY_STEER_RETURN), 0.1, "Rücklauf wie eingestellt")
+	_run(driver, 0.2)
+	check_near(steering.angle, 0.0, 0.0001, "Bleibt geradeaus")
+	_send_key(KEY_A, true)
+	_run(driver, 3.0)
+	_send_key(KEY_A, false)
+	_send_key(KEY_D, true)
+	check(_seconds_until_straight(driver) < alone * 0.6, "Gegenlenken geht schneller")
+	_send_key(KEY_D, false)
+	check(steering.caster(14.0) > 2.0 * steering.caster(0.0), "In Fahrt stellen sich die Räder schneller gerade")
+	driver.bus.free()
+
+
+## Im Schritttempo lassen sich die Räder aller Busse weiter einschlagen. Ein schon weit geknickter
+## Gelenkzug bekommt nichts dazu.
+func test_lock_grows_at_walking_pace() -> void:
+	for spec: BusSpec in BusSpec.types():
+		var steering: BusSteering = BusSteering.new(spec)
+		for kmh: float in [0.0, 2.5, 5.0] as Array[float]:
+			var extra: float = rad_to_deg(steering.limit_at(kmh / 3.6)) - spec.max_steer_degrees
+			check_near(extra, 6.0, 0.01, "%s: Zugabe bei %.0f km/h" % [spec.display_name, kmh])
+		check_near(rad_to_deg(steering.limit_at(12.5 / 3.6)), spec.max_steer_degrees, 0.01, "%s: ab 12 km/h wie immer" % spec.display_name)
+		steering.fold = deg_to_rad(48.0)
+		check_near(rad_to_deg(steering.limit_at(0.0)), spec.max_steer_degrees, 0.01, "%s: geknickt ohne Zugabe" % spec.display_name)
+
+
+## Über 50 km/h darf stärker eingeschlagen werden, auf Schnee nicht.
+func test_lock_grows_on_fast_roads() -> void:
+	const FAST: float = 70.0 / 3.6
+	const TOWN: float = 45.0 / 3.6
+	for spec: BusSpec in BusSpec.types():
+		var steering: BusSteering = BusSteering.new(spec)
+		var before: float = INF
+		for kmh: int in range(0, 101):
+			var limit: float = steering.limit_at(kmh / 3.6)
+			check(limit <= before, "%s: Einschlag wächst nicht mit dem Tempo (%d km/h)" % [spec.display_name, kmh])
+			before = limit
+		var dry: Vector2 = Vector2(steering.limit_at(TOWN), steering.limit_at(FAST))
+		steering.grip = 0.36
+		var snowy: Vector2 = Vector2(steering.limit_at(TOWN), steering.limit_at(FAST))
+		check_near(dry.x, snowy.x, 0.0001, "%s: im Ort unverändert" % spec.display_name)
+		check_near(dry.y / snowy.y, 1.3, 0.02, "%s: Zugabe auf der Landstraße" % spec.display_name)
+
+
+func _seconds_until_straight(driver: BusDriver) -> float:
+	var elapsed: float = 0.0
+	while driver.bus.steering.angle < -0.001 and elapsed < 10.0:
+		_run(driver, _STEP)
+		elapsed += _STEP
+	return elapsed
+
+
+## Lässt Fahrer und Lenkung laufen, ohne dass der Bus fährt.
 func _run(driver: BusDriver, seconds: float) -> void:
 	for _step: int in roundi(seconds / _STEP):
 		driver._physics_process(_STEP)
+		driver.bus.steering.update(driver.bus.controls.steering, driver.bus.speed, _STEP)
 
 
 func test_axis_as_button_triggers_once() -> void:
@@ -165,6 +237,47 @@ func test_axis_as_button_triggers_once() -> void:
 		_move_axis(JOY_AXIS_TRIGGER_LEFT, value)
 		await get_tree().process_frame
 	check_equal(counts[0], 2, "Zweimal durchgedrückt")
+
+
+## Umschalt, Strg und Alt liegen neben den Fahrtasten und werden leicht mitgedrückt.
+func test_modifier_keys_do_not_interrupt() -> void:
+	for modifier: StringName in [&"shift_pressed", &"ctrl_pressed", &"alt_pressed"] as Array[StringName]:
+		for is_down: bool in [true, false] as Array[bool]:
+			var event: InputEventKey = InputEventKey.new()
+			event.physical_keycode = KEY_W
+			event.pressed = is_down
+			event.set(modifier, true)
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+			check_equal(
+				ControlTuning.read_one(InputActions.THROTTLE).x, float(is_down),
+				"Gas mit %s, gedrückt: %s" % [modifier, is_down]
+			)
+
+
+func test_a_held_key_lets_go_when_it_is_reassigned() -> void:
+	_send_key(KEY_W, true)
+	check_equal(ControlTuning.read_one(InputActions.THROTTLE).x, 1.0, "Taste gibt Gas")
+	Bindings.assign(InputActions.THROTTLE, InputAction.Slot.KEY, InputBinding.key(KEY_G))
+	check_equal(ControlTuning.read_one(InputActions.THROTTLE).x, 0.0, "Umbelegt gibt sie keines mehr")
+	_send_key(KEY_W, false)
+	Bindings.reset()
+
+
+func test_an_unplugged_gamepad_lets_go() -> void:
+	_move_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await get_tree().process_frame
+	check(Bindings.is_gamepad_active, "Gamepad erkannt")
+	check_equal(ControlTuning.read_one(InputActions.THROTTLE).y, 1.0, "Auslöser gibt Gas")
+	var losses: Array[int] = [0]
+	var count: Callable = func() -> void: losses[0] += 1
+	Bindings.gamepad_lost.connect(count)
+	Input.joy_connection_changed.emit(Bindings.gamepad, false)
+	Input.joy_connection_changed.emit(Bindings.gamepad + 1, false)
+	Bindings.gamepad_lost.disconnect(count)
+	check_equal(losses[0], 1, "Nur das benutzte Gamepad fehlt")
+	check_equal(ControlTuning.read_one(InputActions.THROTTLE), Vector2.ZERO, "Pedal losgelassen")
+	check(not Bindings.is_gamepad_active, "Anzeige zeigt wieder Tasten")
 
 
 class _Listener:

@@ -31,15 +31,13 @@ const _TOWN_SIGN_SPACING: float = 260.0
 const _VILLAGE_REACH: float = 2600.0
 const _RURAL_LIMIT: int = 100
 
-var _objects: ObjectBuilder
-var _ground: GroundBuilder
+var _points: PointBuilder
 var _arms: Dictionary[int, Array] = {}
 var _villages: Dictionary[String, Vector2] = {}
 
 
-func _init(objects: ObjectBuilder, extract: OsmExtract, ground: GroundBuilder) -> void:
-	_objects = objects
-	_ground = ground
+func _init(points: PointBuilder, extract: OsmExtract) -> void:
+	_points = points
 	for id: int in extract.node_tags:
 		var tags: Dictionary = extract.node_tags[id]
 		if tags.get("place", "") in ["village", "town"]:
@@ -81,9 +79,7 @@ func _plan_priority(arms: Array[Arm]) -> void:
 	for arm: Arm in arms:
 		var arrives: bool = not arm.at_start or not arm.segment.oneway
 		if _is_through_road(arm.segment) and not arm.is_yielding() and arrives:
-			_objects.add_junction_sign(
-				arm.segment, arm.at_start, WorldTypes.PointKind.PRIORITY, 7.0, _ground
-			)
+			_points.add_junction_sign(arm.segment, arm.at_start, WorldTypes.PointKind.PRIORITY, 7.0)
 
 
 ## Übergang für Verkehr, der aus [param from] nach [param to] fährt.
@@ -105,13 +101,9 @@ func _plan_transition(from: Arm, to: Arm) -> void:
 	if old_limit == new_limit:
 		return
 	if new_limit < _RURAL_LIMIT:
-		_objects.add_point(
-			WorldTypes.PointKind.SPEED_LIMIT, at + beside, -heading, _ground, str(new_limit)
-		)
+		_points.add_point(WorldTypes.PointKind.SPEED_LIMIT, at + beside, -heading, str(new_limit))
 	elif old_limit < _RURAL_LIMIT:
-		_objects.add_point(
-			WorldTypes.PointKind.SPEED_END, at + beside, -heading, _ground, str(old_limit)
-		)
+		_points.add_point(WorldTypes.PointKind.SPEED_END, at + beside, -heading, str(old_limit))
 
 
 func _add_town_sign(at: Vector2, beside: Vector2, heading: Vector2) -> void:
@@ -125,13 +117,13 @@ func _add_town_sign(at: Vector2, beside: Vector2, heading: Vector2) -> void:
 	# Übergänge innerhalb des Orts oder ortsauswärts sind keine Ortseinfahrten.
 	if village.is_empty() or (_villages[village] - at).normalized().dot(heading) < 0.2:
 		return
-	for point: WorldPoint in _objects.points:
+	for point: WorldPoint in _points.points:
 		if (
 			point.kind == WorldTypes.PointKind.CITY_LIMIT
 			and Vector2(point.position.x, point.position.z).distance_to(at) < _TOWN_SIGN_SPACING
 		):
 			return
-	_objects.add_point(WorldTypes.PointKind.CITY_LIMIT, at + beside, -heading, _ground, village)
+	_points.add_point(WorldTypes.PointKind.CITY_LIMIT, at + beside, -heading, village)
 
 
 ## Ein Mast je Kreuzung mit den Namen zweier verschiedener Straßen.
@@ -155,21 +147,25 @@ func _plan_street_names(junctions: Array[RoadJunction]) -> void:
 		if spot == Vector2.INF:
 			continue
 		for street: String in names.keys().slice(0, 2):
-			_objects.add_point(
-				WorldTypes.PointKind.STREET_NAME, spot, names[street], _ground, street
-			)
+			_points.add_point(WorldTypes.PointKind.STREET_NAME, spot, names[street], street)
 
 
+## Platz an einer Ecke, möglichst so weit vom Bordstein, dass abbiegende Busse darüber hinwegschwenken
+## können.
 func _corner_spot(junction: RoadJunction) -> Vector2:
+	const USUAL_GAP: float = 1.1
+	const LEAST_GAP: float = 0.35
 	var center: Vector2 = Vector2(junction.center.x, junction.center.z)
-	for index: int in junction.corners.size():
-		var corner: PackedVector3Array = junction.corners[index]
-		if corner.size() < 4:
-			continue
-		var middle: Vector3 = corner[floori(corner.size() * 0.5)]
-		var flat: Vector2 = Vector2(middle.x, middle.z)
-		var walk: Vector2 = junction.corner_sidewalks[index]
-		var spot: Vector2 = flat + (flat - center).normalized() * (maxf(walk.x, walk.y) + 0.35)
-		if _objects.is_free(spot, 0.4):
-			return spot
+	for gap: float in [USUAL_GAP, LEAST_GAP] as Array[float]:
+		for index: int in junction.corners.size():
+			var corner: PackedVector3Array = junction.corners[index]
+			if corner.size() < 4:
+				continue
+			var middle: Vector3 = corner[floori(corner.size() * 0.5)]
+			var flat: Vector2 = Vector2(middle.x, middle.z)
+			var walk: Vector2 = junction.corner_sidewalks[index]
+			var beside: float = maxf(maxf(walk.x, walk.y) + LEAST_GAP, gap)
+			var spot: Vector2 = flat + (flat - center).normalized() * beside
+			if _points.houses.is_free(spot, 0.4):
+				return spot
 	return Vector2.INF

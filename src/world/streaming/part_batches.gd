@@ -3,7 +3,7 @@ extends RefCounted
 ## Sammelt, wo vorgefertigte Bauteile aus einem [PartAtlas] stehen.
 
 ## Werte je Exemplar im Speicherformat von [member MultiMesh.buffer]: Lage, Farbe und die Nummer
-## des Splitters, die [method PartAtlas.collect] einträgt.
+## des Splitters, die [method PartSorter.collect] einträgt.
 const STRIDE: int = 16
 
 var buffers: Dictionary[int, PackedFloat32Array] = {}

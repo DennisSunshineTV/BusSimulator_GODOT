@@ -1,6 +1,6 @@
 class_name BuildingLayer
 extends TileLayer
-## Gebäude einer Kachel; wahlweise die Grundkörper oder die Details für die Nähe.
+## Gebäude; wahlweise die Grundkörper, je vier Kacheln in einem Stück, oder die Details für die Nähe.
 
 var _world: WorldData
 var _index: WorldIndex
@@ -16,43 +16,42 @@ func _init(
 	_materials = materials
 	_details = details
 	radius = p_radius
+	span = 1 if details else 2
 
 
-func build(tile: Vector2i) -> Variant:
-	var buildings: Array = WorldIndex.items(_index.buildings, tile)
+func build(piece: Vector2i) -> Variant:
+	var buildings: Array = []
+	for tile: Vector2i in tiles_of(piece):
+		buildings.append_array(WorldIndex.items(_index.buildings, tile))
 	if buildings.is_empty():
 		return null
-	var corner: Vector2 = WorldStreamer.tile_rect(tile).position
+	var corner: Vector2 = rect_of(piece).position
 	var origin: Vector3 = Vector3(corner.x, 0.0, corner.y)
-	var mesh: ArrayMesh = ArrayMesh.new()
 	var world: WorldData = _world.local()
 	if _details:
 		var fine: BuildingDetailMesher = BuildingDetailMesher.new(origin, _index)
 		for building: BuildingData in buildings:
 			fine.add(BuildingModel.create(building, world, _index))
 		return [
-			fine.canvas.to_mesh(_materials), _materials.building_kit().atlas.collect(fine.canvas.parts.buffers),
+			fine.canvas.to_mesh(_materials),
+			PartSorter.collect(_materials.building_kit().atlas, fine.canvas.parts.buffers),
 			fine.labels
 		]
-	else:
-		var coarse: BuildingMesher = BuildingMesher.new(origin)
-		for building: BuildingData in buildings:
-			coarse.add(BuildingModel.create(building, world, _index))
-		coarse.solids.append_to(mesh, _materials.facade)
-		coarse.openings.append_to(mesh, _materials.opening)
-	return mesh if mesh.get_surface_count() > 0 else null
+	var coarse: BuildingMesher = BuildingMesher.new(origin)
+	for building: BuildingData in buildings:
+		coarse.add(BuildingModel.create(building, world, _index))
+	var mesh: TileMesh = TileMesh.new()
+	mesh.add_raised(coarse.solids, _materials.facade)
+	mesh.add_flat(coarse.openings, _materials.opening)
+	return mesh if not mesh.is_empty() else null
 
 
 func instantiate(data: Variant) -> Node3D:
-	var node: MeshInstance3D = MeshInstance3D.new()
 	if not _details:
-		node.mesh = data
-		node.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-		return node
+		return (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)
 	var content: Array = data
-	node.mesh = content[0]
-	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	PartAtlas.add_nodes(node, content[1] as Array[PartAtlas.Batch])
+	var node: Node3D = (content[0] as TileMesh).instantiate()
+	PartSorter.add_nodes(node, content[1] as Array[PartSorter.Batch])
 	for spec: LabelSpec in content[2] as Array[LabelSpec]:
 		node.add_child(spec.instantiate())
 	return node

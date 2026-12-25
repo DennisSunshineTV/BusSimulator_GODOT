@@ -2,14 +2,16 @@ class_name LaneFitter
 extends RefCounted
 ## Verschiebt eine Fahrlinie seitlich, bis ein Bus sie befahren kann: Kein Bogen ist enger als sein
 ## Wendekreis, alle Räder bleiben auf der Fahrbahn, und die Karosserie streift weder Hauswände
-## noch Zäune.
+## noch Zäune. Wo Platz ist, holt sie weiter aus, damit auch die hinteren Wagen der Gelenkbusse
+## nicht über die Ecken fahren.
 
 const _WHEELBASE: float = 5.9
 ## Überhang vor der Vorder- und hinter der Hinterachse.
 const _NOSE: float = 2.6
 const _TAIL: float = 3.3
 ## Halbe Spurweite samt Reifen und Platz bis zum Bordstein.
-const _WHEEL_ROOM: float = 1.2 + 0.2
+const _RESERVE: float = 0.2
+const _WHEEL_ROOM: float = 1.2 + _RESERVE
 ## Der Überhang darf ein Stück über den Bordstein ragen.
 const _OVERHANG_ROOM: float = BusSpec.WIDTH * 0.5 - 0.4
 const _WALL_ROOM: float = BusSpec.WIDTH * 0.5 + 0.4
@@ -19,9 +21,16 @@ const _ROUNDS: int = 20
 ## So viele Punkte vor und hinter einer engen Stelle gleicht die Linie aus.
 const _EASE: int = 2
 const _NEIGHBORHOOD: int = 10
+const _SHORT_BUSES: Array[BusSpec.Id] = [BusSpec.Id.SOLO, BusSpec.Id.COACH]
+const _LONG_BUSES: Array[BusSpec.Id] = [BusSpec.Id.ARTICULATED, BusSpec.Id.DOUBLE_ARTICULATED]
+## So viele Punkte vorher stehen alle Wagen eines Gelenkbusses auf der Linie.
+const _RUN_UP: int = 20
 
 var _bed: RoadBed
 var _lane: LanePath
+## Bereich der Linie, der gerade angepasst wird.
+var _first: int
+var _last: int
 ## Nötiger Versatz nach rechts und nach links je Punkt.
 var _to_right: PackedFloat32Array = []
 var _to_left: PackedFloat32Array = []
@@ -31,15 +40,119 @@ static func fit(lane: LanePath, index: WorldIndex) -> void:
 	var fitter: LaneFitter = LaneFitter.new()
 	fitter._lane = lane
 	fitter._bed = RoadBed.around(index, lane.points)
+	fitter._last = lane.points.size() - 1
+	fitter._settle()
+	for corner: Vector2i in fitter._cut_corners():
+		fitter._swing_wider(corner)
+
+
+func _settle() -> void:
 	var active: PackedByteArray = []
-	active.resize(lane.points.size())
+	active.resize(_lane.points.size())
 	active.fill(1)
 	for _round: int in _ROUNDS:
-		var is_sharp: bool = fitter._relax()
-		if not fitter._measure(active) and not is_sharp:
+		var is_sharp: bool = _relax()
+		if not _measure(active) and not is_sharp:
 			return
-		lane.shift(fitter._balance())
-		active = fitter._around_tight_spots()
+		_lane.shift(_balance())
+		active = _around_tight_spots()
+
+
+## Bereiche, in denen die hinteren Wagen neben die Fahrbahn geraten.
+func _cut_corners() -> Array[Vector2i]:
+	const LEAST: float = 0.05
+	const APART: int = 15
+	var numbers: PackedInt32Array = []
+	for which: BusSpec.Id in _LONG_BUSES:
+		var track: SweptPath = _track(which, 0)
+		for number: int in range(1, _lane.points.size()):
+			track.advance(_lane.place(number))
+			if number > _RUN_UP and _miss(track) > LEAST:
+				numbers.append(number)
+	numbers.sort()
+	var result: Array[Vector2i] = []
+	for number: int in numbers:
+		if result.is_empty() or number - result[-1].y > APART:
+			result.append(Vector2i(number, number))
+		result[-1].y = number
+	return result
+
+
+## Lässt die Linie rund um eine Ecke weiter ausholen: Von mehreren Bögen bleibt der, der den
+## Gelenkbussen am meisten hilft und den übrigen Bussen nicht schadet.
+func _swing_wider(corner: Vector2i) -> void:
+	const PLACES: Array[int] = [-8, -4, 0, 4]
+	const REACHES: Array[int] = [5, 9]
+	const AMOUNTS: Array[float] = [-0.8, -0.4, 0.4, 0.8]
+	const ATTEMPTS: int = 6
+	const HARMLESS: float = 0.05
+	const WORTHWHILE: float = 0.1
+	_first = maxi(corner.x - _RUN_UP, 1)
+	_last = mini(corner.y + _RUN_UP, _lane.points.size() - 2)
+	var middle: int = roundi((corner.x + corner.y) * 0.5)
+	var allowed: float = _strain(_SHORT_BUSES) + HARMLESS
+	var least: float = _strain(_LONG_BUSES)
+	for _attempt: int in ATTEMPTS:
+		if least < WORTHWHILE:
+			return
+		var start: PackedVector3Array = _lane.points
+		var best: PackedVector3Array = start
+		for place: int in PLACES:
+			for reach: int in REACHES:
+				for amount: float in AMOUNTS:
+					_lane.points = start.duplicate()
+					_lane.shift(_bow(middle + place, reach, amount))
+					_relax()
+					var strain: float = _strain(_LONG_BUSES)
+					if strain < least - WORTHWHILE and _strain(_SHORT_BUSES) <= allowed:
+						least = strain
+						best = _lane.points
+		_lane.points = best
+		if best == start:
+			return
+
+
+## Versatz nach rechts, der rund um einen Punkt weich an- und abschwillt.
+func _bow(middle: int, reach: int, amount: float) -> PackedFloat32Array:
+	var result: PackedFloat32Array = []
+	result.resize(_lane.points.size())
+	for number: int in range(maxi(middle - reach, _first), mini(middle + reach, _last) + 1):
+		result[number] = amount * (0.5 + 0.5 * cos(PI * (number - middle) / reach))
+	return result
+
+
+## Wie weit diese Busse im Bereich insgesamt neben die Fahrbahn geraten, an Wände stoßen und
+## enger lenken müssten, als sie können.
+func _strain(buses: Array[BusSpec.Id]) -> float:
+	const SHARPNESS: float = 10.0
+	var total: float = 0.0
+	for which: BusSpec.Id in buses:
+		var start: int = maxi(_first - _RUN_UP, 0)
+		var track: SweptPath = _track(which, start)
+		for number: int in range(start + 1, mini(_last + _RUN_UP, _lane.points.size() - 1)):
+			track.advance(_lane.place(number))
+			if number >= _first:
+				total += _miss(track) + absf(_excess(number)) * SHARPNESS
+	return total
+
+
+func _track(which: BusSpec.Id, start: int) -> SweptPath:
+	return SweptPath.new(BusSpec.create(which), _lane.place(start), _lane.heading(start))
+
+
+## Wie weit die Räder gerade neben der Fahrbahn stehen und wie viel Platz bis zur nächsten Wand fehlt.
+## Zu wenig Reserve bis zum Bordstein zählt nur schwach.
+func _miss(track: SweptPath) -> float:
+	const HALF_BODY: float = BusSpec.WIDTH * 0.5 + 0.1
+	const OVER_THE_KERB: float = 6.0
+	var total: float = 0.0
+	for spot: SweptPath.Spot in track.spots:
+		var missing: Vector2 = _bed.missing_room(spot.place(), spot.right(), HALF_BODY)
+		total += missing.x + missing.y
+		if spot.is_axle:
+			var short: float = absf(_bed.to_road(spot.place(), spot.right(), _WHEEL_ROOM))
+			total += short + maxf(short - _RESERVE, 0.0) * OVER_THE_KERB
+	return total
 
 
 ## Streckt Bögen, die enger sind, als der Bus lenken kann. Dabei holt die Linie davor und danach
@@ -50,7 +163,7 @@ func _relax() -> bool:
 	const SOFTNESS: float = 0.6
 	const EVENLY: int = 4
 	var bends: PackedInt32Array = []
-	for number: int in range(1, _lane.points.size() - 1):
+	for number: int in range(maxi(_first, 1), mini(_last, _lane.points.size() - 2) + 1):
 		if absf(_excess(number)) > 0.0:
 			bends.append(number)
 	var from: int = 0

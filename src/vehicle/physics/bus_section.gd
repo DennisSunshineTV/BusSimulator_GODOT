@@ -18,18 +18,23 @@ var ray: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
 ## Absenkung der Türseite in Metern.
 var kneel: float = 0.0
 
+var _inertia_per_mass: Vector3
+## Schwung, mit dem es nach dem Festhalten weitergeht.
+var _held_velocity: Vector3
+var _held_spin: Vector3
+
 
 func setup(spec: BusSpec, index: int) -> void:
 	segment = spec.segments[index]
 	name = "Section%d" % index
-	mass = segment.mass
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, spec.center_height, local_z(segment.center_station))
 	var length: float = segment.back - segment.front
-	inertia = Vector3(
+	_inertia_per_mass = Vector3(
 		length * length + spec.height * spec.height, length * length + BusSpec.WIDTH * BusSpec.WIDTH,
 		BusSpec.WIDTH * BusSpec.WIDTH + spec.height * spec.height * 0.6
-	) * mass / 12.0
+	) / 12.0
+	set_payload(0.0)
 	can_sleep = false
 	collision_layer = VEHICLE_LAYER
 	collision_mask = _OBSTACLE_MASK
@@ -46,6 +51,35 @@ func setup(spec: BusSpec, index: int) -> void:
 			wheels.append(wheel)
 	ray.collision_mask = _GROUND_MASK
 	ray.exclude = [get_rid()]
+
+
+func hold() -> void:
+	if freeze:
+		return
+	_held_velocity = linear_velocity
+	_held_spin = angular_velocity
+	freeze = true
+
+
+func release() -> void:
+	if not freeze:
+		return
+	freeze = false
+	linear_velocity = _held_velocity
+	angular_velocity = _held_spin
+
+
+func stop() -> void:
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_held_velocity = Vector3.ZERO
+	_held_spin = Vector3.ZERO
+
+
+## Zuladung in kg.
+func set_payload(kilograms: float) -> void:
+	mass = segment.mass + kilograms
+	inertia = _inertia_per_mass * mass
 
 
 func local_z(station: float) -> float:
@@ -89,7 +123,7 @@ func distribute_load(carried: float, carried_station: float) -> float:
 	var front_load: float = total - rear_load
 	for index: int in wheels.size():
 		var axle_index: int = floori(index * 0.5)
-		wheels[index].setup(
+		wheels[index].nominal_load = (
 			(front_load if axle_index < first_axle else rear_load / rear_count) * 0.5
 		)
 	return front_load if first_axle == 0 else 0.0

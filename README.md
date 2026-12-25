@@ -1,8 +1,8 @@
 # Bus-Simulator Ochtendung – Bassenheim
 
 Realistischer 3D-Bus-Simulator mit Godot 4.8. Die Spielwelt wird aus OpenStreetMap-Daten
-der Orte Ochtendung und Bassenheim erzeugt. Alle Modelle, Texturen und Klänge erzeugt
-das Projekt selbst; es enthält keine fremden Assets oder Plugins.
+der Orte Ochtendung und Bassenheim erzeugt. Alle Modelle und Texturen erzeugt das
+Projekt selbst; es enthält keine fremden Assets oder Plugins.
 
 ## Stand
 
@@ -13,22 +13,59 @@ das Projekt selbst; es enthält keine fremden Assets oder Plugins.
 | 3 | Busse, Cockpit, Fahrphysik, Hauptmenü | fertig |
 | 4 | Steuerung mit Tastatur und Gamepad | fertig |
 | 5 | Tageszeit und Wetter | fertig |
-| 6 | Gameplay und Oberfläche | offen |
-| 7 | Qualitätssicherung | offen |
+| 6 | Linienbetrieb, Fahrgäste und Oberfläche | fertig |
+| 7 | Qualitätssicherung | fertig |
 
-Im Hauptmenü wählst du einen Bus und die Starthaltestelle:
+Vier Busse stehen zur Wahl, drei davon mit und ohne die hinterste Tür:
 
-| Bus | Länge | Besonderheit |
-|---|---|---|
-| Normalbus | 12,0 m | wendig, Diesel |
-| Gelenkbus | 18,0 m | ein Gelenk, Diesel |
-| Doppelgelenkbus | 24,0 m | zwei Gelenke, elektrisch, letzte Achse lenkt mit |
-| Reisebus | 13,1 m | Hochdecker, drei Achsen, 100 km/h |
+| Bus | Länge | Türen | Besonderheit |
+|---|---|---|---|
+| Normalbus | 12,0 m | 3 oder 2 | wendig, Diesel |
+| Gelenkbus | 18,0 m | 4 oder 3 | ein Gelenk, Diesel |
+| Doppelgelenkbus | 24,0 m | 5 oder 4 | zwei Gelenke, elektrisch, letzte Achse lenkt mit |
+| Reisebus | 13,1 m | 2 | Hochdecker, drei Achsen, 100 km/h |
 
-Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 45 Haltestellen mit Warteplatz, Gelände nach echtem
+Die Türzahl schaltest du im Hauptmenü auf der Karte des Busses um. Ohne die hinterste Tür stehen dort
+Sitze.
+
+Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 46 Haltestellen mit Warteplatz, Gelände nach echtem
 Höhenmodell, geflickten Straßen mit Bordsteinen und Gehwegen, Beschilderung, Bewuchs, Feldern im
-Jahreslauf, eingefriedeten Gärten, Betriebshöfen, Parkplätzen, Läden, Spiel- und Sportplätzen und
-Friedhöfen. Klänge, fahrenden Verkehr und Fahrgäste gibt es noch nicht.
+Jahreslauf, eingefriedeten Gärten, Betriebshöfen, Parkplätzen, Läden, Spiel- und Sportplätzen,
+Friedhöfen, Bächen und Teichen. Dahinter reicht die echte Landschaft bis zum Horizont, ist aber nicht
+befahrbar: Straßen aus dem Gebiet hinaus sind gesperrt. Klänge und fahrenden Verkehr gibt es nicht.
+
+## Linienbetrieb
+
+Im Hauptmenü wählst du Linie, Richtung, Abfahrt, Bus und Wetter. Eine freie Fahrt ohne Fahrplan und
+Fahrgäste beginnt an einer von 38 Haltestellen.
+
+| Linie | Strecke in der Spielwelt | Halte | Länge |
+|---|---|---|---|
+| 350 | Ochtendung, Flöcksmühle – Bassenheim, Alter Bahnhof | 10 | 9,0 km |
+| 301 | Bassenheim, Am Gülser Weg – Saffig, Barmherzige Brüder | 5 | 5,4 km |
+| 340 | Kobern-Gondorf, Achterspannerhöfe – Wolken, Künsterhof | 6 | 4,8 km |
+| 356 | Ochtendung, Kartalsweg – Ochtendung, Waldorferhof | 6 | 2,9 km |
+| 302 | Ochtendung, Schillerstraße – Ochtendung, Michelsbergstraße | 5 | 2,0 km |
+| 331 | Bassenheim, Kirche – Mülheim-Kärlich, Waldmühle | 2 | 2,0 km |
+
+Linienwege, Haltestellen und Ziele stammen aus OpenStreetMap. Die Abfahrtszeiten rechnet das Projekt
+aus Strecke und Tempolimits; es sind nicht die Zeiten des echten Fahrplans.
+
+1. Der Bus steht vor der Abfahrt an der ersten Haltestelle. **T** öffnet die Türen; die Fahrgäste
+   steigen vorn ein, zahlen oder zeigen ihre Karte und suchen sich einen Platz.
+2. Fahr nicht vor der Abfahrtszeit los. Oben links stehen die nächsten Halte und die Verspätung,
+   unten links läuft die Karte mit; **M** zeigt die ganze Linie.
+3. Halte, wenn „Wagen hält“ leuchtet oder jemand wartet. Die Haltehilfe zeigt den Abstand zum
+   Haltepunkt und den Spalt zum Bordstein. An leeren Haltestellen ohne Haltewunsch fährst du durch.
+4. Nach der letzten Haltestelle folgt die Auswertung mit bis zu fünf Sternen. Danach kannst du die
+   Rückfahrt antreten, die Fahrt wiederholen oder frei weiterfahren.
+
+| Wertung | Anteil | Das zählt |
+|---|---|---|
+| Pünktlichkeit | 30 % | Bis zwei Minuten Verspätung gelten als pünktlich; zu frühes Abfahren kostet am meisten |
+| Fahrweise | 30 % | Scharfes Bremsen, ruckartiges Anfahren und zu schnelle Kurven |
+| Haltestellen | 25 % | Abstand zum Haltepunkt und zum Bordstein, ausgelassene Halte |
+| Tempo | 15 % | Überschreiten des Tempolimits |
 
 ## Zeit und Wetter
 
@@ -36,7 +73,7 @@ Haupt- und Pausenmenü bieten dieselbe Auswahl; im Pausenmenü zieht neues Wette
 
 | Einstellung | Auswahl |
 |---|---|
-| Wetter | Wechselhaft, Sonnig, Wechselnd bewölkt, Bedeckt, Regen, Starkregen, Nebel, Schnee |
+| Wetter | Wechselhaft, Sonnig, Heiter, Bedeckt, Regen, Starkregen, Nebel, Schnee |
 | Jahreszeit | Frühling, Sommer, Herbst, Winter; Schnee stellt auf Winter um |
 | Uhrzeit | 0 bis 24 Uhr, Sonnenstand für Ochtendung |
 | Zeitablauf | angehalten, Echtzeit, 5-, 15- oder 60-fach |
@@ -53,13 +90,19 @@ Vulkan-fähige Grafikkarte.
 Zum Losfahren: **F** legt die Fahrstufe ein, **Leertaste** löst die Feststellbremse, **W** gibt Gas.
 Mit dem Gamepad: **Steuerkreuz hoch**, **B**, **RT**.
 
-Alle Belegungen, Totzonen, Empfindlichkeit und Glättung ändert das Menü „Steuerung“ im Haupt-
-und Pausenmenü. Die Standardbelegung:
+Wechselst du das Fenster oder fällt das Gamepad aus, hält das Spiel die Fahrt an. Ein Gelenkbus bremst beim
+Zurücksetzen von selbst, bevor das Gelenk anschlägt; fahr dann ein Stück vorwärts.
+
+Im Stand nennt eine Zeile am unteren Bildrand immer den nächsten Handgriff. Größe der Fahranzeige,
+Karte, Haltehilfe und Hinweise stellst du in den Einstellungen unter „Anzeige“ ein; dort liegen auch
+alle Belegungen, Totzonen, Empfindlichkeit und Glättung. Wie lange die Räder nach dem Loslassen von
+A oder D zurücklaufen, regelt dort „Rücklauf mit Tasten“; bei höherem Tempo geht es von selbst
+schneller. Die Standardbelegung:
 
 | Taste | Funktion |
 |---|---|
 | W / S oder ↑ / ↓ | Fahrpedal / Bremse |
-| A / D oder ← / → | Lenken |
+| A / D oder ← / → | Lenken; losgelassen laufen die Räder langsam gerade |
 | Leertaste | Feststellbremse |
 | B | Haltestellenbremse (greift bei offenen Türen von selbst) |
 | F / N / R | Vorwärts / Neutral / Rückwärts |
@@ -69,10 +112,11 @@ und Pausenmenü. Die Standardbelegung:
 | K | Absenken an der Haltestelle |
 | T, 1–5 | Alle Türen, einzelne Tür |
 | C | Fahrersicht / Außenansicht |
+| M | Karte vergrößern |
 | Maus, Mausrad | Umsehen, Zoom |
 | Rücktaste | Bus auf die Straße stellen |
 | Esc | Pause, Hauptmenü |
-| F1 | Hilfe ein und aus |
+| F1 | Hilfe mit allen Belegungen |
 | Num 4 / 6 / 8 / 2, Num 5 | Umsehen, geradeaus sehen |
 | F5 | Freie Kamera (W A S D, rechte Maustaste, Umschalt) |
 | F3 | Leistungsanzeige |
@@ -107,8 +151,10 @@ Fenster auf dem ersten Bildschirm. Alle anderen Gruppen laufen ohne Bildausgabe.
 
 Weitere Argumente nach `--`: `--views=street,stop` nimmt nur einzelne Ansichten auf,
 `--scene=lookdev` startet den Render-Prüfstand für Material, Licht und Schatten.
-`--bus=solo|gelenk|doppelgelenk|reise` fährt ohne Menü los, `--start=plaidter|langenberg|bahnhof|saessel`
-wählt die Haltestelle. Mit `--benchmark --bus=gelenk` fährt ein Autopilot die Messstrecke im Cockpit.
+`--bus=solo|gelenk|doppelgelenk|reise` fährt ohne Menü los, `solo2`, `gelenk3` und `doppelgelenk4` sind die
+Busse ohne die hinterste Tür. Mit `--start=plaidter` beginnt eine freie
+Fahrt an dieser Haltestelle (ein Teil des Namens genügt), mit `--line=350 --direction=koblenz` eine Fahrt
+nach Fahrplan. Mit `--benchmark --bus=gelenk` fährt ein Autopilot die Messstrecke im Cockpit.
 
 `--weather=sonnig|heiter|bedeckt|regen|starkregen|nebel|schnee`, `--time=22:30` und
 `--season=fruehling|sommer|herbst|winter` legen die Bedingungen für jeden Start fest.
@@ -123,13 +169,15 @@ Die fertige Welt liegt in `data/world` und muss zum Spielen nicht neu erzeugt we
 ```powershell
 .\tools\download_sources.ps1                                                    # Quelldaten laden
 & $env:GODOT --headless --path . res://tools/world_import/import_world.tscn     # importieren
+& $env:GODOT --headless --path . res://tools/world_import/build_lines.tscn      # nur Linien und Karte
+& $env:GODOT --headless --path . res://tools/world_import/build_surroundings.tscn   # nur das Umland
 ```
 
 ## Geodaten und Lizenzen
 
 - **Kartendaten:** © OpenStreetMap-Mitwirkende, [ODbL 1.0](https://www.openstreetmap.org/copyright).
-  `data/world/ochtendung_bassenheim.res` ist eine daraus abgeleitete Datenbank. Wer sie
-  weitergibt, muss sie ebenfalls unter der ODbL bereitstellen.
+  Die Dateien in `data/world` (Spielwelt, Umland, Karte und Linien) sind daraus abgeleitete
+  Datenbanken. Wer sie weitergibt, muss sie ebenfalls unter der ODbL bereitstellen.
 - **Höhendaten:** Copernicus DEM GLO-30, © DLR e.V. 2010–2014 und © Airbus Defence and Space
   GmbH 2014–2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die
   ESA; alle Rechte vorbehalten.

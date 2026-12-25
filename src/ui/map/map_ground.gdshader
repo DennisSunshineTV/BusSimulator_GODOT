@@ -39,5 +39,6 @@ void fragment() {
 			+ mixed(at + vec2(spread, -spread), size) + mixed(at - vec2(spread, spread), size);
 		color *= 0.2;
 	}
-	COLOR = vec4(color, in_window(place));
+	// Vervielfacht statt ersetzt, damit Menü und Ladebildschirm die Karte ausblenden können.
+	COLOR *= vec4(color, in_window(place));
 }

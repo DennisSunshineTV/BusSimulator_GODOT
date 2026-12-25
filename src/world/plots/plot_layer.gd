@@ -127,7 +127,9 @@ func _finish(canvas: PlotCanvas) -> Array:
 		if PlotKit.is_sprig(part):
 			_split(sprigs, part, buffers[part])
 			buffers.erase(part)
-	return [canvas.to_mesh(_materials), _materials.plots.kit().atlas.collect(buffers), sprigs]
+	return [
+		canvas.to_mesh(_materials), PartSorter.collect(_materials.plot_kit().atlas, buffers), sprigs
+	]
 
 
 static func _split(
@@ -146,11 +148,9 @@ static func _split(
 
 func instantiate(data: Variant) -> Node3D:
 	var content: Array = data
-	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = content[0]
-	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	PartAtlas.add_nodes(node, content[1] as Array[PartAtlas.Batch])
-	var kit: PlotKit = _materials.plots.kit()
+	var node: Node3D = (content[0] as TileMesh).instantiate()
+	PartSorter.add_nodes(node, content[1] as Array[PartSorter.Batch])
+	var kit: PlotKit = _materials.plot_kit()
 	var sprigs: Dictionary[Vector3i, PackedFloat32Array] = content[2]
 	node.add_child(NearInstances.new(
 		sprigs, _SPRIG_PARTS, true, func(part: int) -> Mesh: return kit.sprigs[part - PlotKit.SPRIGS],

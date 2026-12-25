@@ -11,6 +11,8 @@ const BASE_HEIGHT: float = 1300.0
 ## Kantenlänge, nach der sich das Rauschen wiederholt.
 const SPAN: float = 9500.0
 const EXTINCTION: float = 0.032
+const _BEND_FROM: float = 9000.0
+const _BEND: float = 90000.0
 
 static var _shared: CloudField
 
@@ -80,6 +82,13 @@ static func thickness(depth: float) -> float:
 	return lerpf(500.0, 1900.0, depth)
 
 
+## Seitliche Verschiebung des Musters in der Entfernung [param away]. Ohne sie stünden seine
+## Wiederholungen zum Horizont hin für den Betrachter genau hintereinander.
+static func bend(direction: Vector3, away: float) -> Vector2:
+	var beyond: float = maxf(away - _BEND_FROM, 0.0)
+	return Vector2(-direction.z, direction.x) * beyond * beyond / _BEND
+
+
 ## Trübung innerhalb der Wolken je Meter.
 static func extinction(depth: float) -> float:
 	return EXTINCTION * lerpf(0.35, 1.0, depth)
@@ -94,12 +103,14 @@ func transmittance(
 		return 1.0 - cover * 0.9
 	var height: float = thickness(depth)
 	var length: float = minf(height / direction.y, height * 4.0)
-	var start: Vector3 = Vector3(place.x, 0.0, place.y) + direction * (BASE_HEIGHT / direction.y)
+	var from: float = BASE_HEIGHT / direction.y
+	var start: Vector3 = Vector3(place.x, 0.0, place.y) + direction * from
+	var shifted: Vector2 = drift - bend(direction, from)
 	var optical: float = 0.0
 	for step: int in STEPS:
 		var along: float = (step + 0.5) / STEPS
 		var point: Vector3 = start + direction * length * along
-		var lifted: Vector3 = Vector3(point.x - drift.x, point.y - BASE_HEIGHT, point.z - drift.y)
+		var lifted: Vector3 = Vector3(point.x - shifted.x, point.y - BASE_HEIGHT, point.z - shifted.y)
 		optical += _density(lifted, along, cover)
 	return exp(-optical * length / STEPS * extinction(depth))
 

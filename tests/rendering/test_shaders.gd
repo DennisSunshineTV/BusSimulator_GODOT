@@ -24,7 +24,8 @@ func test_all_shaders_compile_on_the_device() -> void:
 	var camera: Camera3D = Camera3D.new()
 	camera.position = Vector3(0.0, 0.0, 4.0)
 	viewport.add_child(camera)
-	var variants: int = 0
+	var part_shaders: int = 0
+	var merged_shaders: int = 0
 	for path: String in paths:
 		var shader: Shader = load(path) as Shader
 		check(shader != null and not shader.code.is_empty(), "Lädt nicht: " + path)
@@ -33,8 +34,12 @@ func test_all_shaders_compile_on_the_device() -> void:
 		_show(viewport, shader)
 		if PartAtlas.is_part_shader(shader):
 			_show(viewport, PartAtlas.variant_of(shader))
-			variants += 1
-	check(variants >= 8, "Fassungen für Bauteile: %d" % variants)
+			part_shaders += 1
+		if MergedLayer.is_merged_shader(shader):
+			_show(viewport, ShaderVariant.of(shader, ShaderVariant.MERGED))
+			merged_shaders += 1
+	check(part_shaders >= 8, "Fassungen für Bauteile: %d" % part_shaders)
+	check(merged_shaders >= 2, "Fassungen für zusammengefasste Kacheln: %d" % merged_shaders)
 	# Fehler landen beim ErrorCollector und lassen den Test scheitern.
 	for frame: int in 4:
 		await get_tree().process_frame

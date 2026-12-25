@@ -5,7 +5,6 @@ render_mode unshaded;
 
 #include "res://src/ui/map/map_window.gdshaderinc"
 
-uniform float zoom = 1.0; // Bildpunkte je Meter
 uniform float casing = 0.0; // dunkler Saum in Bildpunkten
 uniform vec4 colors[12] : source_color;
 uniform float least[12]; // halbe Mindestbreite in Bildpunkten
@@ -19,6 +18,7 @@ varying float along;
 varying vec2 place;
 
 void vertex() {
+	float zoom = zoom_of(MODEL_MATRIX);
 	int kind = int(CUSTOM0.w + 0.5);
 	reach = max(CUSTOM0.x * zoom, least[kind]) + casing;
 	tint = colors[kind];
@@ -30,5 +30,5 @@ void vertex() {
 
 void fragment() {
 	vec4 color = mix(tint, passed_color, step(along, passed));
-	COLOR = vec4(color.rgb, color.a * clamp(reach + 0.5 - abs(across), 0.0, 1.0) * in_window(place));
+	COLOR *= vec4(color.rgb, color.a * clamp(reach + 0.5 - abs(across), 0.0, 1.0) * in_window(place));
 }

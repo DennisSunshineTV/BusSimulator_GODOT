@@ -6,6 +6,9 @@ extends RefCounted
 ## zusammengefassten Zweigen und als Bild. Die Shader blenden je Baum zwischen ihnen über.
 ## Die mittlere Stufe steht als [PartAtlas] bereit, damit ein Waldstück wenige Zeichenaufrufe braucht.
 
+## Die Übergänge zwischen den Stufen haben sich verschoben.
+signal detail_changed
+
 const _FOLIAGE_SHADER: Shader = preload("res://src/world/vegetation/foliage.gdshader")
 const _BARK_SHADER: Shader = preload("res://src/world/vegetation/bark.gdshader")
 const _IMAGE_SHADER: Shader = preload("res://src/world/vegetation/tree_image.gdshader")
@@ -15,8 +18,8 @@ const _IMAGE_VERSION: int = 3
 ## Entfernungen in Metern, in denen die Stufen wechseln, bei Detailfaktor 1.
 const _FULL_RANGE: float = 46.0
 const _REDUCED_RANGE: float = 135.0
-## Bis hierher werfen die vereinfachten Bäume Schatten, dahinter die Bilder.
-const _SHADOW_RANGE: float = 60.0
+## Dasselbe für Schatten und Spiegel, denen die Bilder schon früher genügen.
+const _PLAIN_RANGE: float = 60.0
 ## Größter Detailfaktor aller Grafikprofile; danach richten sich die Ladeentfernungen.
 const MAX_DETAIL: float = 1.5
 ## Breite des Übergangs zwischen zwei Stufen.
@@ -38,6 +41,8 @@ var reduced: PartAtlas = PartAtlas.new(_REDUCED_SPLINTER)
 var canopy_material: ShaderMaterial = ShaderMaterial.new()
 
 var _full: Array[ArrayMesh] = []
+## Prüfsummen der vollen Meshes; ändern sie sich, gelten die gespeicherten Fernbilder nicht mehr.
+var _shapes: Array[PackedInt64Array] = []
 var _full_materials: Array[ShaderMaterial] = []
 var _reduced_materials: Array[ShaderMaterial] = []
 var _image_material: ShaderMaterial = ShaderMaterial.new()
@@ -82,6 +87,11 @@ func reduced_range() -> float:
 	return _REDUCED_RANGE * _detail_factor
 
 
+## Entfernung, ab der auch Schatten und Spiegelbilder nur noch von den Bildern stammen.
+func plain_range() -> float:
+	return _PLAIN_RANGE * _detail_factor
+
+
 ## Größte Entfernung, in der eine Stufe je nach Grafikprofil noch sichtbar sein kann.
 static func widest_range(is_full: bool) -> float:
 	return (_FULL_RANGE if is_full else _REDUCED_RANGE) * MAX_DETAIL + FADE
@@ -90,16 +100,16 @@ static func widest_range(is_full: bool) -> float:
 ## Verschiebt alle Übergänge; größer heißt feinere Bäume in größerer Entfernung.
 func set_detail(factor: float) -> void:
 	_detail_factor = minf(factor, MAX_DETAIL)
-	var shadow_range: float = _SHADOW_RANGE * _detail_factor
 	for material: ShaderMaterial in _full_materials:
 		material.set_shader_parameter(&"visible_range", Vector3(-_FOREVER, full_range(), FADE))
 	for material: ShaderMaterial in _reduced_materials:
 		material.set_shader_parameter(&"visible_range", Vector3(full_range(), reduced_range(), FADE))
-		material.set_shader_parameter(&"shadow_range", Vector3(-_FOREVER, shadow_range, FADE))
-	_image_material.set_shader_parameter(
-		&"visible_range", Vector3(reduced_range(), _FOREVER, FADE)
-	)
-	_image_material.set_shader_parameter(&"shadow_range", Vector3(shadow_range, _FOREVER, FADE))
+		material.set_shader_parameter(&"mirror_range", Vector3(-_FOREVER, plain_range(), FADE))
+		material.set_shader_parameter(&"shadow_range", Vector3(-_FOREVER, plain_range(), FADE))
+	_image_material.set_shader_parameter(&"visible_range", Vector3(reduced_range(), _FOREVER, FADE))
+	_image_material.set_shader_parameter(&"mirror_range", Vector3(plain_range(), _FOREVER, FADE))
+	_image_material.set_shader_parameter(&"shadow_range", Vector3(plain_range(), _FOREVER, FADE))
+	detail_changed.emit()
 
 
 func _grow_all(tree: SceneTree) -> void:
@@ -126,6 +136,8 @@ func _grow_all(tree: SceneTree) -> void:
 	while open[0] > 0:
 		await tree.process_frame
 	Jobs.use_all_cores(false)
+	for plant: Plant in plants:
+		_shapes.append(plant.shapes)
 	_collect_reduced(plants)
 
 
@@ -133,6 +145,7 @@ func _grow_all(tree: SceneTree) -> void:
 class Plant:
 	extends RefCounted
 	var full: ArrayMesh = ArrayMesh.new()
+	var shapes: PackedInt64Array
 	var wood: PackedFloat32Array
 	var leaves: PackedFloat32Array
 	var bounds: AABB
@@ -146,6 +159,9 @@ static func _grow(
 	var builder: TreeMeshBuilder = TreeMeshBuilder.create(species, skeleton, TreeMeshBuilder.Detail.FULL)
 	builder.wood.append_to(plant.full, bark, true)
 	builder.leaves.append_to(plant.full, foliage, true)
+	for part: SurfaceBuilder in [builder.wood, builder.leaves] as Array[SurfaceBuilder]:
+		if not part.is_empty():
+			plant.shapes.append(hash(part.vertices.to_byte_array()))
 	var simple: TreeMeshBuilder = TreeMeshBuilder.create(species, skeleton, TreeMeshBuilder.Detail.REDUCED)
 	plant.wood = PartCorners.encode(simple.wood, _REDUCED_SPLINTER * 3, true, _BARKS.find(species.bark))
 	plant.leaves = PartCorners.encode(simple.leaves, _REDUCED_SPLINTER * 3, true, species.id)
@@ -186,7 +202,7 @@ func _collect_reduced(plants: Array[Plant]) -> void:
 	foliage.set_shader_parameter(&"leaves", leafy[0])
 	foliage.set_shader_parameter(&"leaf_normals", leafy[1])
 	foliage.set_shader_parameter(&"leaf_details", leafy[2])
-	foliage.set_shader_parameter(&"twigs", library.create_texture_arrays(bare)[0])
+	foliage.set_shader_parameter(&"twigs", library.create_texture_array(bare, MaterialLibrary.Map.ALBEDO))
 	foliage.set_shader_parameter(&"deciduous_layers", traits)
 
 
@@ -286,13 +302,9 @@ static func _image_id(kind: int) -> StringName:
 ## Ändert sich mit Wuchs, Zweig oder Rinde des Exemplars.
 func _fingerprint(kind: int) -> String:
 	var species: TreeSpecies = TreeSpecies.of(TreeSpecies.species_of(kind))
-	var shapes: PackedInt64Array = []
-	for surface: int in _full[kind].get_surface_count():
-		var vertices: PackedVector3Array = _full[kind].surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
-		shapes.append(hash(vertices.to_byte_array()))
 	var library: MaterialLibrary = MaterialLibrary.shared()
 	return var_to_str([
-		_IMAGE_VERSION, shapes, library.fingerprint_of(species.sprig),
+		_IMAGE_VERSION, _shapes[kind], library.fingerprint_of(species.sprig),
 		library.fingerprint_of(species.bark)
 	])
 

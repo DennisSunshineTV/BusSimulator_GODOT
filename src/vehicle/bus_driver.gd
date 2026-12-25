@@ -18,6 +18,8 @@ var is_enabled: bool = true:
 var _steering: AxisFilter = AxisFilter.new()
 var _throttle: AxisFilter = AxisFilter.new()
 var _brake: AxisFilter = AxisFilter.new()
+## Rücklauf losgelassener Lenktasten im Stand.
+var _steer_return: float = 1.0
 
 
 func _ready() -> void:
@@ -27,6 +29,7 @@ func _ready() -> void:
 
 func _apply_settings() -> void:
 	ControlTuning.apply_steering(_steering)
+	_steer_return = _steering.release_rate
 	ControlTuning.apply_pedal(_throttle, _THROTTLE_RATE)
 	ControlTuning.apply_pedal(_brake, _BRAKE_RATE)
 
@@ -40,6 +43,10 @@ func _physics_process(delta: float) -> void:
 	var steer: Vector2 = ControlTuning.read(InputActions.STEER_LEFT, InputActions.STEER_RIGHT)
 	controls.throttle = _throttle.update(throttle.x, throttle.y, delta)
 	controls.brake = _brake.update(brake.x, brake.y, delta)
+	_steering.release_rate = _steer_return * bus.steering.caster(bus.speed)
+	if is_zero_approx(steer.x):
+		# Die Räder laufen von dort zurück, wo sie beim Loslassen stehen, statt erst weiter einzuschlagen.
+		_steering.cap_keys(absf(bus.steering.share(bus.speed)))
 	controls.steering = _steering.update(steer.x, steer.y, delta)
 
 

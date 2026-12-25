@@ -25,6 +25,8 @@ enum Goods { BLOCKS, PAVERS, CONTAINER, SKIP, BALES, PALLETS }
 @export var variation: int = 0
 
 var bounds: Rect2
+## Alter und Zufallsbasis der Decke, gemeinsam für einen ganzen Platz ([PavedLots]).
+var character: StreetCharacter
 
 
 func update_bounds() -> void:

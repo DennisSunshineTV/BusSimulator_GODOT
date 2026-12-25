@@ -15,14 +15,14 @@ func _init(index: WorldIndex, materials: WorldMaterials, p_radius: float) -> voi
 
 func build(tile: Vector2i) -> Variant:
 	var surfaces: RoadSurfaces = _index.road_surfaces(tile)
-	var mesh: ArrayMesh = ArrayMesh.new()
+	var mesh: TileMesh = TileMesh.new()
 	for walk: int in RoadSurfaces.WALKS.size():
-		surfaces.parts[RoadSurfaces.WALKS[walk]].append_to(mesh, _materials.walks[walk], true)
-	surfaces.parts[RoadSurfaces.Part.STONE].append_to(mesh, _materials.stonework)
-	surfaces.parts[RoadSurfaces.Part.VERGE].append_to(mesh, _materials.terrain)
-	Ironwork.plan(_index, tile).to_mesh(surfaces.origin).append_to(mesh, _materials.ironwork)
-	return mesh if mesh.get_surface_count() > 0 else null
+		mesh.add_flat(surfaces.parts[RoadSurfaces.WALKS[walk]], _materials.walks[walk], true)
+	mesh.add_raised(surfaces.parts[RoadSurfaces.Part.STONE], _materials.stonework)
+	mesh.add_flat(surfaces.parts[RoadSurfaces.Part.VERGE], _materials.terrain)
+	mesh.add_flat(Ironwork.plan(_index, tile).to_mesh(surfaces.origin), _materials.ironwork)
+	return mesh if not mesh.is_empty() else null
 
 
 func instantiate(data: Variant) -> Node3D:
-	return RoadLayer.create_node(data as ArrayMesh)
+	return (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)

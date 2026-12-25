@@ -124,25 +124,66 @@ func test_parcels_are_contiguous() -> void:
 	check(borders < fields * 0.01, "%d von %d Punkten stehen allein" % [borders, fields])
 
 
+## Der Shader rechnet jedes Quadrat dem Schlag seiner Mitte zu. Bei gleicher Richtung beiderseits
+## eines Wegs wüchse die Frucht der anderen Seite in einem Streifen mit.
+func test_roads_part_the_crops() -> void:
+	const OUTSIDE: float = 7.0
+	const HALF_TURN: int = 128
+	var pairs: int = 0
+	var alike: int = 0
+	for number: int in range(0, _world.roads.size(), 2):
+		var segment: RoadSegment = _world.roads[number]
+		if segment.bridge or segment.tunnel:
+			continue
+		var road: RoadGeometry = RoadGeometry.create(segment)
+		var gap: float = segment.widest() * 0.5 + OUTSIDE
+		for station: float in [0.3, 0.7] as Array[float]:
+			var left: int = _field_at(road.sample(road.length() * station, -gap))
+			var right: int = _field_at(road.sample(road.length() * station, gap))
+			if left < 0 or right < 0:
+				continue
+			pairs += 1
+			alike += 1 if left % HALF_TURN == right % HALF_TURN else 0
+	check(pairs > 200, "Wege zwischen Feldern: %d Stellen geprüft" % pairs)
+	# Wo ein Weg blind im Feld endet, ist es derselbe Schlag.
+	check(alike < pairs * 0.15, "An %d von %d Stellen laufen beide Felder gleich" % [alike, pairs])
+
+
+## Richtung der Reihen an einer Stelle, -1 abseits der Äcker.
+func _field_at(place: Vector3) -> int:
+	var cell: Vector2i = Vector2i(
+		((Vector2(place.x, place.z) - _world.grid_origin) / _world.grid_step).round()
+	)
+	if not Rect2i(Vector2i.ZERO, _world.grid_size).has_point(cell):
+		return -1
+	var at: int = cell.y * _world.grid_size.x + cell.x
+	if _world.ground[at] != WorldTypes.Ground.FIELD_CROP or _world.fields[at * 2 + 1] == 0:
+		return -1
+	return _world.fields[at * 2]
+
+
 ## In der Ferne hebt der Shader das Gelände auf Bestandshöhe. Neben Straßen wäre das ein Wall
-## vor der Fahrbahn.
+## vor der Fahrbahn. Zum Feldrand hin steigt es über mehrere Rasterpunkte an, sonst zackt er.
 func test_raised_terrain_keeps_clear_of_roads() -> void:
 	var index: WorldIndex = WorldIndex.create(_world)
 	var tile: Vector2i = WorldStreamer.tile_of(Vector2(-300, -190))
 	for stride: int in [1, 4] as Array[int]:
 		var layer: TerrainLayer = TerrainLayer.new(_world, null, stride, 256.0)
 		var raised: int = 0
+		var partly: int = 0
 		var closest: float = INF
 		for x: int in range(-2, 3):
 			for y: int in range(-2, 3):
 				var near: Vector2i = tile + Vector2i(x, y)
 				var surface: SurfaceBuilder = layer.build_surface(near)
 				for vertex: int in surface.vertices.size():
-					if surface.colors[vertex].b < 0.5:
+					if surface.colors[vertex].b <= 0.0:
 						continue
 					raised += 1
+					partly += 1 if surface.colors[vertex].b < 0.99 else 0
 					closest = minf(closest, _road_gap(index, near, surface.uvs[vertex]))
 		check(raised > 100, "Stufe %d: %d angehobene Punkte" % [stride, raised])
+		check(partly > raised * 0.05, "Stufe %d: %d Punkte steigen erst an" % [stride, partly])
 		check(closest > stride * 2.0, "Stufe %d: angehobenes Gelände %.1f m neben der Fahrbahn" % [stride, closest])
 
 

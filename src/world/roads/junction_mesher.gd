@@ -17,17 +17,21 @@ func add(junction: RoadJunction) -> void:
 	var target: SurfaceBuilder = _target.road(junction.surface)
 	var character: StreetCharacter = _index.character_of(junction)
 	var look: Color = Color(1.0, 1.0, character.age, character.variation)
+	var arms: JunctionArms = _index.arms_of(junction)
+	var style: RoadMarkings.Style = (
+		RoadMarkings.Style.RAMP if arms.is_on_motorway() else RoadMarkings.Style.NONE
+	)
 	var count: int = junction.outline.size()
-	var center: int = _add_plain_point(target, junction.center - _target.origin, look)
+	var center: int = _add_plain_point(target, junction.center - _target.origin, look, style)
 	var flat: PackedVector2Array = []
 	for point: Vector3 in junction.outline:
 		flat.append(Vector2(point.x, point.z))
-		_add_plain_point(target, point - _target.origin, look)
+		_add_plain_point(target, point - _target.origin, look, style)
 	# Umriss läuft gegen den Uhrzeigersinn, Vorderseiten im Uhrzeigersinn.
 	if not junction.triangles.is_empty():
 		var first: int = center + 1
 		for point: Vector3 in junction.inner:
-			_add_plain_point(target, point - _target.origin, look)
+			_add_plain_point(target, point - _target.origin, look, style)
 		for at: int in range(0, junction.triangles.size(), 3):
 			target.add_triangle(
 				first + junction.triangles[at], first + junction.triangles[at + 1],
@@ -39,16 +43,17 @@ func add(junction: RoadJunction) -> void:
 	else:
 		_triangulate(target, flat, center + 1)
 	_add_junction_skirt(target, junction, flat, center + 1, look)
-	ThroughMesher.add(
-		_target.through_road(junction.surface), _target.origin, junction, _index.arms_of(junction)
-	)
+	ThroughMesher.add(_target.through_road(junction.surface), _target.origin, junction, arms)
 	for index: int in junction.corners.size():
 		_add_corner(junction, index, character)
 
 
-## Punkt ohne Bezug zu einer Fahrspur; die Richtung in UV dreht das Muster der Ausbesserungen.
-static func _add_plain_point(target: SurfaceBuilder, place: Vector3, look: Color) -> int:
-	target.add_custom(Vector4(0.0, 0.0, RoadMesher.NO_YIELD, RoadMesher.NO_YIELD))
+## Punkt ohne Bezug zu einer Fahrspur; die Richtung in UV dreht das Muster der Ausbesserungen,
+## von denen der Shader Autobahnen und Rampen freihält.
+static func _add_plain_point(
+	target: SurfaceBuilder, place: Vector3, look: Color, style: RoadMarkings.Style
+) -> int:
+	target.add_custom(Vector4(0.0, style, RoadMesher.NO_YIELD, RoadMesher.NO_YIELD))
 	return target.add_vertex(place, Vector3.UP, Vector2.RIGHT, look)
 
 
@@ -84,7 +89,8 @@ func _add_junction_skirt(
 		var along: Vector2 = (flat[(index + 1) % count] - flat[index - 1]).normalized()
 		var outward: Vector2 = Vector2(-along.y, along.x)
 		_add_plain_point(
-			target, junction.outline[index] + origin + Vector3(outward.x, -0.16, outward.y) * 0.3, look
+			target, junction.outline[index] + origin + Vector3(outward.x, -0.16, outward.y) * 0.3, look,
+			RoadMarkings.Style.NONE
 		)
 	for index: int in count:
 		var next: int = (index + 1) % count
@@ -96,6 +102,8 @@ func _add_junction_skirt(
 func _add_corner(junction: RoadJunction, number: int, character: StreetCharacter) -> void:
 	const LEAST_LENGTH: float = 3.0
 	const LEAST_TURN: float = deg_to_rad(20.0)
+	# So weit wölbt sich die Fläche zwischen zwei Stützpunkten.
+	const SURFACE_BULGE: float = 0.006
 	var corner: PackedVector3Array = junction.corners[number]
 	if corner.size() < 2:
 		return
@@ -108,6 +116,15 @@ func _add_corner(junction: RoadJunction, number: int, character: StreetCharacter
 	var arms: JunctionArms = _index.arms_of(junction)
 	edge.outward[0] = arms.across_at(corner[0], edge.outward[0])
 	edge.outward[-1] = arms.across_at(corner[-1], edge.outward[-1])
+	if arms.is_on_motorway():
+		ThroughMesher.add_ramp_edge(
+			_target.through_road(junction.surface), _target.origin, junction, edge
+		)
+	for index: int in corner.size():
+		# Die Kreuzungsfläche steigt zur Mitte hin an und läge sonst stellenweise über der Rinne.
+		var inner: Vector3 = edge.at(index, -RoadsideMesher.GUTTER_WIDTH, 0.0)
+		var surface: float = junction.height_at(Vector2(inner.x, inner.z), inner.y)
+		edge.gutter_rises.append(surface - inner.y + SURFACE_BULGE)
 	edge.untangle()
 	var length: float = edge.along[-1]
 	# Gegenüber einer Einmündung läuft der Bord gerade durch.

@@ -24,6 +24,7 @@ const PEDAL_DEADZONE: StringName = &"controls/pedal_deadzone"
 const PEDAL_SENSITIVITY: StringName = &"controls/pedal_sensitivity"
 const PEDAL_SMOOTHING: StringName = &"controls/pedal_smoothing"
 const KEY_STEER_SPEED: StringName = &"controls/key_steer_speed"
+const KEY_STEER_RETURN: StringName = &"controls/key_steer_return"
 const KEY_PEDAL_SPEED: StringName = &"controls/key_pedal_speed"
 const LOOK_DEADZONE: StringName = &"controls/look_deadzone"
 const LOOK_SPEED: StringName = &"controls/look_speed"
@@ -33,7 +34,9 @@ const INVERT_LOOK: StringName = &"controls/invert_look"
 ## Einstellungen je Menüseite in Anzeigereihenfolge.
 const GRAPHICS: Array[StringName] = [GRAPHICS_PROFILE, RENDER_SCALE, WINDOW_MODE, VSYNC, FPS_LIMIT]
 const INTERFACE: Array[StringName] = [HUD_SCALE, SHOW_MAP, MAP_NORTH_UP, STOP_ASSIST, HINTS, FIELD_OF_VIEW]
-const STEERING: Array[StringName] = [STEER_DEADZONE, STEER_SENSITIVITY, STEER_SMOOTHING, KEY_STEER_SPEED]
+const STEERING: Array[StringName] = [
+	STEER_DEADZONE, STEER_SENSITIVITY, STEER_SMOOTHING, KEY_STEER_SPEED, KEY_STEER_RETURN
+]
 const PEDALS: Array[StringName] = [PEDAL_DEADZONE, PEDAL_SENSITIVITY, PEDAL_SMOOTHING, KEY_PEDAL_SPEED]
 const LOOK: Array[StringName] = [MOUSE_SENSITIVITY, LOOK_SPEED, LOOK_DEADZONE, INVERT_LOOK]
 
@@ -119,10 +122,13 @@ static func _controls() -> Array[SettingDefinition]:
 			"%", "Höher: lenkt schon bei kleinem Ausschlag kräftig. Niedriger: feiner um die Mitte."
 		),
 		SettingDefinition.decimal(STEER_SMOOTHING, "Glättung", 0.08, 0.0, 0.5, 0.01).described(
-			"s", "So lange braucht die Lenkung, um dem Stick weich zu folgen."
+			"s", "Höher: Die Lenkung folgt dem Stick weicher."
 		),
 		SettingDefinition.decimal(KEY_STEER_SPEED, "Lenktempo mit Tasten", 1.0, 0.4, 2.0, 0.05).described(
-			"%", "Wie schnell der Lenkwunsch beim Halten einer Taste wächst."
+			"%", "So schnell schlägt eine gehaltene Taste ein."
+		),
+		SettingDefinition.decimal(KEY_STEER_RETURN, "Rücklauf mit Tasten", 2.6, 0.4, 6.0, 0.1).described(
+			"s", "So lange drehen losgelassene Räder aus vollem Einschlag zurück. Beim Fahren geht es schneller."
 		),
 		SettingDefinition.decimal(PEDAL_DEADZONE, "Totzone", 0.04, 0.0, 0.4, 0.01).described(
 			"%", "Pedalweg, der noch nichts bewirkt."
@@ -131,10 +137,10 @@ static func _controls() -> Array[SettingDefinition]:
 			"%", "Höher: Gas und Bremse greifen früher. Niedriger: besser dosierbar."
 		),
 		SettingDefinition.decimal(PEDAL_SMOOTHING, "Glättung", 0.06, 0.0, 0.5, 0.01).described(
-			"s", "So lange brauchen Gas und Bremse, um dem Auslöser weich zu folgen."
+			"s", "Höher: Die Pedale folgen dem Auslöser weicher."
 		),
 		SettingDefinition.decimal(KEY_PEDAL_SPEED, "Pedaltempo mit Tasten", 1.0, 0.4, 2.0, 0.05).described(
-			"%", "Wie schnell Gas und Bremse beim Halten einer Taste kommen."
+			"%", "So schnell tritt eine gehaltene Taste das Pedal."
 		),
 		SettingDefinition.decimal(MOUSE_SENSITIVITY, "Mausempfindlichkeit", 1.0, 0.2, 3.0, 0.05).described(
 			"%", "Tempo beim Umsehen mit der Maus."

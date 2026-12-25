@@ -3,13 +3,23 @@ extends RefCounted
 ## Fährt einen Bus entlang einer Linie, für Fahrtests und Leistungsmessungen.
 
 const _LATERAL: float = 1.6
+## In sehr engen Kurven geht es so langsam, dass die Lenkung mitkommt: Tempo je Meter Radius.
+const _TIGHT: float = 0.24
 const _DECELERATION: float = 0.9
 const _WINDOW: int = 8
 ## Vorschau, mit der die Lenkung ihrer Trägheit vorgreift: Strecke und Zeit.
-const _PREVIEW: float = 0.8
+const _PREVIEW: float = 0.4
 const _PREVIEW_SECONDS: float = 0.32
-## Wie kräftig ein seitlicher Versatz ausgeglichen wird.
+## Wie kräftig ein seitlicher Versatz ausgeglichen wird und wie schräg es dabei höchstens zurückgeht.
+## Steiler aufeinander zu lenkte ein langer Bus jedes Mal über die Linie hinaus.
 const _PULL: float = 1.3
+const _MOST_PULL: float = deg_to_rad(13.0)
+## Zwischen diesen Geschwindigkeiten (m/s) verliert sich die Rücksicht auf die eigene Drehung.
+const _SLOW: float = 3.5
+const _BRISK: float = 8.0
+## Ab diesem Versatz fährt er langsam, bis er wieder auf der Linie ist.
+const _ASTRAY: float = 0.9
+const _ASTRAY_SPEED: float = 3.0
 ## Sanfter Fuß: größte Pedalwege und wie schnell sie sich je Aufruf ändern.
 const _MOST_THROTTLE: float = 0.8
 const _PEDAL_STEP: float = 0.12
@@ -37,10 +47,6 @@ func _init(p_bus: Bus, p_path: PackedVector3Array) -> void:
 	bus.controls.parking_brake = false
 
 
-func is_finished() -> bool:
-	return progress >= path.size() - 4
-
-
 ## Einmal je Zehntelsekunde aufrufen. Lenkt so, dass die Vorderachse auf der Linie läuft: Räder in
 ## Richtung der Linie, dazu ein Anteil gegen den seitlichen Versatz.
 func steer() -> void:
@@ -56,10 +62,18 @@ func steer() -> void:
 		worst_place = axle
 	var heading: Vector2 = Vector2(-body.basis.z.x, -body.basis.z.z).normalized()
 	var offset: float = away.dot(Vector2(-heading.y, heading.x))
-	var angle: float = heading.angle_to(_direction(closest, _PREVIEW + bus.speed * _PREVIEW_SECONDS))
-	angle += atan(_PULL * offset / (bus.speed + 1.5))
+	var reach: float = _PREVIEW + bus.speed * _PREVIEW_SECONDS
+	# Bis zu der Stelle in der Vorschau dreht sich auch der Bus weiter. Ohne das schnitte er enge Kurven;
+	# bei höherem Tempo hebt es sich mit dem Schräglauf der Reifen auf.
+	var turned: float = sin(bus.steering.angle) / bus.spec.steering_base() * reach
+	turned *= 1.0 - smoothstep(_SLOW, _BRISK, bus.speed)
+	var angle: float = heading.rotated(turned).angle_to(_direction(closest, reach))
+	angle += clampf(atan(_PULL * offset / (bus.speed + 1.5)), -_MOST_PULL, _MOST_PULL)
 	bus.controls.steering = clampf(angle / maxf(bus.steering.limit_at(bus.speed), 0.01), -1.0, 1.0)
-	var error: float = minf(_safe_speed(), _speed_to_stop()) - bus.speed
+	var wanted: float = minf(_safe_speed(), _speed_to_stop())
+	if absf(offset) > _ASTRAY:
+		wanted = minf(wanted, _ASTRAY_SPEED)
+	var error: float = wanted - bus.speed
 	var throttle: float = clampf(error * 0.5, 0.0, _MOST_THROTTLE)
 	# Was der Hang schiebt, bremst er mit weg.
 	var push: float = maxf(-bus.sections[0].road_grade(), 0.0) * _SLOPE_BRAKE
@@ -122,11 +136,16 @@ func _ahead(from: Vector3, reach: float) -> Vector3:
 	return path[-1]
 
 
-## Tempo, mit dem sich jede Kurve in Sicht noch bequem anbremsen lässt.
+## Tempo, mit dem sich jede Kurve in Sicht noch bequem anbremsen lässt. Schneller wird der Bus erst
+## wieder, wenn auch sein Heck die Kurve verlassen hat.
 func _safe_speed() -> float:
 	var result: float = target_speed
 	var distance: float = 0.0
-	for index: int in range(maxi(progress, 4), path.size() - 4):
+	var first: int = maxi(progress, 4)
+	while first > 4 and distance > -bus.spec.length:
+		first -= 1
+		distance -= path[first].distance_to(path[first + 1])
+	for index: int in range(first, path.size() - 4):
 		distance += path[index].distance_to(path[index + 1])
 		if distance > _LOOK_AHEAD:
 			break
@@ -134,6 +153,6 @@ func _safe_speed() -> float:
 		var after: Vector3 = path[index + 4] - path[index]
 		var bend: float = Vector2(before.x, before.z).angle_to(Vector2(after.x, after.z))
 		var curvature: float = absf(bend) / maxf((before.length() + after.length()) * 0.5, 0.5)
-		var corner: float = sqrt(_LATERAL / maxf(curvature, 0.001))
+		var corner: float = minf(sqrt(_LATERAL / maxf(curvature, 0.001)), _TIGHT / maxf(curvature, 0.001))
 		result = minf(result, sqrt(corner * corner + 2.0 * _DECELERATION * maxf(0.0, distance - 4.0)))
 	return maxf(result, 1.8)

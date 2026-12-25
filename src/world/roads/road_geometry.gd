@@ -19,6 +19,11 @@ var distances: PackedFloat32Array = []
 ## Halbe Fahrbahnbreite je Punkt.
 var halves: PackedFloat32Array = []
 
+## Richtungen der Stücke, in denen die gekürzten Enden liegen. Mit ihnen rechnen auch die Kreuzungen,
+## sonst klaffte zwischen Bordsteinkurve und Straße ein Keil.
+var _start_heading: Vector2
+var _end_heading: Vector2
+
 
 static func create(source: RoadSegment) -> RoadGeometry:
 	var geometry: RoadGeometry = RoadGeometry.new()
@@ -27,6 +32,7 @@ static func create(source: RoadSegment) -> RoadGeometry:
 	geometry._trim(source.points, source.start_trim, source.end_trim)
 	if source.is_drivable():
 		geometry._round_curves()
+		geometry._round_kinks()
 		geometry._refine_tapers()
 	geometry._orient()
 	for distance: float in geometry.distances:
@@ -39,6 +45,8 @@ func length() -> float:
 
 
 func _trim(source: PackedVector3Array, from: float, cut_end: float) -> void:
+	# Kürzere Reste an den Enden entfallen.
+	const SPLINTER: float = 0.3
 	var total: float = 0.0
 	for index: int in range(1, source.size()):
 		total += source[index - 1].distance_to(source[index])
@@ -52,15 +60,23 @@ func _trim(source: PackedVector3Array, from: float, cut_end: float) -> void:
 			continue
 		if points.is_empty() and travelled + part >= from:
 			_append(a.lerp(b, (from - travelled) / part))
+			_start_heading = _heading_of(b - a)
 		if not points.is_empty():
 			if travelled + part >= to:
+				if points.size() > 1 and travelled > to - SPLINTER:
+					points.resize(points.size() - 1)
+					distances.resize(points.size())
 				_append(a.lerp(b, (to - travelled) / part))
+				_end_heading = _heading_of(b - a)
 				break
-			_append(b)
+			if travelled + part > from + SPLINTER:
+				_append(b)
 		travelled += part
 	if points.size() < 2:
 		points = [source[0], source[-1]]
 		distances = [0.0, source[0].distance_to(source[-1])]
+		_start_heading = _heading_of(source[-1] - source[0])
+		_end_heading = _start_heading
 
 
 func _append(point: Vector3) -> void:
@@ -109,6 +125,68 @@ func _round_curves() -> void:
 		_append(b)
 
 
+## Rundet Knicke der Steigung mit einer Parabel aus, höchstens bis zur Mitte zum nächsten Knick.
+## Die Enden behalten ihre Höhe.
+func _round_kinks() -> void:
+	const LEAST: float = 0.012
+	const LONGEST: float = 6.0
+	# So viel ändert sich die Steigung danach höchstens noch von Stück zu Stück.
+	const PART: float = 0.02
+	const APART: float = 0.1
+	var kinks: PackedInt32Array = [0]
+	var bends: PackedFloat32Array = [0.0]
+	for index: int in range(1, points.size() - 1):
+		var bend: float = _slope_before(index + 1) - _slope_before(index)
+		if absf(bend) > LEAST:
+			kinks.append(index)
+			bends.append(bend)
+	if kinks.size() == 1:
+		return
+	kinks.append(points.size() - 1)
+	bends.append(0.0)
+	var source: PackedVector3Array = points
+	var places: PackedFloat32Array = distances
+	points = []
+	distances = []
+	var next: int = 0
+	for number: int in range(1, kinks.size() - 1):
+		var middle: float = places[kinks[number]]
+		var before: float = middle - places[kinks[number - 1]]
+		var after: float = places[kinks[number + 1]] - middle
+		var reach: float = minf(
+			before if number == 1 else before * 0.5, after if number == kinks.size() - 2 else after * 0.5
+		)
+		reach = minf(reach, LONGEST)
+		var parts: int = ceili(absf(bends[number]) * 0.5 / PART)
+		var stations: PackedFloat32Array = []
+		for part: int in range(-parts, parts + 1):
+			if part != 0:
+				stations.append(middle + reach * part / parts)
+		while next < source.size() and places[next] <= middle + reach:
+			stations.append(places[next])
+			next += 1
+		stations.sort()
+		for station: float in stations:
+			var beside: float = maxf(reach - absf(station - middle), 0.0)
+			var point: Vector3 = _on_line(source, places, station)
+			point.y += bends[number] * beside * beside / (4.0 * maxf(reach, 0.01))
+			if points.is_empty() or points[-1].distance_to(point) > APART or station == places[-1]:
+				_append(point)
+	for index: int in range(next, source.size()):
+		_append(source[index])
+
+
+## Steigung des Stücks vor einem Punkt.
+func _slope_before(index: int) -> float:
+	return (points[index].y - points[index - 1].y) / maxf(distances[index] - distances[index - 1], 0.01)
+
+
+static func _on_line(line: PackedVector3Array, places: PackedFloat32Array, station: float) -> Vector3:
+	var index: int = clampi(places.bsearch(station), 1, line.size() - 1)
+	var share: float = (station - places[index - 1]) / maxf(places[index] - places[index - 1], 0.001)
+	return line[index - 1].lerp(line[index], clampf(share, 0.0, 1.0))
+
+
 ## Teilt lange Stücke, wo sich die Breite ändert, damit der Rand dort weich verläuft.
 func _refine_tapers() -> void:
 	const PARTS: float = 6.0
@@ -137,10 +215,14 @@ func _direction_at(index: int) -> Vector3:
 	var direction: Vector3 = (
 		points[mini(index + 1, last)] - points[maxi(index - 1, 0)]
 	).normalized()
-	if index == 0 and not segment.start_tangent.is_zero_approx():
-		return _with_heading(direction, segment.start_tangent)
-	if index == last and not segment.end_tangent.is_zero_approx():
-		return _with_heading(direction, segment.end_tangent)
+	if index == 0:
+		return _with_heading(
+			direction, _start_heading if segment.start_tangent.is_zero_approx() else segment.start_tangent
+		)
+	if index == last:
+		return _with_heading(
+			direction, _end_heading if segment.end_tangent.is_zero_approx() else segment.end_tangent
+		)
 	return direction
 
 
@@ -150,6 +232,10 @@ func _orient() -> void:
 		var side: Vector3 = Vector3(-direction.z, 0.0, direction.x).normalized()
 		sides.append(side)
 		ups.append(side.cross(direction).normalized())
+
+
+static func _heading_of(piece: Vector3) -> Vector2:
+	return Vector2(piece.x, piece.z).normalized()
 
 
 static func _with_heading(direction: Vector3, heading: Vector2) -> Vector3:

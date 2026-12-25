@@ -1,19 +1,18 @@
 // Weicher Wechsel zwischen den Detailstufen eines Baums. Beide Stufen teilen sich im
 // Übergang die Bildpunkte nach demselben Muster, dadurch bleibt die Krone geschlossen.
 
+#include "res://src/rendering/views.gdshaderinc"
+
 // Entfernungen in Metern: ab wann und bis wann sichtbar, darin die Breite des Übergangs.
 uniform vec3 visible_range = vec3(-1.0, 1.0e6, 8.0);
 // Dasselbe für den Schattenwurf: Er kommt schon früher von einfacheren Stufen.
 uniform vec3 shadow_range = vec3(-1.0, 1.0e6, 8.0);
-
-// Schattenkarten entstehen aus einer anderen Lage als der des Betrachters.
-bool is_shadow_view(mat4 camera, mat4 main_camera) {
-	return distance(camera[3].xyz, main_camera[3].xyz) > 0.01;
-}
+// Dasselbe für die Spiegel des Busses: Ihre kleinen Bilder kommen ohne die feinste Stufe aus.
+uniform vec3 mirror_range = vec3(-1.0, 1.0e6, 8.0);
 
 // x = Anteil am nahen, y = Anteil am fernen Ende, 1 = voll sichtbar.
-vec2 tree_presence(vec3 root, vec3 eye, bool is_shadow) {
-	vec3 limits = is_shadow ? shadow_range : visible_range;
+vec2 tree_presence(vec3 root, vec3 eye, bool is_shadow, mat4 projection) {
+	vec3 limits = is_shadow ? shadow_range : is_mirror_view(projection) ? mirror_range : visible_range;
 	float away = distance(root, eye);
 	return vec2(
 		clamp((away - limits.x) / limits.z, 0.0, 1.0),

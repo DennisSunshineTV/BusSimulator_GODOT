@@ -17,7 +17,7 @@ const _PAGE_VIEW: String = "seite_"
 
 var column: MenuColumn = MenuColumn.new()
 
-var _models: Array[BusModel] = []
+var _showroom: BusShowroom = BusShowroom.new()
 var _root: Control = Control.new()
 var _drawer: PanelContainer = PanelContainer.new()
 var _pages: Dictionary[MenuColumn.Page, MenuPage] = {}
@@ -40,8 +40,9 @@ func prepare(progress: LoadProgress) -> void:
 	# Die Halle liegt links neben dem Bus.
 	stage.rotation.y = PI * 0.5
 	stage.build(MaterialLibrary.shared())
-	progress.report(0.9, "Busse werden bereitgestellt")
-	await _create_models()
+	progress.report(0.9, "Bus wird bereitgestellt")
+	add_child(_showroom)
+	await _showroom.open(GameSession.bus, environment_rig)
 	Atmosphere.is_running = false
 	if not Atmosphere.is_time_fixed:
 		Atmosphere.apply_settings()
@@ -56,29 +57,6 @@ func prepare(progress: LoadProgress) -> void:
 
 func _apply_profile(profile: GraphicsProfile) -> void:
 	camera.far = profile.view_distance
-
-
-func _create_models() -> void:
-	_models.resize(BusSpec.KEYS.size())
-	for which: int in _models.size():
-		Jobs.submit(
-			BusModel.draft.bind(which as BusSpec.Id),
-			func(sheet: BusModel.Blueprint) -> void: _models[which] = BusModel.create(sheet)
-		)
-	while null in _models:
-		await get_tree().process_frame
-	for model: BusModel in _models:
-		add_child(model)
-		# Der Bus steht mittig, damit die Kamera um ihn kreisen kann.
-		model.position.z = -model.spec.length * 0.5
-		model.preview()
-		for index: int in model.bodies.size():
-			var segment: BusSpec.Segment = model.spec.segments[index]
-			var length: float = segment.back - segment.front
-			environment_rig.add_shelter(model.bodies[index], AABB(
-				Vector3(-BusSpec.WIDTH * 0.5, 0.0, -length * 0.5),
-				Vector3(BusSpec.WIDTH, model.spec.height, length)
-			))
 
 
 func _build_interface() -> void:
@@ -137,9 +115,7 @@ func _show_choice() -> void:
 		GameSession.departure = trip.departure
 		if not Atmosphere.is_time_fixed:
 			Atmosphere.hours = trip.departure / 60.0
-	for index: int in _models.size():
-		_models[index].visible = index == GameSession.bus
-	_models[GameSession.bus].display.show_text(route.line, route.destination)
+	_showroom.show_bus(GameSession.bus, route.line, route.destination)
 	column.refresh()
 
 
@@ -218,7 +194,7 @@ func _wanted_distance() -> float:
 	const MOST: float = 1.9
 	var screen: float = maxf(get_viewport().get_visible_rect().size.x, 1.0)
 	var narrow: float = (screen - MenuColumn.WIDTH) / maxf(screen - _wanted_cover(), 1.0)
-	return (8.0 + _models[GameSession.bus].spec.length) * _zoom * clampf(narrow, 1.0, MOST)
+	return (8.0 + _showroom.length()) * _zoom * clampf(narrow, 1.0, MOST)
 
 
 func _wanted_cover() -> float:
@@ -228,7 +204,6 @@ func _wanted_cover() -> float:
 func _process(delta: float) -> void:
 	if _pages.is_empty():
 		return
-	_models[GameSession.bus].show_parked(delta)
 	var look: Vector2 = ControlTuning.read(InputActions.LOOK_LEFT, InputActions.LOOK_RIGHT)
 	if absf(look.x + look.y) > _STICK_DEADZONE and not _settings.visible:
 		_yaw += (look.x + look.y) * _STICK_DEGREES_PER_SECOND * delta
@@ -268,6 +243,7 @@ func show_view(view: TestView) -> void:
 		close_page()
 		GameSession.bus = BusSpec.id_of(view.id.trim_prefix(_BUS_VIEW)) as BusSpec.Id
 		_show_choice()
+		await _showroom.settle()
 	_yaw = 38.0
 	_distance = _wanted_distance()
 	_covered = _wanted_cover()

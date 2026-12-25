@@ -14,6 +14,8 @@ struct Asphalt {
 	// Zufallsbasis der Straße.
 	float seed;
 	bool in_town;
+	// Autobahnen erhalten ganze neue Decken statt einzelner Flicken.
+	bool is_patched;
 };
 
 // Legt ein rechteckig ausgeschnittenes Stück mit anderem Belag und vergossener Naht ein.
@@ -61,7 +63,7 @@ void add_repairs(inout vec3 albedo, inout float tar, Asphalt road_top) {
 	vec2 field = vec2(is_road ? road_top.width : 11.0, 12.0);
 	vec2 cell = floor(place / field);
 	vec3 choice = dice(cell + seed * 91.7);
-	if (choice.x < road_top.age * 0.55) {
+	if (road_top.is_patched && choice.x < road_top.age * 0.55) {
 		vec3 spot = dice(cell.yx * 1.7 + seed * 37.3 + 11.1);
 		vec2 half_size = vec2(mix(0.4, 1.2, choice.y), mix(0.5, 2.3, choice.z * choice.z));
 		half_size = min(half_size, field * 0.5);

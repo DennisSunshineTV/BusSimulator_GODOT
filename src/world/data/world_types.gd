@@ -15,7 +15,7 @@ enum BuildingKind {
 enum RoofShape { FLAT, GABLED, HIPPED, SHED }
 enum PointKind {
 	TREE, LAMP, GIVE_WAY, STOP_SIGN, CITY_LIMIT, CROSSING, POWER_TOWER, POWER_POLE, BENCH,
-	PRIORITY, SPEED_LIMIT, SPEED_END, STREET_NAME, RADIO_MAST
+	PRIORITY, SPEED_LIMIT, SPEED_END, STREET_NAME, RADIO_MAST, CLOSURE
 }
 enum LineKind { STREAM, FENCE, WALL, HEDGE, POWER_MAJOR, POWER_MINOR }
 enum YardKind { PARKING, SQUARE, BUSINESS, WORKS, LOGISTICS, FARM, PUBLIC, SPORTS }
@@ -24,6 +24,7 @@ enum Arrow { NONE, LEFT, THROUGH, RIGHT, THROUGH_LEFT, THROUGH_RIGHT, MERGE_LEFT
 
 ## Klassen, auf denen Kraftfahrzeuge regulär fahren. Nur sie bilden Kreuzungen.
 const LAST_DRIVABLE_CLASS: RoadClass = RoadClass.SERVICE
+const DWELLINGS: Array[BuildingKind] = [BuildingKind.HOUSE, BuildingKind.APARTMENTS]
 
 
 static func is_drivable(road_class: RoadClass) -> bool:

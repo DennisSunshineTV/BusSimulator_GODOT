@@ -1,16 +1,16 @@
 class_name CanopyLayer
 extends TileLayer
-## Geschlossenes Kronendach für Wälder jenseits der Einzelbäume.
+## Geschlossenes Kronendach für Wälder jenseits der Einzelbäume; gezeichnet über [MergedLayer].
 
 const _STRIDE: int = 2
 const _HEIGHT: float = 15.0
 
 var _world: WorldData
-var _material: Material
+var _material: ShaderMaterial
 var _noise: FastNoiseLite = FastNoiseLite.new()
 
 
-func _init(world: WorldData, material: Material, p_radius: float) -> void:
+func _init(world: WorldData, material: ShaderMaterial, p_radius: float) -> void:
 	_world = world
 	_material = material
 	_noise.seed = 311
@@ -20,17 +20,21 @@ func _init(world: WorldData, material: Material, p_radius: float) -> void:
 	priority_factor = 1.1
 
 
-func build(tile: Vector2i) -> Variant:
+func extend(
+	surfaces: Dictionary[ShaderMaterial, SurfaceBuilder], tile: Vector2i, start: Vector2
+) -> void:
 	var origin: Vector2 = WorldStreamer.tile_rect(tile).position
 	var spacing: float = _world.grid_step * _STRIDE
 	var cells: int = roundi(WorldStreamer.TILE_SIZE / spacing)
 	var first: Vector2i = Vector2i(((origin - _world.grid_origin) / _world.grid_step).round())
 	var filled: PackedByteArray = _find_forest(first, cells)
 	if not filled.has(1):
-		return null
-	var tops: PackedVector3Array = _find_tops(first, cells, filled)
+		return
+	if not surfaces.has(_material):
+		surfaces[_material] = SurfaceBuilder.new()
+	var builder: SurfaceBuilder = surfaces[_material]
+	var tops: PackedVector3Array = _find_tops(first, cells, filled, origin - start)
 	var width: int = cells + 2
-	var builder: SurfaceBuilder = SurfaceBuilder.new()
 	for row: int in cells:
 		for column: int in cells:
 			var cell: int = (row + 1) * width + column + 1
@@ -49,19 +53,6 @@ func build(tile: Vector2i) -> Variant:
 				_add_side(builder, corners[2], corners[3], Vector3.BACK)
 			if filled[cell - 1] == 0:
 				_add_side(builder, corners[3], corners[0], Vector3.LEFT)
-	if builder.is_empty():
-		return null
-	var mesh: ArrayMesh = ArrayMesh.new()
-	builder.append_to(mesh, _material)
-	return mesh
-
-
-func instantiate(data: Variant) -> Node3D:
-	var node: MeshInstance3D = MeshInstance3D.new()
-	node.mesh = data
-	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return node
 
 
 ## 1 für jedes bewaldete Feld, samt einem Rand aus den Nachbarkacheln.
@@ -83,7 +74,10 @@ func _find_forest(first: Vector2i, cells: int) -> PackedByteArray:
 
 
 ## Kronenhöhe an allen Feldecken, die an Wald grenzen. Zum Waldrand hin wird sie niedriger.
-func _find_tops(first: Vector2i, cells: int, filled: PackedByteArray) -> PackedVector3Array:
+## [param offset] ist die Lage der Kachel im Mesh.
+func _find_tops(
+	first: Vector2i, cells: int, filled: PackedByteArray, offset: Vector2
+) -> PackedVector3Array:
 	var heights: PackedByteArray = _world.heights
 	var last: Vector2i = _world.grid_size - Vector2i.ONE
 	var width: int = cells + 2
@@ -101,7 +95,7 @@ func _find_tops(first: Vector2i, cells: int, filled: PackedByteArray) -> PackedV
 			var local: Vector2 = Vector2(column, row) * _world.grid_step * _STRIDE
 			var bump: float = _noise.get_noise_2dv(_world.grid_origin + Vector2(first) * _world.grid_step + local) * 5.0
 			result[row * (cells + 1) + column] = Vector3(
-				local.x, ground + _HEIGHT * (0.4 + 0.15 * wooded) + bump, local.y
+				local.x + offset.x, ground + _HEIGHT * (0.4 + 0.15 * wooded) + bump, local.y + offset.y
 			)
 	return result
 

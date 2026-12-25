@@ -1,49 +1,8 @@
-extends TestCase
+extends DriveCase
 ## Fährt alle Busse auf einer Prüffläche und misst ihr Fahrverhalten.
 
 ## Die Prüffläche reicht 1000 m weit; Schnellfahrten beginnen an ihrem Rand.
 const _RUNWAY: float = 940.0
-
-var _ground: StaticBody3D
-var _bus: Bus
-
-
-func _setup(which: BusSpec.Id, slope_degrees: float = 0.0, start: float = 0.0) -> void:
-	_ground = StaticBody3D.new()
-	_ground.collision_layer = 2
-	var shape: CollisionShape3D = CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
-	_ground.add_child(shape)
-	add_child(_ground)
-	_ground.rotation_degrees.x = slope_degrees
-	_bus = Bus.create(which)
-	add_child(_bus)
-	var anchors: PackedVector3Array = []
-	for station: float in _bus.anchor_stations():
-		anchors.append(_ground.global_basis * Vector3(0.0, 0.0, station + start))
-	_bus.place(anchors)
-	_bus.set_frozen(false)
-
-
-func _finish() -> void:
-	_bus.free()
-	_ground.free()
-
-
-func _seconds(duration: float) -> void:
-	for _step: int in roundi(duration * 120.0):
-		await get_tree().physics_frame
-
-
-func _name() -> String:
-	return _bus.spec.display_name
-
-
-## Fährt mit gehaltenem Tempo und liefert die Bahn der ersten Achse.
-func _hold_speed(target: float) -> void:
-	var error: float = target - _bus.speed
-	_bus.controls.throttle = clampf(error * 0.6, 0.0, 1.0)
-	_bus.controls.brake = clampf(-error * 0.3 - 0.1, 0.0, 1.0)
 
 
 func test_buses_rest_level() -> void:
@@ -59,8 +18,8 @@ func test_buses_rest_level() -> void:
 
 
 func test_acceleration_and_braking() -> void:
-	for which: int in BusSpec.KEYS.size():
-		_setup(which as BusSpec.Id)
+	for type: BusSpec in BusSpec.types():
+		_setup(type.id)
 		await _seconds(1.0)
 		_bus.controls.parking_brake = false
 		_bus.powertrain.selector = Powertrain.Selector.DRIVE
@@ -70,7 +29,7 @@ func test_acceleration_and_braking() -> void:
 			await _seconds(0.1)
 			elapsed += 0.1
 		check(elapsed > 8.0 and elapsed < 25.0, "%s: 0–50 km/h in %.1f s" % [_name(), elapsed])
-		_bus.controls.throttle = 0.0
+		# Das Gas bleibt gedrückt: Die Bremse hat Vorrang.
 		_bus.controls.brake = 1.0
 		var start: Vector3 = _bus.focus()
 		var speed: float = _bus.speed
@@ -127,8 +86,8 @@ func test_top_speed_is_limited() -> void:
 
 
 func test_full_lock_turning_circle() -> void:
-	for which: int in BusSpec.KEYS.size():
-		_setup(which as BusSpec.Id)
+	for type: BusSpec in BusSpec.types():
+		_setup(type.id)
 		_bus.controls.parking_brake = false
 		_bus.powertrain.selector = Powertrain.Selector.DRIVE
 		_bus.controls.steering = 1.0
@@ -145,27 +104,83 @@ func test_full_lock_turning_circle() -> void:
 			low = low.min(Vector2(place.x, place.z))
 			high = high.max(Vector2(place.x, place.z))
 		var diameter: float = (high - low).x
-		check(
-			diameter > 17.0 and diameter < 25.0, "%s: Wendekreis %.1f m" % [_name(), diameter]
-		)
+		var widest: float = 24.0 if _bus.sections.size() > 1 else 22.2
+		check(diameter > 20.0 and diameter < widest, "%s: Wendekreis %.1f m" % [_name(), diameter])
 		for index: int in range(1, _bus.sections.size()):
-			var bend: float = rad_to_deg(absf(_bus.joint_angle(index)))
-			check(bend < 49.0, "%s: Gelenk %d bei %.0f°" % [_name(), index, bend])
+			var bend: float = absf(_bus.joint_angle(index))
+			check(
+				bend < Bus.MAX_JOINT_YAW - deg_to_rad(1.0),
+				"%s: Gelenk %d bei %.1f°, nicht am Anschlag" % [_name(), index, rad_to_deg(bend)]
+			)
 		_finish()
 
 
+## Im Schritttempo dreht jeder Bus auf den ersten Metern enger ein als bei zügiger Fahrt.
+func test_walking_pace_turns_tighter() -> void:
+	for type: BusSpec in BusSpec.types():
+		var turned: PackedFloat32Array = []
+		for pace: float in [1.3, 3.4] as Array[float]:
+			_setup(type.id)
+			_get_ready()
+			# Erst im Stand einschlagen, damit nur der Einschlag zählt.
+			_bus.controls.steering = 1.0
+			_bus.controls.brake = 1.0
+			await _seconds(2.5)
+			if pace > 3.0:
+				_push(pace, 1)
+				_bus.steering.angle = _bus.steering.limit_at(pace)
+			var from: float = _bus.sections[0].global_rotation.y
+			var travelled: float = 0.0
+			while travelled < 6.0:
+				_hold_speed(pace)
+				await _seconds(0.1)
+				travelled += absf(_bus.speed) * 0.1
+			turned.append(rad_to_deg(absf(angle_difference(from, _bus.sections[0].global_rotation.y))) / travelled)
+			_finish()
+		check(turned[0] > turned[1] * 1.1, "%s: %.1f° statt %.1f° je Meter" % [type.title(), turned[0], turned[1]])
+
+
+## Auch wer in einer Kurve hingestellt wird, muss danach in die andere Richtung abbiegen können.
+func test_joint_bends_both_ways_after_a_bent_start() -> void:
+	const BEND: float = deg_to_rad(40.0)
+	_setup(BusSpec.Id.ARTICULATED)
+	var stations: PackedFloat32Array = _bus.anchor_stations()
+	var joint: Vector3 = Vector3(0.0, 0.0, stations[1] - stations[0])
+	var tail: Vector3 = Vector3(0.0, 0.0, stations[2] - stations[1]).rotated(Vector3.UP, BEND)
+	_bus.place([Vector3.ZERO, joint, joint + tail])
+	_bus.set_frozen(false)
+	await _seconds(1.0)
+	var before: float = _bus.joint_angle(1)
+	check_near(absf(before), BEND, 0.05, "Geknickt aufgestellt")
+	_bus.powertrain.selector = Powertrain.Selector.DRIVE
+	_bus.controls.parking_brake = false
+	# Der Nachläufer schwenkt zur Kurveninnenseite; gegengelenkt wechselt er die Seite.
+	var widest: float = 0.0
+	for direction: float in [-1.0, 1.0] as Array[float]:
+		_bus.controls.steering = direction
+		for _step: int in 120:
+			_hold_speed(3.0)
+			await _seconds(0.1)
+			widest = maxf(widest, -_bus.joint_angle(1) * signf(before))
+	check(widest > deg_to_rad(18.0), "Knickt auch zur anderen Seite, um %.0f°" % rad_to_deg(widest))
+	_finish()
+
+
+## Ausweichen auf der Landstraße mit dem vollen Einschlag, den es dort gibt.
 func test_quick_swerve_stays_upright() -> void:
-	for which: int in BusSpec.KEYS.size():
-		_setup(which as BusSpec.Id)
+	const FAST: float = 19.0
+	for type: BusSpec in BusSpec.types():
+		_setup(type.id)
 		_bus.controls.parking_brake = false
 		_bus.powertrain.selector = Powertrain.Selector.DRIVE
-		for _step: int in 300:
-			_hold_speed(17.0)
+		for _step: int in 340:
+			_hold_speed(FAST)
 			await _seconds(0.1)
+		check(_bus.speed > FAST - 1.0, "%s: Tempo erreicht" % _name())
 		var lowest: float = 1.0
 		var widest: float = 0.0
 		for step: int in 80:
-			_hold_speed(17.0)
+			_hold_speed(FAST)
 			_bus.controls.steering = [1.0, -1.0, 0.0, 0.0][floori(step / 20.0)]
 			await _seconds(0.1)
 			for section: BusSection in _bus.sections:
@@ -179,8 +194,8 @@ func test_quick_swerve_stays_upright() -> void:
 
 
 func test_parking_brake_holds_on_slope() -> void:
-	for which: int in BusSpec.KEYS.size():
-		_setup(which as BusSpec.Id, 7.0)
+	for type: BusSpec in BusSpec.types():
+		_setup(type.id, 7.0)
 		await _seconds(2.0)
 		var start: Vector3 = _bus.focus()
 		await _seconds(8.0)

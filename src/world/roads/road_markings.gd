@@ -2,8 +2,9 @@ class_name RoadMarkings
 extends RefCounted
 ## Markierungsart einer Fahrbahn, wie road.gdshader sie zeichnet.
 
-## THROUGH führt eine Straße über eine Kreuzung hinweg; RAMP hat nur Randlinien.
-enum Style { NONE, TOWN, RURAL, MOTORWAY, BAYS, THROUGH_TOWN, THROUGH_RURAL, RAMP }
+## THROUGH führt eine Straße über eine Kreuzung hinweg; RAMP hat nur Randlinien, und RAMP_EDGE führt
+## eine davon an einer Gabelung entlang.
+enum Style { NONE, TOWN, RURAL, MOTORWAY, BAYS, THROUGH_TOWN, THROUGH_RURAL, RAMP, RAMP_EDGE }
 
 ## Abstand, in dem [enum RoadLanes.Middle] im selben Wert wie die Markierungsart steht.
 const _MIDDLE_STEP: float = 16.0

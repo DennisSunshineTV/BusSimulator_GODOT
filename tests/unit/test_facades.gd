@@ -129,13 +129,14 @@ func test_details_are_sound() -> void:
 		mesher.add(BuildingModel.create(building, _world, _index))
 	var broken: int = 0
 	for part: SurfaceBuilder in [
-		mesher.canvas.solid, mesher.canvas.paint, mesher.canvas.glass
+		mesher.canvas.solid, mesher.canvas.paint, mesher.canvas.glass, mesher.canvas.trim
 	] as Array[SurfaceBuilder]:
 		for vertex: Vector3 in part.vertices:
 			broken += 0 if vertex.is_finite() and Vector2(vertex.x, vertex.z).length() < 600.0 else 1
 	check_equal(broken, 0, "Ungültige Eckpunkte")
-	var solid: SurfaceBuilder = mesher.canvas.solid
-	check_equal(solid.custom.size(), solid.vertices.size() * 4, "Baustoffangaben vollständig")
+	for part: SurfaceBuilder in [mesher.canvas.solid, mesher.canvas.trim] as Array[SurfaceBuilder]:
+		check(not part.is_empty(), "Leisten und Kästen vorhanden")
+		check_equal(part.custom.size(), part.vertices.size() * 4, "Baustoffangaben vollständig")
 	var parts: int = 0
 	for buffer: PackedFloat32Array in mesher.canvas.parts.buffers.values():
 		check_equal(buffer.size() % PartBatches.STRIDE, 0, "Ganze Exemplare")
@@ -155,11 +156,11 @@ func test_timber_frame_stays_on_the_facade() -> void:
 			continue
 		found += 1
 		var model: BuildingModel = BuildingModel.create(building, _world, _index)
-		var canvas: PartCanvas = PartCanvas.new(Vector3.ZERO)
+		var canvas: DetailCanvas = DetailCanvas.new(Vector3.ZERO)
 		TimberFrame.add(canvas, model)
-		check(not canvas.solid.is_empty(), "Kein Balken an %s" % building.footprint[0])
+		check(not canvas.trim.is_empty(), "Kein Balken an %s" % building.footprint[0])
 		var top: float = model.floor_height + model.style.eaves + model.plan.wings[0].rise
-		for vertex: Vector3 in canvas.solid.vertices:
+		for vertex: Vector3 in canvas.trim.vertices:
 			var inside: bool = building.bounds.grow(0.3).has_point(Vector2(vertex.x, vertex.z))
 			broken += 0 if inside and vertex.y < top and vertex.y > model.floor_height - 0.3 else 1
 	check(found >= 8, "Fachwerkhäuser: %d" % found)

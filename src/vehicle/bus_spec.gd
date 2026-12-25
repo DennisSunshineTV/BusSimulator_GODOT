@@ -3,7 +3,11 @@ extends RefCounted
 ## Technische Daten eines Busses. Längsmaße [code]station[/code] zählen in Metern ab der
 ## vordersten Stoßstangenkante nach hinten.
 
-enum Id { SOLO, ARTICULATED, DOUBLE_ARTICULATED, COACH }
+## Neue Busse nur hinten anfügen.
+enum Id {
+	SOLO, ARTICULATED, DOUBLE_ARTICULATED, COACH,
+	SOLO_TWO_DOORS, ARTICULATED_THREE_DOORS, DOUBLE_ARTICULATED_FOUR_DOORS,
+}
 enum DoorStyle { SWING, PLUG }
 enum Drive { DIESEL, ELECTRIC }
 
@@ -47,6 +51,8 @@ class Door:
 
 
 var id: Id
+## Grundausführung desselben Bustyps; bei ihr selbst gleich [member id].
+var type: Id
 var key: String
 var display_name: String
 var description: String
@@ -77,26 +83,48 @@ var kneeling: float = 0.07
 var peak_torque: float = 1200.0
 var gears: PackedFloat32Array = [3.36, 1.91, 1.42, 1.0, 0.72, 0.62]
 var final_drive: float = 5.74
-var max_steer_degrees: float = 46.0
+## Verschleißfreie Dauerbremse für lange Gefälle.
+var has_retarder: bool = false
+var max_steer_degrees: float = 50.0
 
 var paint: Color
 var accent: Color
 
 const WIDTH: float = 2.55
-const KEYS: PackedStringArray = ["solo", "gelenk", "doppelgelenk", "reise"]
-
-
-static func all() -> Array[BusSpec]:
-	return [_solo(), _articulated(), _double_articulated(), _coach()]
+const KEYS: PackedStringArray = [
+	"solo", "gelenk", "doppelgelenk", "reise", "solo2", "gelenk3", "doppelgelenk4",
+]
 
 
 static func create(which: Id) -> BusSpec:
-	return all()[which]
+	return BusFleet.create(which)
+
+
+static func all() -> Array[BusSpec]:
+	var result: Array[BusSpec] = []
+	for which: int in KEYS.size():
+		result.append(create(which as Id))
+	return result
+
+
+## Grundausführung jedes Bustyps in der Reihenfolge der Auswahl.
+static func types() -> Array[BusSpec]:
+	return all().filter(func(spec: BusSpec) -> bool: return spec.id == spec.type)
+
+
+## Alle Ausführungen eines Bustyps, die mit den meisten Türen zuerst.
+static func versions_of(which: Id) -> Array[BusSpec]:
+	return all().filter(func(spec: BusSpec) -> bool: return spec.type == which)
 
 
 ## Kennung aus der Kommandozeile oder den Einstellungen; -1, wenn unbekannt.
 static func id_of(name: String) -> int:
 	return KEYS.find(name)
+
+
+## Name mit der Türzahl, falls es den Bustyp auch mit einer anderen gibt.
+func title() -> String:
+	return display_name if versions_of(type).size() < 2 else "%s, %d Türen" % [display_name, doors.size()]
 
 
 func total_mass() -> float:
@@ -135,150 +163,3 @@ func segment_of(station: float) -> int:
 		if station <= segments[index].back:
 			return index
 	return segments.size() - 1
-
-
-static func _new(p_id: Id, p_name: String, p_length: float) -> BusSpec:
-	var spec: BusSpec = BusSpec.new()
-	spec.id = p_id
-	spec.key = KEYS[p_id]
-	spec.display_name = p_name
-	spec.length = p_length
-	return spec
-
-
-func _add_segment(front: float, back: float, mass: float, center: float, joint: float = -1.0) -> Segment:
-	var segment: Segment = Segment.new()
-	segment.front = front
-	segment.back = back
-	segment.mass = mass
-	segment.center_station = center
-	segment.joint_station = joint
-	segments.append(segment)
-	return segment
-
-
-static func _steer_axle(station: float) -> Axle:
-	var axle: Axle = Axle.new(station)
-	axle.steered = true
-	return axle
-
-
-static func _drive_axle(station: float) -> Axle:
-	var axle: Axle = Axle.new(station)
-	axle.driven = true
-	axle.twin_tires = true
-	return axle
-
-
-static func _plain_axle(station: float, follow: float = 0.0) -> Axle:
-	var axle: Axle = Axle.new(station)
-	axle.follow_ratio = follow
-	axle.twin_tires = follow == 0.0
-	return axle
-
-
-func _add_door(station: float, width: float = 1.25, leaves: int = 2) -> Door:
-	var door: Door = Door.new()
-	door.station = station
-	door.width = width
-	door.leaves = leaves
-	doors.append(door)
-	return door
-
-
-static func _solo() -> BusSpec:
-	var spec: BusSpec = _new(Id.SOLO, "Normalbus", 12.0)
-	spec.description = "Der Alleskönner im Ortsverkehr: wendig, durchgehend niederflurig, drei Türen."
-	spec.seats = 27
-	spec.standing = 62
-	spec.power_kw = 220.0
-	spec.top_speed_kmh = 85.0
-	spec.drive_label = "Diesel, 6-Gang-Automatik"
-	var body: Segment = spec._add_segment(0.0, 12.0, 12000.0, 6.7)
-	body.axles = [_steer_axle(2.75), _drive_axle(8.75)]
-	spec._add_door(1.36)
-	spec._add_door(5.9)
-	spec._add_door(10.38)
-	spec.paint = Color(0.9, 0.9, 0.88)
-	spec.accent = Color(0.02, 0.33, 0.58)
-	return spec
-
-
-static func _articulated() -> BusSpec:
-	var spec: BusSpec = _new(Id.ARTICULATED, "Gelenkbus", 18.0)
-	spec.description = "Für volle Linien: Der Motor im Heck schiebt, das Gelenk dämpft gegen Einknicken."
-	spec.seats = 41
-	spec.standing = 101
-	spec.power_kw = 265.0
-	spec.top_speed_kmh = 85.0
-	spec.drive_label = "Diesel, 6-Gang-Automatik"
-	spec.peak_torque = 1600.0
-	spec.max_steer_degrees = 39.5
-	var front: Segment = spec._add_segment(0.0, 9.7, 9400.0, 5.7)
-	front.axles = [_steer_axle(2.75), _plain_axle(8.65)]
-	var rear: Segment = spec._add_segment(11.0, 18.0, 8300.0, 14.35, 10.35)
-	rear.axles = [_drive_axle(14.6)]
-	spec._add_door(1.36)
-	spec._add_door(5.9)
-	spec._add_door(12.35)
-	spec._add_door(16.45)
-	spec.paint = Color(0.9, 0.9, 0.88)
-	spec.accent = Color(0.72, 0.07, 0.09)
-	return spec
-
-
-static func _double_articulated() -> BusSpec:
-	var spec: BusSpec = _new(Id.DOUBLE_ARTICULATED, "Doppelgelenkbus", 24.0)
-	spec.description = "24 Meter mit zwei Gelenken. Elektroantrieb auf zwei Achsen, die letzte Achse lenkt mit."
-	spec.seats = 49
-	spec.standing = 128
-	spec.power_kw = 320.0
-	spec.top_speed_kmh = 80.0
-	spec.drive = Drive.ELECTRIC
-	spec.energy_kwh = 560.0
-	spec.max_steer_degrees = 34.0
-	spec.drive_label = "Elektrisch, zwei Antriebsachsen"
-	var front: Segment = spec._add_segment(0.0, 8.9, 9000.0, 5.3)
-	front.axles = [_steer_axle(2.75), _drive_axle(7.95)]
-	var middle: Segment = spec._add_segment(10.2, 15.2, 7400.0, 13.1, 9.55)
-	middle.axles = [_drive_axle(13.9)]
-	var rear: Segment = spec._add_segment(16.5, 24.0, 7800.0, 20.0, 15.85)
-	rear.axles = [_plain_axle(20.4, 0.45)]
-	spec._add_door(1.36)
-	spec._add_door(5.35)
-	spec._add_door(11.55)
-	spec._add_door(18.1)
-	spec._add_door(22.3)
-	spec.paint = Color(0.88, 0.9, 0.9)
-	spec.accent = Color(0.05, 0.42, 0.24)
-	return spec
-
-
-static func _coach() -> BusSpec:
-	var spec: BusSpec = _new(Id.COACH, "Reisebus", 13.1)
-	spec.description = "Hochdecker für weite Strecken: drei Achsen, viel Drehmoment, 100 km/h."
-	spec.height = 3.75
-	spec.seats = 45
-	spec.standing = 0
-	spec.power_kw = 335.0
-	spec.energy_kwh = 4700.0
-	spec.top_speed_kmh = 100.0
-	spec.drive_label = "Diesel, Automatik, Retarder"
-	spec.peak_torque = 2100.0
-	spec.final_drive = 4.1
-	spec.wheel_radius = 0.52
-	spec.floor_height = 1.35
-	spec.driver_floor = 0.95
-	spec.window_bottom = 1.95
-	spec.window_top = 3.2
-	spec.center_height = 1.35
-	spec.max_steer_degrees = 47.0
-	spec.door_style = DoorStyle.PLUG
-	var body: Segment = spec._add_segment(0.0, 13.1, 16500.0, 7.0)
-	var tag: Axle = _steer_axle(10.35)
-	body.axles = [_steer_axle(2.85), _drive_axle(9.0), tag]
-	spec._add_door(1.32, 0.86, 1).top = 2.75
-	spec._add_door(6.7, 0.8, 1).top = 2.3
-	spec.paint = Color(0.07, 0.13, 0.24)
-	spec.accent = Color(0.8, 0.62, 0.2)
-	return spec

@@ -4,7 +4,9 @@ shader_type spatial;
 uniform vec3 base : source_color = vec3(0.05, 0.07, 0.13);
 uniform vec3 accent : source_color = vec3(0.1, 0.35, 0.6);
 uniform float openness = 0.45;
-uniform float cabin_light = 0.0;
+
+#include "cabin_light.gdshaderinc"
+
 varying vec3 place;
 varying vec3 facing;
 
@@ -34,5 +36,5 @@ void fragment() {
 	SPECULAR = 0.15;
 	RIM = 0.3;
 	AO = openness;
-	EMISSION = color * cabin_light * 0.8;
+	EMISSION = color * cabin_glow(place.z) * 0.8;
 }

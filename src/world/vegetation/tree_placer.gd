@@ -79,6 +79,9 @@ func _plant_all(tile: Vector2i, parts: int, on_banks: bool) -> Dictionary[Vector
 		var line: LinearFeature = entry[0]
 		var step: int = entry[1]
 		_plant_line(plan, line, step)
+	for basin: BasinData in WorldIndex.items(_index.basins, tile):
+		if basin.kind == BasinData.Kind.POND:
+			_plant_shore(plan, basin, tile)
 	return plan.batches
 
 
@@ -90,18 +93,31 @@ class Plan:
 	## Gestaltete Grundstücke; dort wächst nur, was ihre Planung vorsieht.
 	var gardens: Array[Plot] = []
 	var _world: WorldData
+	var _bounds: Rect2
 	var _parts: int
 
 	func _init(
 		world: WorldData, tile: Vector2i, parts: int, p_random: RandomNumberGenerator
 	) -> void:
 		_world = world
+		_bounds = world.bounds()
 		_parts = parts
 		random = p_random
 		area = WorldStreamer.tile_rect(tile)
 
 	func add(species: TreeSpecies.Id, at: Vector2, size: float) -> void:
-		add_at(species, at, _world.height_at(at), size)
+		if species == TreeSpecies.Id.BUSH or not is_cliff(at):
+			add_at(species, at, _world.height_at(at), size)
+
+	## An steilen Hängen steht Fels an, siehe terrain.gdshader. Dort wurzelt kein Baum.
+	func is_cliff(at: Vector2) -> bool:
+		const STEEPEST: float = 0.95
+		var step: float = _world.grid_step
+		var rise: Vector2 = Vector2(
+			_world.height_at(at + Vector2(step, 0.0)) - _world.height_at(at - Vector2(step, 0.0)),
+			_world.height_at(at + Vector2(0.0, step)) - _world.height_at(at - Vector2(0.0, step))
+		)
+		return rise.length() > STEEPEST * step * 2.0
 
 	func is_in_garden(at: Vector2) -> bool:
 		for plot: Plot in gardens:
@@ -110,6 +126,9 @@ class Plan:
 		return false
 
 	func add_at(species: TreeSpecies.Id, at: Vector2, ground: float, size: float) -> void:
+		# Kacheln am Rand reichen über die Welt hinaus.
+		if not _bounds.has_point(at):
+			return
 		var local: Vector2 = at - area.position
 		var part: Vector2i = Vector2i(local / area.size * _parts).clamp(
 			Vector2i.ZERO, Vector2i(_parts - 1, _parts - 1)
@@ -140,6 +159,10 @@ func _plant_forest(plan: Plan) -> void:
 			)
 			var choice: float = random.randf()
 			if _world.ground_at(at) != WorldTypes.Ground.FOREST or not _is_clear(at, 3.0):
+				continue
+			if plan.is_cliff(at):
+				if choice < 0.14:
+					plan.add(TreeSpecies.Id.BUSH, at, random.randf_range(0.5, 1.0))
 				continue
 			if not _is_ground(at, 9.0, WorldTypes.Ground.FOREST):
 				# Waldsaum mit Sträuchern und kleineren Bäumen.
@@ -256,6 +279,25 @@ func _plant_line(plan: Plan, line: LinearFeature, step: int) -> void:
 				plan.add(TreeSpecies.Id.BUSH, at, random.randf_range(0.9, 1.7))
 			else:
 				plan.add(TreeSpecies.Id.BEECH, at, random.randf_range(0.45, 0.7))
+
+
+## Einzelne Gehölze am Teich; dazwischen bleibt das Ufer offen.
+func _plant_shore(plan: Plan, pond: BasinData, tile: Vector2i) -> void:
+	const EVERY: int = 4
+	var random: RandomNumberGenerator = plan.random
+	var outward: PackedVector2Array = pond.outward()
+	for index: int in range(0, pond.outline.size(), EVERY):
+		if WorldStreamer.tile_of(pond.outline[index]) != tile:
+			continue
+		var at: Vector2 = pond.outline[index] + outward[index] * random.randf_range(2.8, 6.5)
+		var choice: float = random.randf()
+		var size: float = random.randf_range(0.8, 1.2)
+		if choice > 0.55 or plan.is_in_garden(at) or not _is_clear(at, 1.5):
+			continue
+		if choice < 0.33:
+			plan.add(TreeSpecies.Id.BUSH, at, size * 1.4)
+		else:
+			plan.add(TreeSpecies.Id.BIRCH if choice > 0.47 else TreeSpecies.Id.BEECH, at, size * 0.6)
 
 
 func _is_clear(at: Vector2, distance: float) -> bool:

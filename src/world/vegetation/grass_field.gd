@@ -1,68 +1,94 @@
 class_name GrassField
 extends Node3D
-## Bodendecke um die aktive Kamera: ein dichter Ring aus Büscheln und ein lockerer dahinter.
-## Die Gitter rücken rasterweise mit, die Büschel selbst bleiben dadurch ortsfest.
+## Bodendecke um die aktive Kamera: ein dichter Ring aus Büscheln und ein lockerer dahinter, für
+## die Spiegel stattdessen eine lichte Wiese aus größeren Büscheln. Die Gitter rücken rasterweise
+## mit, die Büschel selbst bleiben dadurch ortsfest.
 
 
-## Büschel in gleichmäßigem Gitter.
+## Büschel in gleichmäßigem Gitter. Es besteht aus Feldern, damit nur die sichtbaren gezeichnet
+## werden.
 class Ring:
-	extends MultiMeshInstance3D
-	var spacing: float = 0.4
+	extends Node3D
+	## Felder je Achse; bei ungerader Zahl steht die Kamera mitten in einem.
+	const _PATCHES: int = 3
+	## So weit ragen Büschel über ihren Gitterpunkt hinaus.
+	const _MARGIN: float = 2.0
 
-	func _init(p_name: String, noise_and_maps: Dictionary[StringName, Variant]) -> void:
+	var _spacing: float = 0.4
+	var _material: ShaderMaterial = ShaderMaterial.new()
+	var _patches: Array[MultiMeshInstance3D] = []
+
+	func _init(p_name: String, maps: Dictionary[StringName, Variant], layer: int) -> void:
 		name = p_name
-		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		var material: ShaderMaterial = ShaderMaterial.new()
-		material.shader = _SHADER
-		for key: StringName in noise_and_maps:
-			material.set_shader_parameter(key, noise_and_maps[key])
-		material_override = material
+		_material.shader = _SHADER
+		for key: StringName in maps:
+			_material.set_shader_parameter(key, maps[key])
+		for _patch: int in _PATCHES * _PATCHES:
+			var patch: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			patch.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			patch.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			patch.layers = layer
+			patch.material_override = _material
+			_patches.append(patch)
+			add_child(patch)
 
-	## Verteilt Büschel zwischen [param inner] und [param reach] Metern.
-	func spread(mesh: Mesh, p_spacing: float, inner: float, reach: float) -> void:
-		spacing = p_spacing
-		var material: ShaderMaterial = material_override
-		material.set_shader_parameter(&"spacing", spacing)
-		material.set_shader_parameter(&"inner", inner)
-		material.set_shader_parameter(&"reach", reach)
-		var buffer: PackedFloat32Array = []
+	## Verteilt Büschel zwischen [param inner] und [param reach] Metern; an beiden Rändern blendet
+	## der Shader über. [param growth] macht sie größer, wenn sie weit auseinander stehen.
+	func spread(mesh: Mesh, spacing: float, inner: float, reach: float, growth: float) -> void:
+		_spacing = spacing
+		_material.set_shader_parameter(&"spacing", spacing)
+		_material.set_shader_parameter(&"inner", inner)
+		_material.set_shader_parameter(&"reach", reach)
+		_material.set_shader_parameter(&"growth", growth)
 		var steps: int = int(reach / spacing)
-		var count: int = 0
-		for column: int in range(-steps, steps + 1):
-			for row: int in range(-steps, steps + 1):
-				var place: Vector2 = Vector2(column, row) * spacing
-				if place.length() < reach and place.length() > inner * _BLEND - spacing:
-					count += 1
-					buffer.append_array([
-						1.0, 0.0, 0.0, place.x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, place.y
-					])
-		var instances: MultiMesh = MultiMesh.new()
-		instances.transform_format = MultiMesh.TRANSFORM_3D
-		instances.mesh = mesh
-		instances.instance_count = count
-		instances.buffer = buffer
-		instances.custom_aabb = AABB(
-			Vector3(-reach, -60.0, -reach), Vector3(reach, 60.0, reach) * 2.0
-		)
-		multimesh = instances
+		var wide: float = (steps * 2 + 1) / float(_PATCHES)
+		# Näher blendet der Shader alles aus, auch wenn die Kamera neben dem Gitterpunkt steht.
+		var hole: float = inner * 0.7 - 1.0 - spacing
+		for index: int in _patches.size():
+			var corner: Vector2i = Vector2i(index % _PATCHES, floori(index / float(_PATCHES)))
+			var first: Vector2i = Vector2i((Vector2(corner) * wide).round())
+			var last: Vector2i = Vector2i((Vector2(corner + Vector2i.ONE) * wide).round())
+			var buffer: PackedFloat32Array = []
+			for column: int in range(first.x - steps, last.x - steps):
+				for row: int in range(first.y - steps, last.y - steps):
+					var place: Vector2 = Vector2(column, row) * spacing
+					if place.length() < reach and place.length() > hole:
+						buffer.append_array([
+							1.0, 0.0, 0.0, place.x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, place.y
+						])
+			var instances: MultiMesh = MultiMesh.new()
+			instances.transform_format = MultiMesh.TRANSFORM_3D
+			instances.mesh = mesh
+			instances.instance_count = floori(buffer.size() / 12.0)
+			instances.buffer = buffer
+			var from: Vector2 = Vector2(first - Vector2i.ONE * steps) * spacing
+			var size: Vector2 = Vector2(last - first) * spacing
+			instances.custom_aabb = AABB(
+				Vector3(from.x, -60.0, from.y), Vector3(size.x, 120.0, size.y)
+			).grow(_MARGIN)
+			_patches[index].multimesh = instances
 
 	func follow(eye: Vector3) -> void:
-		position = Vector3(
-			snappedf(eye.x, spacing), snappedf(eye.y, 1.0), snappedf(eye.z, spacing)
+		var place: Vector3 = Vector3(
+			snappedf(eye.x, _spacing), snappedf(eye.y, 1.0), snappedf(eye.z, _spacing)
 		)
+		if place != position:
+			position = place
 
 
 const _SHADER: Shader = preload("res://src/world/vegetation/grass.gdshader")
 ## Anteil des dichten Rings an der Reichweite.
 const _NEAR_SHARE: float = 0.3
+## Abstand der Büschel im Verhältnis zum dichten Ring und ihre Größe.
 const _FAR_SPACING: float = 1.5
-## Ab diesem Anteil seiner Reichweite geht der nahe Ring in den fernen über.
-const _BLEND: float = 0.7
+const _FAR_GROWTH: float = 1.2
+const _MIRROR_SPACING: float = 3.0
+const _MIRROR_GROWTH: float = 1.7
 
 var _near: Ring
 var _far: Ring
+var _mirrored: Ring
 var _terrain: ShaderMaterial
 
 
@@ -91,10 +117,11 @@ func _init(world: WorldData, materials: WorldMaterials, detail: GroundDetailLaye
 		&"plant_crops": HerbPlan.CROPS,
 	}
 	_terrain = materials.terrain
-	_near = Ring.new("Nah", shared)
-	_far = Ring.new("Fern", shared)
-	add_child(_near)
-	add_child(_far)
+	_near = Ring.new("Nah", shared, RenderLayers.DETAIL)
+	_far = Ring.new("Fern", shared, RenderLayers.DETAIL)
+	_mirrored = Ring.new("Spiegel", shared, RenderLayers.MIRROR)
+	for ring: Ring in [_near, _far, _mirrored] as Array[Ring]:
+		add_child(ring)
 
 
 func _ready() -> void:
@@ -105,8 +132,8 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	if camera != null:
-		_near.follow(camera.global_position)
-		_far.follow(camera.global_position)
+		for ring: Ring in [_near, _far, _mirrored] as Array[Ring]:
+			ring.follow(camera.global_position)
 
 
 func _apply_profile(profile: GraphicsProfile) -> void:
@@ -114,11 +141,14 @@ func _apply_profile(profile: GraphicsProfile) -> void:
 	_terrain.set_shader_parameter(&"plant_reach", maxf(profile.grass_distance, 1.0))
 	if not visible:
 		return
-	var border: float = profile.grass_distance * _NEAR_SHARE
-	_near.spread(_create_tuft(5, 2), profile.grass_spacing, 0.0, border)
-	_far.spread(
-		_create_tuft(3, 1), profile.grass_spacing * _FAR_SPACING, border, profile.grass_distance
-	)
+	var reach: float = profile.grass_distance
+	var border: float = reach * _NEAR_SHARE
+	var spacing: float = profile.grass_spacing
+	_near.spread(_create_tuft(5, 2), spacing, 0.0, border, 1.0)
+	_far.spread(_create_tuft(3, 1), spacing * _FAR_SPACING, border, reach, _FAR_GROWTH)
+	_mirrored.visible = profile.mirror_height > 0
+	if _mirrored.visible:
+		_mirrored.spread(_create_tuft(4, 1), spacing * _MIRROR_SPACING, 0.0, reach, _MIRROR_GROWTH)
 
 
 static func _light_of(color: Color) -> Vector3:

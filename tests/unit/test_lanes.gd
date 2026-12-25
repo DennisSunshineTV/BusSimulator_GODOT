@@ -1,7 +1,10 @@
 extends TestCase
-## Fahrstreifen, Aufweitungen, Pfeile und die Fahrlinie eines Busses.
+## Fahrstreifen, Aufweitungen, Pfeile und die Fahrlinien der Busse.
 
-const _BUS_LENGTH_BETWEEN_AXLES: float = 5.9
+## Die Ausführungen mit einer Tür weniger fahren genauso.
+const _LAYOUTS: Array[BusSpec.Id] = [
+	BusSpec.Id.SOLO, BusSpec.Id.ARTICULATED, BusSpec.Id.DOUBLE_ARTICULATED, BusSpec.Id.COACH,
+]
 
 
 func _road(width: float = 6.5, length: float = 200.0) -> RoadSegment:
@@ -89,33 +92,41 @@ func test_arrows_face_the_sky_on_their_lane() -> void:
 	check(true, "Pfeile auf der eigenen Fahrbahnhälfte")
 
 
-## Fährt jede Linie bis zur letzten Haltestelle mit einem 12-m-Bus ab: Alle Räder bleiben auf
-## der Fahrbahn, kein Bogen ist enger als der Wendekreis.
-func test_every_line_fits_a_bus() -> void:
-	const HALF_TRACK: float = 1.2
+## Kein Bogen einer Linie ist enger als der Wendekreis.
+func test_no_line_turns_too_tightly() -> void:
 	const TIGHTEST: float = 6.9
+	for route: LineRoute in LineNetwork.shared().routes:
+		for at: int in range(4, floori(route.stops[-1].distance)):
+			var radius: float = _radius(
+				_flat(route.point_at(at - 3.0)), _flat(route.point_at(at)), _flat(route.point_at(at + 3.0))
+			)
+			if radius < TIGHTEST:
+				check(false, "%s: Radius %.1f m bei %d m" % [route.title(), radius, at])
+	check(LineNetwork.shared().routes.size() == 12, "Alle Richtungen geprüft")
+
+
+## Fährt jede Linie bis zur letzten Haltestelle mit jedem Bus ab: Auch die Räder der hinteren Wagen
+## bleiben auf der Fahrbahn.
+func test_every_line_fits_every_bus() -> void:
+	const HALF_TRACK: float = 1.15
 	var world: WorldData = load(WorldData.PATH)
 	var index: WorldIndex = WorldIndex.create(world)
-	var astray: float = 0.0
-	var worst: String = ""
 	for route: LineRoute in LineNetwork.shared().routes:
 		var bed: RoadBed = RoadBed.around(index, route.path)
-		var rear: Vector2 = _flat(route.path[0]) - route.heading_at(0.0) * _BUS_LENGTH_BETWEEN_AXLES
-		var at: float = 0.0
-		while at < route.stops[-1].distance:
-			var front: Vector2 = _flat(route.point_at(at))
-			var body: Vector2 = (front - rear).normalized()
-			rear = front - body * _BUS_LENGTH_BETWEEN_AXLES
-			var right: Vector2 = Vector2(-body.y, body.x) * HALF_TRACK
-			for wheel: Vector2 in [front - right, front + right, rear - right, rear + right] as Array[Vector2]:
-				if at > 10.0 and not bed.has(wheel):
-					astray += 0.25
-					worst = "%s bei %.0f m" % [route.title(), at]
-			var radius: float = _radius(_flat(route.point_at(at - 3.0)), front, _flat(route.point_at(at + 3.0)))
-			if at > 3.0 and radius < TIGHTEST:
-				check(false, "%s: Radius %.1f m bei %.0f m" % [route.title(), radius, at])
-			at += 1.0
-	check(astray < 3.0, "Räder %.1f m neben der Fahrbahn, zuletzt %s" % [astray, worst])
+		for which: BusSpec.Id in _LAYOUTS:
+			var spec: BusSpec = BusSpec.create(which)
+			var track: SweptPath = SweptPath.new(spec, _flat(route.path[0]), route.heading_at(0.0))
+			var astray: String = ""
+			for at: int in range(1, floori(route.stops[-1].distance)):
+				track.advance(_flat(route.point_at(at)))
+				# Aufgestellt wird der Bus gestreckt, das kann am Anfang neben der Straße sein.
+				if at < spec.length or not astray.is_empty():
+					continue
+				for spot: SweptPath.Spot in track.spots:
+					var side: Vector2 = spot.right() * HALF_TRACK
+					if spot.is_axle and not (bed.has(spot.place() - side) and bed.has(spot.place() + side)):
+						astray = "%.0f m hinter der Vorderachse bei %d m %s" % [spot.behind, at, spot.place().round()]
+			check(astray.is_empty(), "%s, %s: Rad neben der Fahrbahn, %s" % [route.title(), spec.display_name, astray])
 
 
 ## Umkreis dreier aufeinanderfolgender Punkte.

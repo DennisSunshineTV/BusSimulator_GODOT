@@ -19,9 +19,12 @@ const _IL_BLUR_PASSES: int = 4
 const _SS_FADE_FROM: float = 60.0
 const _SS_FADE_TO: float = 250.0
 const _SS_ADAPTIVE_TARGET: float = 0.5
+const _MOON_SHADOW_SIZE: int = 4096
 
 var profile: GraphicsProfile
 var quality: Quality = Quality.HIGH
+
+var _is_moonlit: bool = false
 
 
 func _ready() -> void:
@@ -98,8 +101,23 @@ func _apply_render_scale() -> void:
 	get_viewport().scaling_3d_scale = profile.render_scale * user_scale
 
 
+## Meldet, ob der Mond scheint statt der Sonne. Seinen schwachen Schatten genügt eine kleinere
+## Karte.
+func set_moonlit(is_moonlit: bool) -> void:
+	if is_moonlit != _is_moonlit:
+		_is_moonlit = is_moonlit
+		_apply_shadow_size()
+
+
+func _apply_shadow_size() -> void:
+	var size: int = profile.directional_shadow_size
+	RenderingServer.directional_shadow_atlas_set_size(
+		mini(size, _MOON_SHADOW_SIZE) if _is_moonlit else size, false
+	)
+
+
 func _apply_renderer() -> void:
-	RenderingServer.directional_shadow_atlas_set_size(profile.directional_shadow_size, false)
+	_apply_shadow_size()
 	RenderingServer.directional_soft_shadow_filter_set_quality(profile.shadow_filter)
 	RenderingServer.positional_soft_shadow_filter_set_quality(profile.shadow_filter)
 	RenderingServer.environment_set_ssao_quality(

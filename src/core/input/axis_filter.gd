@@ -2,16 +2,17 @@ class_name AxisFilter
 extends RefCounted
 ## Macht aus Tasten und Achsen einen weichen Bedienwert von -1 bis 1.
 ##
-## Tasten laufen mit fester Geschwindigkeit auf den vollen Ausschlag zu. Achsen folgen
-## über Totzone, Kennlinie und Glättung unmittelbar der Hand.
+## Tasten laufen mit fester Geschwindigkeit auf den vollen Ausschlag zu und nach dem Loslassen
+## wieder zurück. Achsen folgen über Totzone, Kennlinie und Glättung unmittelbar der Hand.
 
 ## Restausschlag, ab dem ein Stick als voll durchgedrückt gilt; viele erreichen 1 nicht ganz.
 const _OUTER_ZONE: float = 0.03
 const _CLOSE_ENOUGH: float = 0.0005
 
-## Weg je Sekunde beim Drücken und Loslassen einer Taste.
+## Weg je Sekunde beim Drücken einer Taste, nach dem Loslassen und beim Drücken der Gegentaste.
 var press_rate: float = 1.0
 var release_rate: float = 1.0
+var counter_rate: float = 1.0
 ## Zeitkonstante der Glättung für Achsen in Sekunden.
 var smoothing: float = 0.0
 var deadzone: float = 0.0
@@ -28,13 +29,22 @@ func reset() -> void:
 
 
 func update(digital: float, axis: float, delta: float) -> float:
-	var is_pressing: bool = absf(digital) > absf(_digital) and digital * _digital >= 0.0
-	_digital = move_toward(_digital, digital, (press_rate if is_pressing else release_rate) * delta)
+	var rate: float = release_rate
+	if digital * _digital < 0.0:
+		rate = counter_rate
+	elif absf(digital) > absf(_digital):
+		rate = press_rate
+	_digital = move_toward(_digital, digital, rate * delta)
 	var target: float = shape(axis)
 	_analog = lerpf(target, _analog, exp(-delta / smoothing)) if smoothing > 0.0 else target
 	if absf(_analog - target) < _CLOSE_ENOUGH:
 		_analog = target
 	return value()
+
+
+## Nimmt den Tastenweg auf [param most] zurück, wenn das Bediente noch nicht so weit war.
+func cap_keys(most: float) -> void:
+	_digital = clampf(_digital, -most, most)
 
 
 ## Letztes Ergebnis von [method update].

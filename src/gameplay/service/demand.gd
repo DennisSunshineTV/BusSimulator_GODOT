@@ -11,10 +11,11 @@ const _BEYOND_SHARE: float = 0.35
 var riders: Array[Rider] = []
 
 
-static func create(trip: Trip, seats: int, weather: Weather, p_seed: int) -> Demand:
+## Dieselbe Fahrt hat immer dieselben Fahrgäste.
+static func create(trip: Trip, seats: int, weather: Weather) -> Demand:
 	var demand: Demand = Demand.new()
 	var random: RandomNumberGenerator = RandomNumberGenerator.new()
-	random.seed = p_seed
+	random.seed = hash("%s %d" % [trip.route.title(), trip.departure])
 	var stops: Array[LineStop] = trip.route.stops
 	var level: float = rush(trip.departure / 60.0) * sqrt(seats / 34.0)
 	# Bei Regen fährt mancher Bus statt Rad.
