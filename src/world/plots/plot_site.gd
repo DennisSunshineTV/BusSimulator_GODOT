@@ -127,6 +127,28 @@ func openings_of(model: BuildingModel, kind: BuildingModel.Opening) -> Array[Ope
 	return result
 
 
+## Wege vor den Türen der Geschäfte ringsum in Weltkoordinaten; dort steht keine Einfriedung.
+func shop_ways() -> Array[PackedVector2Array]:
+	const LENGTH: float = 7.0
+	const BESIDE: float = 0.45
+	var result: Array[PackedVector2Array] = []
+	for building: BuildingData in _index.buildings_in(plot.bounds.grow(1.0)):
+		if not InteriorPlan.is_enterable(building):
+			continue
+		var door: BuildingModel.WallPanel = InteriorPlan.entrance_of(model_of(building))
+		if door == null:
+			continue
+		var way: PackedVector2Array = []
+		for corner: Vector2 in [
+			Vector2(-BESIDE, 0.0), Vector2(door.size.x + BESIDE, 0.0),
+			Vector2(door.size.x + BESIDE, LENGTH), Vector2(-BESIDE, LENGTH)
+		] as Array[Vector2]:
+			var place: Vector3 = door.at(corner.x, 0.0, corner.y)
+			way.append(Vector2(place.x, place.z))
+		result.append(way)
+	return result
+
+
 ## Tiefe, in der das Grundstück an dieser Stelle am Gehweg beginnt; NAN ohne Straße davor.
 func street_edge(x: float) -> float:
 	var nearest: float = NAN

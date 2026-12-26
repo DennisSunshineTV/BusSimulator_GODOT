@@ -14,6 +14,8 @@ const SUN: int = 1 << 4
 ## Schatten schlichter Formen, zusammengefasst für ganze Kacheln. Lampen reichen nicht so weit und
 ## lassen sie aus.
 const DISTANT_SHADOW: int = 1 << 5
+## Menschen in begehbaren Räumen; nur sie werden von deren Lampen beleuchtet.
+const ROOM: int = 1 << 6
 ## Sparsame Fassungen nur für die Spiegel: eine Sonne mit einfachen Schatten, lichtes Gras. Andere
 ## Kameras sehen diese Ebene nicht, denn von sich aus zeigen sie die ersten zwanzig.
 const MIRROR: int = 1 << 20

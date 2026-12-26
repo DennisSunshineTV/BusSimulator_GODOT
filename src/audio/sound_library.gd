@@ -51,6 +51,14 @@ const CRICKETS: StringName = &"crickets"
 const GRASSHOPPERS: StringName = &"grasshoppers"
 const WOOD_PIGEON: StringName = &"wood_pigeon"
 const OWL: StringName = &"owl"
+const SLIDING_OPEN: StringName = &"sliding_open"
+const SLIDING_CLOSE: StringName = &"sliding_close"
+const HINGED_OPEN: StringName = &"hinged_open"
+const HINGED_CLOSE: StringName = &"hinged_close"
+const SHOP_BELL: StringName = &"shop_bell"
+const FRIDGES: StringName = &"fridges"
+const VENTILATION: StringName = &"ventilation"
+const SCANNER: StringName = &"scanner"
 const PRESS: StringName = &"press"
 const HOVER: StringName = &"hover"
 
@@ -146,6 +154,10 @@ static func _create_recipes() -> Dictionary[StringName, Callable]:
 		WIPER_WET: SignalSynth.wiper.bind(false), WIPER_DRY: SignalSynth.wiper.bind(true),
 		PRESS: SignalSynth.press, HOVER: SignalSynth.hover,
 		MURMUR: PeopleSynth.murmur, STEP_INSIDE: PeopleSynth.step.bind(true), STEP_OUTSIDE: PeopleSynth.step.bind(false),
+		SLIDING_OPEN: ShopSynth.sliding_door.bind(true), SLIDING_CLOSE: ShopSynth.sliding_door.bind(false),
+		HINGED_OPEN: ShopSynth.hinged_door.bind(true), HINGED_CLOSE: ShopSynth.hinged_door.bind(false),
+		SHOP_BELL: ShopSynth.bell, FRIDGES: ShopSynth.fridges, VENTILATION: ShopSynth.ventilation,
+		SCANNER: ShopSynth.scanner,
 		RAIN: WeatherSynth.rain.bind(false), DOWNPOUR: WeatherSynth.rain.bind(true),
 		RAIN_ROOF: WeatherSynth.roof.bind(false), DOWNPOUR_ROOF: WeatherSynth.roof.bind(true),
 		WIND: WeatherSynth.wind, LEAVES: WeatherSynth.leaves, BROOK: WeatherSynth.brook, MOTORWAY: WeatherSynth.motorway,

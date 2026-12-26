@@ -8,9 +8,10 @@ if (-not $Godot) { Write-Error "Pfad zu Godot fehlt (-Godot oder `$env:GODOT).";
 & $Godot --headless --path $PSScriptRoot --import | Out-Null
 
 $parts = @(
-    @{ Suite = "unit"; Only = ""; Share = "1/3" }
-    @{ Suite = "unit"; Only = ""; Share = "2/3" }
-    @{ Suite = "unit"; Only = ""; Share = "3/3" }
+    @{ Suite = "unit"; Only = ""; Share = "1/4" }
+    @{ Suite = "unit"; Only = ""; Share = "2/4" }
+    @{ Suite = "unit"; Only = ""; Share = "3/4" }
+    @{ Suite = "unit"; Only = ""; Share = "4/4" }
     @{ Suite = "integration"; Only = "test_application" }
     @{ Suite = "integration"; Only = "test_drive" }
     @{ Suite = "integration"; Only = "test_line_play" }
@@ -22,6 +23,8 @@ $parts = @(
     @{ Suite = "driving"; Only = "test_ride" }
     @{ Suite = "driving"; Only = "test_border_drive" }
     @{ Suite = "driving"; Only = "test_bus_sounds" }
+    @{ Suite = "driving"; Only = "test_walking" }
+    @{ Suite = "driving"; Only = "test_shopping" }
     @{ Suite = "rendering"; Only = "" }
 )
 # Eine neue Datei in einer aufgeteilten Gruppe darf nicht unbemerkt fehlen.

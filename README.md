@@ -16,6 +16,7 @@ Projekt selbst; es enthält keine fremden Assets oder Plugins.
 | 6 | Linienbetrieb, Fahrgäste und Oberfläche | fertig |
 | 7 | Qualitätssicherung | fertig |
 | Erweiterung | Ton | fertig |
+| Erweiterung | Zu Fuß unterwegs, begehbare Geschäfte | fertig |
 
 Vier Busse stehen zur Wahl, drei davon mit und ohne die hinterste Tür:
 
@@ -67,6 +68,19 @@ aus Strecke und Tempolimits; es sind nicht die Zeiten des echten Fahrplans.
 | Fahrweise | 30 % | Scharfes Bremsen, ruckartiges Anfahren und zu schnelle Kurven |
 | Haltestellen | 25 % | Abstand zum Haltepunkt und zum Bordstein, ausgelassene Halte |
 | Tempo | 15 % | Überschreiten des Tempolimits |
+
+## Zu Fuß
+
+Halte an und drück **+**: Der Fahrer steigt aus. Mit **W A S D** oder den Pfeiltasten gehst du, mit
+**Umschalt** läufst du, die Maus dreht den Blick und **C** wechselt zwischen Augen- und Außensicht. Zum
+Einsteigen gehst du an den Bus heran und drückst wieder **+**. Der Bus bleibt so lange mit angezogener
+Feststellbremse stehen.
+
+Alle 62 Geschäfte, Gaststätten, Banken, Praxen, Werkstätten und Säle in Ochtendung und Bassenheim sind
+begehbar, darunter Hoefer, Lidl, Netto, KiK, Sparkasse, Volksbank, Marien-Apotheke und Kulturhalle. Die
+Türen öffnen sich von selbst; Personal und Kundschaft sind da. Einkaufen kannst du nicht. Namen und
+Grundrisse stammen aus OpenStreetMap, die Einrichtung ist erfunden und nicht den echten Räumen
+nachgebaut.
 
 ## Zeit und Wetter
 
@@ -125,6 +139,7 @@ schneller. Die Standardbelegung:
 | T, 1–5 | Alle Türen, einzelne Tür |
 | C | Fahrersicht / Außenansicht |
 | M | Karte vergrößern |
+| + | Aussteigen und wieder einsteigen |
 | Maus, Mausrad | Umsehen, Zoom |
 | Rücktaste | Bus auf die Straße stellen |
 | Esc | Pause, Hauptmenü |

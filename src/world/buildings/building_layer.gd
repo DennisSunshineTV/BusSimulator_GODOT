@@ -48,7 +48,9 @@ func build(piece: Vector2i) -> Variant:
 
 func instantiate(data: Variant) -> Node3D:
 	if not _details:
-		return (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)
+		var shells: Node3D = (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)
+		shells.add_to_group(InteriorCuts.GROUP)
+		return shells
 	var content: Array = data
 	var node: Node3D = (content[0] as TileMesh).instantiate()
 	PartSorter.add_nodes(node, content[1] as Array[PartSorter.Batch])

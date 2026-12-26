@@ -8,6 +8,10 @@ const NATURE_OUTSIDE: StringName = &"NatureOutside"
 ## Im Innenraum; von draußen klingt es dumpfer.
 const VEHICLE_INSIDE: StringName = &"VehicleInside"
 const NATURE_INSIDE: StringName = &"NatureInside"
+## In einem Geschäft; von draußen klingt es dumpfer.
+const ROOMS: StringName = &"Rooms"
+## An einer Tür zwischen drinnen und draußen, von beiden Seiten gleich laut.
+const DOORWAYS: StringName = &"Doorways"
 ## In der Buswand selbst, von beiden Seiten gleich laut.
 const VEHICLE_DOORS: StringName = &"VehicleDoors"
 const VOICES: StringName = &"Voices"
@@ -32,6 +36,9 @@ static var _is_set_up: bool = false
 static var _world_level: float = 0.0
 static var _inside: float = 0.0
 static var _openness: float = 0.0
+## Dasselbe für ein Geschäft, in dem der Fahrer zu Fuß ist.
+static var _in_room: float = 0.0
+static var _room_openness: float = 0.0
 ## Wie viel von den Durchsagen beim Zuhörer ankommt.
 static var _speech_share: float = 0.0
 
@@ -48,6 +55,8 @@ static func setup() -> void:
 	_add(_NATURE, &"Master", false)
 	_add(NATURE_OUTSIDE, _NATURE, true)
 	_add(NATURE_INSIDE, _NATURE, true)
+	_add(ROOMS, _NATURE, true)
+	_add(DOORWAYS, _NATURE, false)
 	_add(VOICES, &"Master", true)
 	_add(INTERFACE, &"Master", false)
 	Settings.changed.connect(_on_setting_changed)
@@ -107,11 +116,24 @@ static func set_listener(inside: float, openness: float) -> void:
 		_apply_listener()
 
 
+## Ob in einem Geschäft zugehört wird und wie weit dessen Tür offen steht.
+static func set_room(inside: float, openness: float) -> void:
+	if inside == _in_room and openness == _room_openness:
+		return
+	_in_room = inside
+	_room_openness = openness
+	if _is_set_up:
+		_apply_listener()
+
+
 static func _apply_listener() -> void:
 	var inside: float = _inside
 	var wall: float = 1.0 - 0.72 * _openness
-	_muffle(VEHICLE_OUTSIDE, inside * wall, _VEHICLE_WALL_DB, db_to_linear(_VEHICLE_GAIN_DB))
-	_muffle(NATURE_OUTSIDE, inside * wall, _NATURE_WALL_DB)
+	var room_wall: float = 1.0 - 0.6 * _room_openness
+	var outside: float = maxf(inside * wall, _in_room * room_wall)
+	_muffle(ROOMS, (1.0 - _in_room) * room_wall, _CABIN_WALL_DB)
+	_muffle(VEHICLE_OUTSIDE, outside, _VEHICLE_WALL_DB, db_to_linear(_VEHICLE_GAIN_DB))
+	_muffle(NATURE_OUTSIDE, outside, _NATURE_WALL_DB)
 	_muffle(VEHICLE_INSIDE, (1.0 - inside) * wall, _CABIN_WALL_DB)
 	_muffle(NATURE_INSIDE, 1.0 - inside, _SILENT_DB)
 	_speech_share = db_to_linear(_CABIN_WALL_DB * (1.0 - inside) * wall)

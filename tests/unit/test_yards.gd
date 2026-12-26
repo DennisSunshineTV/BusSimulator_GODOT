@@ -115,7 +115,8 @@ func test_roads_and_houses_stay_clear() -> void:
 	check(on_road <= 2, "%d Fahrbahnpunkte unter Höfen" % on_road)
 	var on_homes: int = 0
 	for building: BuildingData in _world.buildings:
-		if building.kind == WorldTypes.BuildingKind.HOUSE:
+		# Läden dürfen in einem Wirtschaftshof stehen; [InteriorCuts] schneidet ihn im Raum aus.
+		if building.kind == WorldTypes.BuildingKind.HOUSE and building.trade.is_empty():
 			for corner: Vector2 in building.footprint:
 				on_homes += 1 if _index.yard_at(corner) != null else 0
 	check_equal(on_homes, 0, "Höfe unter Wohnhäusern")

@@ -15,6 +15,8 @@ const _CLOSURE_GAP: float = 4.0
 ## Unter das Gelände gefallen oder umgekippt.
 const _LOST_DEPTH: float = 12.0
 const _STANDING_KMH: float = 1.0
+## Entfernt sich der Fahrer zu Fuß weiter vom Bus, ruht der, denn die Kollision folgt dem Menschen.
+const _PARKING_REACH: float = 45.0
 
 var bus: Bus
 var camera: BusCamera = BusCamera.new()
@@ -23,6 +25,8 @@ var hud: DrivingHud = DrivingHud.new()
 var pause_menu: PauseMenu = PauseMenu.new()
 var report_screen: ReportScreen = ReportScreen.new()
 var mirror_environment: Environment
+## Der Fahrer zu Fuß.
+var outing: DriverOuting
 ## Dienst nach Fahrplan oder [code]null[/code] bei freier Fahrt.
 var duty: LineDuty
 
@@ -46,6 +50,10 @@ func prepare(
 	_index = index
 	bus = Bus.create(GameSession.bus)
 	add_child(bus)
+	outing = DriverOuting.create(bus, InteriorStage.create(world, index))
+	outing.notice.connect(_show_notice)
+	outing.changed.connect(_on_outing_changed)
+	add_child(outing)
 	bus.attach_model(BusModel.create(await _draft(GameSession.bus)))
 	bus.model.add_spray()
 	if GameSession.mode == GameSession.Mode.LINE:
@@ -138,6 +146,12 @@ func is_ready_to_drive() -> bool:
 	return _collision.is_idle() and not _is_waiting and (duty == null or duty.is_ready())
 
 
+## Ob der Boden rund um den Bus oder den Fahrer zu Fuß geladen ist.
+func is_ground_firm() -> bool:
+	var place: Vector3 = outing.place()
+	return _collision.is_complete(Vector2(place.x, place.z), _FIRM_REACH)
+
+
 func progress() -> float:
 	return _collision.progress()
 
@@ -162,7 +176,7 @@ func _notification(what: int) -> void:
 
 ## Ohne Fahrer soll der Bus nicht weiterfahren. Automatische Läufe brauchen kein Fenster im Vordergrund.
 func _pause_unattended() -> void:
-	var is_attended: bool = pause_menu.visible or not driver.is_enabled
+	var is_attended: bool = pause_menu.visible or not (driver.is_enabled or outing.is_out)
 	if _has_begun and not is_attended and not LaunchOptions.current().is_automated():
 		_pause()
 
@@ -175,6 +189,9 @@ func _capture_mouse(captured: bool) -> void:
 func _physics_process(delta: float) -> void:
 	bus.set_grip(Atmosphere.ground.grip(), Atmosphere.ground.field_grip())
 	bus.equipment.follow_daylight(Atmosphere.needs_headlights(), Atmosphere.is_dark())
+	if outing.is_out:
+		_rest_while_walking()
+		return
 	var place: Vector3 = bus.focus()
 	# Erst losfahren, wenn rundum fester Boden geladen ist. Im Stand stört kein Ruckler mehr, also wird
 	# alles Fertige sofort eingehängt.
@@ -200,7 +217,35 @@ func _physics_process(delta: float) -> void:
 
 
 func _ground_focus() -> Vector3:
+	if outing.is_out:
+		return outing.place()
 	return bus.focus() + bus.sections[0].linear_velocity * _LOOK_AHEAD
+
+
+func _show_notice(text: String) -> void:
+	if outing.is_out:
+		outing.hud.show_notice(text)
+	else:
+		hud.show_notice(text)
+
+
+## Solange der Fahrer zu Fuß in der Nähe ist, arbeitet der Bus weiter; Fahrgäste steigen ein und aus.
+func _rest_while_walking() -> void:
+	# Ohne geladenen Boden fiele er durch die Welt.
+	outing.body.set_physics_process(is_ground_firm())
+	var focus: Vector3 = bus.focus()
+	var is_far: bool = outing.distance_to_bus() > _PARKING_REACH
+	if is_far or bus.is_frozen():
+		var is_firm: bool = _collision.is_complete(Vector2(focus.x, focus.z), _FIRM_REACH)
+		bus.set_frozen(is_far or not is_firm)
+
+
+func _on_outing_changed(is_out: bool) -> void:
+	driver.is_enabled = not is_out
+	hud.visible = not is_out
+	if not is_out:
+		camera.make_current()
+		_wait_for_ground()
 
 
 func _wait_for_ground() -> void:
@@ -215,9 +260,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if InputActions.is_triggered(event, InputActions.PAUSE):
 		_pause()
 		get_viewport().set_input_as_handled()
+	elif InputActions.is_triggered(event, InputActions.LEAVE_BUS):
+		if driver.is_enabled or outing.is_out:
+			outing.toggle()
 	elif InputActions.is_triggered(event, InputActions.SWITCH_VIEW) and camera.current:
 		camera.toggle_view()
-	elif InputActions.is_triggered(event, InputActions.RESET_BUS):
+	elif InputActions.is_triggered(event, InputActions.RESET_BUS) and not outing.is_out:
 		reset_bus()
 
 
@@ -228,21 +276,24 @@ func _pause() -> void:
 
 ## Ohne Gamepad soll der Bus nicht führerlos weiterfahren.
 func _on_gamepad_lost() -> void:
-	if driver.is_enabled and not pause_menu.visible:
-		hud.show_notice("Gamepad getrennt")
+	if (driver.is_enabled or outing.is_out) and not pause_menu.visible:
+		_show_notice("Gamepad getrennt")
 		_pause()
 
 
 ## Wechselt zwischen Fahrkamera und freier Entwicklerkamera.
 func set_free_camera(free: FreeCamera, enabled: bool) -> void:
-	driver.is_enabled = not enabled
-	hud.visible = not enabled
+	driver.is_enabled = not enabled and not outing.is_out
+	hud.visible = driver.is_enabled
+	var own: Camera3D = camera
+	if outing.is_out:
+		own = outing.camera
 	if enabled:
-		free.global_transform = camera.global_transform
+		free.global_transform = own.global_transform
 		free.make_current()
 		_capture_mouse(false)
 	else:
-		camera.make_current()
+		own.make_current()
 		_capture_mouse(true)
 
 
@@ -283,6 +334,7 @@ func begin_trip(trip: Trip) -> void:
 
 ## Beendet den Dienst; der Fahrer fährt ohne Fahrplan und Fahrgäste weiter.
 func end_duty() -> void:
+	outing.return_to_seat()
 	duty.queue_free()
 	duty = null
 	hud.show_duty(null)
@@ -313,6 +365,7 @@ func _take_over() -> void:
 
 
 func _move_to(anchors: PackedVector3Array) -> void:
+	outing.return_to_seat()
 	bus.place(anchors)
 	bus.controls.parking_brake = true
 	bus.powertrain.selector = Powertrain.Selector.NEUTRAL

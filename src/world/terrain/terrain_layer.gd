@@ -91,6 +91,8 @@ func instantiate(data: Variant) -> Node3D:
 	var node: MeshInstance3D = MeshInstance3D.new()
 	node.mesh = data
 	node.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+	if _stride == 1:
+		node.add_to_group(InteriorCuts.GROUP)
 	return node
 
 

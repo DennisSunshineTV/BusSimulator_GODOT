@@ -7,6 +7,7 @@ shader_type spatial;
 #include "res://src/world/buildings/room.gdshaderinc"
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/interiors/doorways.gdshaderinc"
 
 const int WINDOW = 0;
 const int DOOR = 1;
@@ -134,6 +135,11 @@ void clock_face(vec2 p, vec2 size, float hours, inout vec3 albedo) {
 }
 
 void fragment() {
+#ifdef DOORWAYS
+	if (in_doorway(world_position)) {
+		discard;
+	}
+#endif
 	vec2 size = opening.xy;
 	int code = int(opening.z + 0.5);
 	int kind = code & 15;

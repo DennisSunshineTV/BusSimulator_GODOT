@@ -61,6 +61,7 @@ static func entries() -> Array[Array]:
 		["Warnblinker", [InputActions.HAZARD]],
 		["Abblendlicht / Innenlicht", [InputActions.LOW_BEAM, InputActions.CABIN_LIGHT]],
 		["Scheibenwischer", [InputActions.WIPERS]],
+		["Aus- und einsteigen", [InputActions.LEAVE_BUS]],
 		["Fahrersicht / Außensicht", [InputActions.SWITCH_VIEW]],
 		["Karte vergrößern", [InputActions.TOGGLE_MAP]],
 		["Bus auf die Straße stellen", [InputActions.RESET_BUS]],

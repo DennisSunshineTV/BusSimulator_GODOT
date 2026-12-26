@@ -105,7 +105,7 @@ func _process(_delta: float) -> void:
 	_materials.crops.apply(Atmosphere.day)
 
 
-## Im Bus regnet und schneit es nicht.
+## Im Bus und in den Geschäften regnet und schneit es nicht.
 func _shelter_bus() -> void:
 	const JOINT: float = 0.6
 	for section: BusSection in drive.bus.sections:
@@ -114,6 +114,8 @@ func _shelter_bus() -> void:
 			Vector3(-BusSpec.WIDTH * 0.5, 0.3, -length * 0.5),
 			Vector3(BusSpec.WIDTH, drive.bus.spec.height - 0.3, length)
 		))
+	drive.outing.interiors.opened.connect(func(interior: Interior) -> void:
+		environment_rig.add_shelter(interior, interior.plan.enclosure()))
 
 
 func _return_to_menu() -> void:

@@ -48,6 +48,12 @@ const CABIN_LIGHT: StringName = &"bus_cabin_light"
 const WIPERS: StringName = &"bus_wipers"
 const KNEEL: StringName = &"bus_kneel"
 const ALL_DOORS: StringName = &"bus_all_doors"
+const LEAVE_BUS: StringName = &"walk_leave_bus"
+const WALK_FORWARD: StringName = &"walk_forward"
+const WALK_BACK: StringName = &"walk_back"
+const WALK_LEFT: StringName = &"walk_left"
+const WALK_RIGHT: StringName = &"walk_right"
+const WALK_FAST: StringName = &"walk_fast"
 const DOORS: Array[StringName] = [
 	&"bus_door_1", &"bus_door_2", &"bus_door_3", &"bus_door_4", &"bus_door_5",
 ]
@@ -155,6 +161,8 @@ static func _create() -> Array[InputAction]:
 		list, KNEEL, "Einstiegsseite absenken", InputAction.Group.EQUIPMENT, KEY_K,
 		InputBinding.pad(JOY_BUTTON_DPAD_RIGHT)
 	)
+	# Auf deutschen Tastaturen liegt dort das Pluszeichen, das zweite auf dem Ziffernblock.
+	_add(list, LEAVE_BUS, "Aus- und einsteigen", InputAction.Group.EQUIPMENT, KEY_BRACKETRIGHT, null, KEY_KP_ADD)
 	_add(
 		list, SWITCH_VIEW, "Fahrersicht / Außensicht", InputAction.Group.VIEW, KEY_C,
 		InputBinding.pad(JOY_BUTTON_Y)
@@ -197,6 +205,26 @@ static func _create() -> Array[InputAction]:
 	_add(list, CAMERA_UP, "", InputAction.Group.INTERNAL, KEY_E)
 	_add(list, CAMERA_DOWN, "", InputAction.Group.INTERNAL, KEY_Q)
 	_add(list, CAMERA_FAST, "", InputAction.Group.INTERNAL, KEY_SHIFT)
+	_add(
+		list, WALK_FORWARD, "", InputAction.Group.INTERNAL, KEY_W,
+		InputBinding.axis(JOY_AXIS_LEFT_Y, -1), KEY_UP
+	).analog()
+	_add(
+		list, WALK_BACK, "", InputAction.Group.INTERNAL, KEY_S,
+		InputBinding.axis(JOY_AXIS_LEFT_Y, 1), KEY_DOWN
+	).analog()
+	_add(
+		list, WALK_LEFT, "", InputAction.Group.INTERNAL, KEY_A,
+		InputBinding.axis(JOY_AXIS_LEFT_X, -1), KEY_LEFT
+	).analog()
+	_add(
+		list, WALK_RIGHT, "", InputAction.Group.INTERNAL, KEY_D,
+		InputBinding.axis(JOY_AXIS_LEFT_X, 1), KEY_RIGHT
+	).analog()
+	_add(
+		list, WALK_FAST, "", InputAction.Group.INTERNAL, KEY_SHIFT,
+		InputBinding.axis(JOY_AXIS_TRIGGER_RIGHT, 1)
+	)
 	_add(list, SUN_EARLIER, "", InputAction.Group.INTERNAL, KEY_LEFT)
 	_add(list, SUN_LATER, "", InputAction.Group.INTERNAL, KEY_RIGHT)
 	return list

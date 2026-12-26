@@ -14,8 +14,13 @@ var skin: Skin
 
 ## Rechnet alles außer den Materialien; für Hintergrundthreads geeignet.
 static func build(number: int, temperature: float) -> PersonModel:
+	return of(PersonShape.create(number, temperature))
+
+
+## Mensch mit vorgegebener Erscheinung.
+static func of(p_shape: PersonShape) -> PersonModel:
 	var model: PersonModel = PersonModel.new()
-	var draft: PersonMesher.Draft = PersonMesher.build(PersonShape.create(number, temperature))
+	var draft: PersonMesher.Draft = PersonMesher.build(p_shape)
 	model.shape = draft.shape
 	model.rig = draft.rig
 	model.clips = PersonClips.build(draft.rig)

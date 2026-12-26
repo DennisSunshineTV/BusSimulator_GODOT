@@ -105,7 +105,7 @@ func test_shops_show_goods_and_a_sign() -> void:
 		var label: LabelSpec = TradeSign.add(canvas, model)
 		if label != null:
 			signs += 1
-			check_equal(label.text, building.trade, "Schrift auf dem Schild")
+			check_equal(label.text, building.sign_text(), "Schrift auf dem Schild")
 			check(label.transform.origin.y > model.floor_height + 2.3, "%s hängt über den Türen" % building.trade)
 		if not building.has_shop:
 			continue

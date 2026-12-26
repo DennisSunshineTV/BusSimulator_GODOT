@@ -7,6 +7,7 @@ shader_type spatial;
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
 #include "res://src/world/streaming/parts.gdshaderinc"
+#include "res://src/world/interiors/doorways.gdshaderinc"
 
 const int LAYER_COUNT = 11;
 const int PLASTER = 0;
@@ -50,6 +51,11 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef DOORWAYS
+	if (in_doorway(world_position)) {
+		discard;
+	}
+#endif
 	int layer = int(surface.x + 0.5);
 	float age = clamp((surface.x - float(layer)) / 0.8 + 0.5, 0.0, 1.0);
 	vec3 uv = vec3(vec2(UV.x, -UV.y) / tile_sizes[layer] + surface.y * 7.0, float(layer));

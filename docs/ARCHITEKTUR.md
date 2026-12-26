@@ -12,6 +12,7 @@
 | `src/audio` | Mischpult, Klangvorrat und Sprachausgabe, in `synth` die Rezepte aller Klänge |
 | `src/world` | Spielwelt: Daten, Gelände, Straßen, Gebäude, Bewuchs, Ausstattung, Wasser |
 | `src/world/streaming` | Laden und Entladen der Kacheln, vorgefertigte Teile |
+| `src/world/interiors` | Begehbare Räume der Geschäfte; `designs` richtet sie ein, `furniture` baut die Möbel |
 | `src/world/collision` | Kollision der Umgebung, aus denselben Flächen wie das Bild |
 | `src/world/surroundings` | Umland jenseits des Spielgebiets bis zum Horizont |
 | `src/world/ambience` | Klang der Landschaft: Wetter, Tiere, Glocken, Bäche, Autobahn |
@@ -19,6 +20,7 @@
 | `src/vehicle` | Bus: Daten, Fahrphysik, Modell, Bordausrüstung, Kamera |
 | `src/people` | Menschen: Körper, Kleidung, Skelett und Bewegungen; kennt weder Bus noch Linie |
 | `src/gameplay` | Auswahl und Ablauf einer Fahrt |
+| `src/gameplay/walking` | Der Fahrer zu Fuß: Körper, Figur, Kamera, Anzeige, Aus- und Einsteigen |
 | `src/gameplay/line` | Linien, Haltestellen und Fahrplan |
 | `src/gameplay/service` | Dienst auf einer Linie: Fortschritt, Fahrgastaufkommen, Bewertung |
 | `src/gameplay/passengers` | Ein- und Ausstieg, Plätze im Bus, Wartende an der Haltestelle |
@@ -351,7 +353,7 @@ Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
 | `FixturePlanner` (Import) | Übernimmt einzelne Gegenstände aus der Karte und richtet Spielplätze ein |
 | `GravePlanner` (Import) | Grabreihen zwischen den Wegen eines Friedhofs, Hecke und Bäume |
 | `SportsPlanner` (Import) | Belag, Spielfelder, Tore, Netze und Flutlicht je Sportart |
-| `TradePlanner` (Import) | Ordnet Läden und Betriebe einem Gebäude zu; auf dem Schild steht nur die Branche |
+| `TradePlanner` (Import) | Ordnet Läden und Betriebe einem Gebäude zu; Läden tragen ihren Namen, Praxen und Handwerker nur die Branche |
 | `Fixture` | Arten, Hindernisse und Lage; in `WorldData` stehen nur Ort, Drehung und Art |
 | `FixtureKit`, `FixtureLayer` | Vier Ausführungen je Art als vorgefertigte Teile |
 | `StreetThings`, `PlayThings`, `GraveMesher` | Bauen die Formen mit den Werkzeugen aus `ThingMesher` |
@@ -363,7 +365,7 @@ Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
 
 - **Neuer Gegenstand:** Eintrag in `Fixture.Kind`, Hindernis in `Fixture.OBSTACLES`, Form in einem der
   Mesher, Zuordnung in `FixturePlanner`; danach die Welt neu importieren.
-- **Neue Branche:** Eintrag in `TradePlanner`. Echte Firmennamen werden nicht übernommen.
+- **Neue Branche:** Eintrag in `TradePlanner`. Firmenzeichen werden nicht nachgebaut, Namen stehen in eigener Schrift.
 
 ## Bewuchs und Boden
 
@@ -559,6 +561,7 @@ schon im Hauptmenü.
 | `BusSounds` | Fasst `EngineVoice`, `MotorVoice`, `RollingVoice`, `AirVoice` und `CockpitVoice` zusammen |
 | `Announcer`, `Speech` | Ansage zur rechten Zeit, gesprochen vom Betriebssystem |
 | `CabinSounds` | Gemurmel nach Zahl der Fahrgäste, Schritte, Fahrscheindrucker |
+| `RoomSounds` | Türen, Kühlregale, Lüftung und Kasse im Geschäft, in dem der Fahrer steht |
 | `Ambience`, `Birdsong`, `BellRinger` | Landschaft rund um die Kamera, Vögel nach Jahres- und Tageszeit, Turmuhr |
 
 Der Bus und die Welt wissen nichts vom Ton: Die Klangknoten lesen ihren Zustand und vergleichen ihn mit
@@ -567,6 +570,7 @@ Arbeitsspiele und laufen ständig mit. Nur so bleiben sie beim Überblenden im T
 
 Kanäle enden auf `_OUTSIDE` oder `_INSIDE`, je nachdem, auf welcher Seite der Buswand ein Klang entsteht.
 `SoundMixer.set_listener()` dämpft, was auf der anderen Seite liegt; offene Türen heben das zum Teil auf.
+Zu Fuß übernimmt `SoundMixer.set_room()` diese Aufgabe für die Wände eines Geschäfts und seine Tür.
 Die Sprachausgabe läuft am Mischpult vorbei und erhält ihre Lautstärke von `speech_level()`.
 
 - **Neuer Klang:** Rezept in `synth`, dazu Kennung und Zeile in `SoundLibrary`. Die Tests prüfen Pegel und
@@ -574,6 +578,36 @@ Die Sprachausgabe läuft am Mischpult vorbei und erhält ihre Lautstärke von `s
 - **Neues Geräusch am Bus:** Quelle in der passenden Stimme anlegen und die Kennung in `BusSounds.needed()`
   eintragen. Fehlt sie dort, rechnet der Hauptthread den Klang beim Losfahren und das Bild steht.
 - Tests, Messungen und Aufnahmen laufen stumm.
+
+## Zu Fuß und in den Geschäften
+
+Geschäfte haben keinen gespeicherten Innenraum. Er entsteht aus Grundriss, Fenstern und Branche, sobald
+der Fahrer zu Fuß in die Nähe kommt, und verschwindet wieder. Während der Fahrt kostet das nichts.
+
+| Teil | Aufgabe |
+|---|---|
+| `DriverOuting` | Steigt aus und ein, verbindet Körper, Figur, Kamera und Räume |
+| `WalkerBody` | Laufen, Stufen steigen, Kollision; innen gilt der Raum statt Gelände und Hauswand |
+| `InteriorStage` | Hält den Raum des nächsten Geschäfts bereit: rechnet ihn im Hintergrund, tauscht ihn aus |
+| `InteriorPlan` | Eingang, Innenwände, Durchbrüche, Höhe und Stufen eines Gebäudes |
+| `Furnisher`, `designs` | Richten den Raum nach Branche ein; `RoomLayout` vergibt die Plätze und hält Wege frei |
+| `InteriorCanvas`, `Goods` | Sammeln Möbel in einem Netz, Waren in Instanzen, dazu Hindernisse und Plätze für Menschen |
+| `InteriorCuts` | Öffnet Fassade, Gelände und Höfe an der Stelle des Raums |
+| `RoomDoor`, `RoomPeople` | Tür, die sich von selbst öffnet; Personal und Kundschaft |
+
+Jeder Raum hat eigene Koordinaten: Ursprung in der Türmitte auf dem Fußboden, x nach rechts von außen
+gesehen, z nach draußen. Im Grundriss steht dafür (x, Tiefe).
+
+- **Öffnungen:** `InteriorCuts` gibt nur den Kacheln rund um das Gebäude eine Shader-Variante mit
+  `DOORWAYS`, die Bildpunkte im Raum verwirft. Ein neuer Shader für Flächen am Boden oder an der Wand
+  braucht dafür `doorways.gdshaderinc`, sein Knoten die Gruppe `doorway_hosts`.
+- **Licht:** `room_light.gdshaderinc` rechnet Lampenraster, Wandschatten und Fensterlicht aus. Es gibt keine
+  Lampen in der Szene; Menschen im Raum bekommen zwei schattenlose Lichter auf der Ebene `ROOM`.
+- **Kollision:** Räume, Stufen und Geländer liegen auf der Ebene `RoomCollision.LAYER`. Nur wer zu Fuß geht,
+  stößt dort an.
+- **Neue Branche:** Zuordnung in `InteriorPlan`, Einrichtung in einem der `designs`. Die Tests prüfen von
+  selbst, ob die Wege zu Theke und Regalen frei sind und der Fahrer durch die Tür kommt.
+- Zäune und Hecken lassen vor jeder Ladentür einen Durchgang frei (`PlotSite.shop_ways()`).
 
 ## Zeit und Wetter
 
@@ -661,11 +695,11 @@ Fahrt an und lässt alle Pedale los. Automatische Läufe pausieren nicht.
 |---|---|
 | `unit` | Daten, Weltaufbau, Modelle, Karte, Anzeigen und Bewertung ohne Fahrt |
 | `integration` | Bedient das Spiel wie ein Spieler, vom Hauptmenü bis zur Auswertung (`PlayCase`) |
-| `driving` | Fahrphysik auf einer Prüffläche (`DriveCase`), Fahrten in der echten Welt (`WorldCase`) und eine ganze Linie mit Fahrgästen |
+| `driving` | Fahrphysik auf einer Prüffläche (`DriveCase`), Fahrten in der echten Welt (`WorldCase`), eine ganze Linie mit Fahrgästen, Wege zu Fuß in jedes Geschäft (`WalkCase`) |
 | `rendering` | Texturen, Shader und Baumbilder auf der Grafikkarte |
 
 `run_tests.ps1` startet alle Teile gleichzeitig. Eine neue Datei in `integration` oder `driving` gehört dort
-in die Liste, sonst bricht der Lauf mit einem Hinweis ab. Jeder Teil hat 120 Sekunden. Eine beliebige
+in die Liste, sonst bricht der Lauf mit einem Hinweis ab. Jeder Teil hat 180 Sekunden. Eine beliebige
 Linie fährt der Test so ab:
 
 ```powershell
@@ -714,6 +748,7 @@ Linie fährt der Test so ab:
 - Die Mondbahn ist nicht geneigt; der Mond steht bis zu 5° neben seinem wahren Ort.
 - Die Abfahrtszeiten sind aus Strecke und Tempolimits gerechnet; OpenStreetMap enthält keine Fahrpläne.
 - Es fährt kein anderer Verkehr.
+- Die Einrichtung der Geschäfte ist nach Branche erfunden. Begehbar ist nur das Erdgeschoss.
 - Bei Starkregen donnert es, aber es blitzt nicht.
 - Die Ansagen klingen so, wie die Stimme von Windows Ortsnamen ausspricht.
 - Hinter den Sperren am Weltrand geht jede Straße im Umland weiter, aber nur als Bild.

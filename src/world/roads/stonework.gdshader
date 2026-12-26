@@ -6,6 +6,7 @@ shader_type spatial;
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/interiors/doorways.gdshaderinc"
 #include "res://src/world/roads/pattern.gdshaderinc"
 
 const int PLATES = 1;
@@ -30,6 +31,11 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef DOORWAYS
+	if (in_room(world_position.xz) || in_doorway(world_position)) {
+		discard;
+	}
+#endif
 	int stone = int(COLOR.r * 10.0 + 0.5);
 	float variation = clamp(COLOR.g, 0.0, 1.0);
 	float age = clamp(COLOR.b, 0.0, 1.0);

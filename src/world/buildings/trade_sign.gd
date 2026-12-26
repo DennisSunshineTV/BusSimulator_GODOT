@@ -31,11 +31,11 @@ static func add(canvas: PartCanvas, model: BuildingModel) -> LabelSpec:
 	var is_hall: bool = model.style.kind == WorldTypes.BuildingKind.INDUSTRIAL
 	var height: float = 0.85 if is_hall else 0.46
 	var width: float = clampf(
-		model.building.trade.length() * height * _LETTER_WIDTH * 0.62 + height * 1.4, 1.4,
+		model.building.sign_text().length() * height * _LETTER_WIDTH * 0.62 + height * 1.4, 1.4,
 		front.length - 0.8
 	)
 	var level: float = _level(model, height, is_hall)
-	var middle: float = front.length * 0.5
+	var middle: float = front.length * 0.5 if is_hall else _beside_porches(model, front, width)
 	if model.is_blocked(front, middle, level):
 		return null
 	var place: Vector2 = front.point(middle, 0.07)
@@ -60,8 +60,32 @@ static func add(canvas: PartCanvas, model: BuildingModel) -> LabelSpec:
 	if model.building.trade in _AWNINGS and (look >> 6) % 5 < 3:
 		_add_awnings(canvas, model)
 	return LabelSpec.create(
-		model.building.trade, center + out * 0.072, basis, height * 0.5, width - height * 0.5, _INKS[kind]
+		model.building.sign_text(), center + out * 0.072, basis, height * 0.5, width - height * 0.5, _INKS[kind]
 	)
+
+
+## Mitte des Schilds entlang der Wand: möglichst mittig, aber nicht hinter einem Vordach.
+static func _beside_porches(model: BuildingModel, front: BuildingModel.Wall, width: float) -> float:
+	const PORCH: float = 0.75
+	const EDGE: float = 0.3
+	var middle: float = front.length * 0.5
+	var places: Array[float] = [middle]
+	var porches: Array[Vector2] = []
+	for panel: BuildingModel.WallPanel in model.panels:
+		if panel.wall != front or panel.kind != BuildingModel.Opening.DOOR:
+			continue
+		var door: Vector3 = panel.at(panel.size.x * 0.5, 0.0)
+		var along: float = (Vector2(door.x, door.z) - front.point(0.0)).dot(front.direction)
+		var reach: float = (panel.size.x + width) * 0.5 + PORCH
+		porches.append(Vector2(along - reach, along + reach))
+		places.append_array([along - reach, along + reach])
+	places.sort_custom(func(a: float, b: float) -> bool: return absf(a - middle) < absf(b - middle))
+	for place: float in places:
+		if place - width * 0.5 < EDGE or place + width * 0.5 > front.length - EDGE:
+			continue
+		if porches.all(func(porch: Vector2) -> bool: return place < porch.x + 0.01 or place > porch.y - 0.01):
+			return place
+	return middle
 
 
 ## Mitte des Schilds über dem Fußboden: an Häusern über den Schaufenstern, an Hallen unterm Dach.

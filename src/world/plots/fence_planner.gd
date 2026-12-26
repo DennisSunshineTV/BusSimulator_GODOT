@@ -32,6 +32,7 @@ const _NO_FENCE: int = -1
 
 var _site: PlotSite
 var _gaps: Array[Gap] = []
+var _shop_ways: Array[PackedVector2Array] = []
 var _front_kind: int = _NO_FENCE
 var _front_height: float = 0.9
 var _look: int
@@ -48,6 +49,7 @@ func enclose() -> void:
 			gap.center = (patch.corners[0] + patch.corners[1]) * 0.5
 			gap.half_width = patch.corners[0].distance_to(patch.corners[1]) * 0.5
 			_gaps.append(gap)
+	_shop_ways = _site.shop_ways()
 	_look = _site.random.randi() & 0xFFFF
 	_choose_front()
 	var garden: Style = _choose_boundary(_site.random)
@@ -171,7 +173,14 @@ func _add_run(
 	from: Vector2, to: Vector2, kind: Plot.Fence, height: float, clearance: float, look: int
 ) -> void:
 	for part: PackedVector2Array in _site.open_parts(from, to, clearance):
-		_add_between_gaps(part[0], part[-1], kind, height, look)
+		var rest: Array[PackedVector2Array] = [PackedVector2Array([part[0], part[-1]])]
+		for way: PackedVector2Array in _shop_ways:
+			var kept: Array[PackedVector2Array] = []
+			for line: PackedVector2Array in rest:
+				kept.append_array(Geometry2D.clip_polyline_with_polygon(line, way))
+			rest = kept
+		for line: PackedVector2Array in rest:
+			_add_between_gaps(line[0], line[-1], kind, height, look)
 
 
 func _add_between_gaps(

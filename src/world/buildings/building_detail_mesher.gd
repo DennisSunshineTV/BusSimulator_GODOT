@@ -3,6 +3,11 @@ extends RefCounted
 ## Bauteile, die nur aus der Nähe zählen: Gewände, Fensterbänke, Eingänge, Rinnen und Fallrohre.
 ## Läden, Geländer und Dachzubehör setzt [BuildingFittings].
 
+## Schmalere Podeste neben der Straße bleiben ohne Geländer, sonst käme niemand vorbei.
+const RAILED_DEPTH: float = 0.75
+## So tief ist das Podest vor einem Laden mindestens, selbst wenn es bis an die Fahrbahn reicht.
+const LEAST_SHOP_LANDING: float = 0.6
+
 const _STEP_HEIGHT: float = 0.17
 const _STEP_DEPTH: float = 0.3
 const _LANDING_DEPTH: float = 1.0
@@ -137,13 +142,14 @@ func _add_steps(panel: BuildingModel.WallPanel) -> void:
 	var half: float = panel.size.x * 0.5 + 0.25
 	var foot: Vector3 = middle + out * 1.3
 	var drop: float = middle.y - _model.ground_at(Vector2(foot.x, foot.z))
-	if drop < 0.08 or drop > 2.5:
+	if drop < 0.08 or drop > 3.0:
 		return
 	var steps: int = ceili(drop / _STEP_HEIGHT) - 1
 	var room: float = _model.room_before(middle, out, _LANDING_DEPTH + steps * _STEP_DEPTH)
 	var bottom: float = -drop - 0.4
 	if room < _LANDING_DEPTH + steps * _STEP_DEPTH:
-		_add_side_steps(panel, middle, half, minf(room, _LANDING_DEPTH), steps, bottom)
+		var least: float = 0.0 if _model.building.trade.is_empty() else LEAST_SHOP_LANDING
+		_add_side_steps(panel, middle, half, clampf(room, least, _LANDING_DEPTH), steps, bottom)
 		return
 	var near: float = 0.0
 	for step: int in steps + 1:
@@ -174,8 +180,11 @@ func _add_handrail(from: Vector3, to: Vector3) -> void:
 	const HEIGHT: float = 0.9
 	var steel: Color = Color(0.2, 0.2, 0.21) if _shade < 0.5 else Color(0.62, 0.63, 0.64)
 	canvas.tube(from + Vector3.UP * HEIGHT, to + Vector3.UP * HEIGHT, 0.02, 6, steel)
-	for end: Vector3 in [from, to] as Array[Vector3]:
-		canvas.tube(end + Vector3.DOWN * 0.1, end + Vector3.UP * HEIGHT, 0.016, 6, steel)
+	canvas.tube(from + Vector3.UP * HEIGHT * 0.5, to + Vector3.UP * HEIGHT * 0.5, 0.01, 4, steel)
+	var posts: int = maxi(1, ceili(from.distance_to(to) / 1.2))
+	for post: int in posts + 1:
+		var foot: Vector3 = from.lerp(to, float(post) / posts)
+		canvas.tube(foot + Vector3.DOWN * 0.1, foot + Vector3.UP * HEIGHT, 0.016, 6, steel)
 
 
 ## Enge Straße: Die Stufen führen seitlich an der Wand hinab statt auf die Fahrbahn.
@@ -198,6 +207,13 @@ func _add_side_steps(
 			Basis(panel.right * width * 0.5, Vector3.UP * (top - bottom) * 0.5, out * depth * 0.5)
 		)
 		near += width
+	if steps < 3 or depth < RAILED_DEPTH:
+		return
+	var edge: Vector3 = middle + out * (depth - 0.06)
+	var blind: Vector3 = panel.right * (0.06 - half)
+	_add_handrail(middle + blind + out * 0.06, edge + blind)
+	_add_handrail(edge + blind, edge + panel.right * half)
+	_add_handrail(edge + panel.right * half, edge + panel.right * (near - 0.1) + Vector3.DOWN * steps * _STEP_HEIGHT)
 
 
 func _add_porch(panel: BuildingModel.WallPanel) -> void:
@@ -315,6 +331,9 @@ func _add_channel(from: Vector3, to: Vector3, out: Vector3) -> void:
 func _add_downpipe(at: Vector3, out: Vector3) -> void:
 	const RADIUS: float = 0.045
 	var wall: Vector3 = at - out * (_style.eave_reach - 0.08)
+	# Wo Dachflächen aneinanderstoßen, endet eine Traufe über dem Haus statt vor seiner Wand.
+	if Geometry2D.is_point_in_polygon(Vector2(wall.x, wall.z), _model.building.footprint):
+		return
 	var ground: float = _model.ground_at(Vector2(wall.x, wall.z)) - 0.1
 	var top: float = at.y - 0.06
 	if top - ground < 1.5:

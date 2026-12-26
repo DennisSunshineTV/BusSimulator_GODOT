@@ -10,6 +10,7 @@ shader_type spatial;
 #include "res://src/world/streaming/merged.gdshaderinc"
 #include "ground_tone.gdshaderinc"
 #include "res://src/world/fields/fields.gdshaderinc"
+#include "res://src/world/interiors/doorways.gdshaderinc"
 
 const int GROUND_COUNT = 10;
 // Bruchstein der Stützmauern, im Texturfeld hinter allen Bodenarten.
@@ -250,6 +251,11 @@ void add_cliff(
 }
 
 void fragment() {
+#ifdef DOORWAYS
+	if (in_room(world_position.xz) || in_doorway(world_position)) {
+		discard;
+	}
+#endif
 	vec2 position = world_position.xz;
 	vec3 across = dFdx(world_position);
 	vec3 down = dFdy(world_position);

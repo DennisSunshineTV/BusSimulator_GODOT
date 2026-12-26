@@ -8,6 +8,7 @@ shader_type spatial;
 
 #include "res://src/rendering/weather/surface.gdshaderinc"
 #include "res://src/rendering/sky/cloud_light.gdshaderinc"
+#include "res://src/world/interiors/doorways.gdshaderinc"
 #include "res://src/world/roads/pattern.gdshaderinc"
 
 const int STYLE_NONE = 0;
@@ -183,6 +184,11 @@ Asphalt describe(vec2 uv, vec2 position, bool is_lane, float age, float seed) {
 }
 
 void fragment() {
+#ifdef DOORWAYS
+	if (in_room(world_position.xz) || in_doorway(world_position)) {
+		discard;
+	}
+#endif
 	vec2 position = world_position.xz;
 	vec2 broad = texture(macro_noise, position / 61.0).rg;
 	vec2 medium = texture(macro_noise, position / 7.3).rg;

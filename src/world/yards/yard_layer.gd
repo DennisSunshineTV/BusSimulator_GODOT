@@ -42,4 +42,6 @@ func build(tile: Vector2i) -> Variant:
 
 
 func instantiate(data: Variant) -> Node3D:
-	return (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)
+	var node: Node3D = (data as TileMesh).instantiate(GeometryInstance3D.GI_MODE_STATIC)
+	node.add_to_group(InteriorCuts.GROUP)
+	return node

@@ -16,6 +16,12 @@ extends Resource
 @export var house_number: String = ""
 ## Branche auf dem Ladenschild; leer ohne Laden oder Betrieb.
 @export var trade: String = ""
+## Name des Geschäfts, wie er in der Karte steht; leer bei Praxen und Handwerkern, die oft
+## Personennamen tragen.
+@export var brand: String = ""
+## Weiterer Laden unter demselben Dach, etwa der Bäcker im Supermarkt.
+@export var annex: String = ""
+@export var annex_brand: String = ""
 ## Ob das Erdgeschoss Schaufenster hat.
 @export var has_shop: bool = false
 ## Unveränderliche Zufallsbasis aus der OSM-Kennung.
@@ -23,6 +29,11 @@ extends Resource
 
 ## Umschließendes Rechteck; wird beim Aufbau des [WorldIndex] berechnet.
 var bounds: Rect2
+
+
+## Aufschrift des Ladenschilds.
+func sign_text() -> String:
+	return trade if brand.is_empty() else brand
 
 
 func update_bounds() -> void:
