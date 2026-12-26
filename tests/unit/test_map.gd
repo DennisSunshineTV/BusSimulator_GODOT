@@ -13,7 +13,7 @@ func test_map_matches_the_world() -> void:
 		var cell: Vector2i = Vector2i(((place - map.bounds.position) / world.grid_step).round())
 		var kind: int = roundi(map.ground.get_pixelv(cell).r * 255.0)
 		check_equal(kind, world.ground_at(map.bounds.position + cell * world.grid_step), "Bodenart bei %s" % place)
-	for village: String in ["Ochtendung", "Bassenheim", "Plaidt"] as Array[String]:
+	for village: String in ["Ochtendung", "Bassenheim", "Plaidt", "Mülheim-Kärlich"] as Array[String]:
 		check(village in map.place_names, "%s steht auf der Karte" % village)
 	check_equal(map.place_names.size(), map.place_centers.size(), "Jeder Ort hat eine Stelle")
 	for mesh: ArrayMesh in [map.lines, map.buildings, map.walls] as Array[ArrayMesh]:

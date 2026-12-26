@@ -1,8 +1,8 @@
-# Bus-Simulator Ochtendung – Bassenheim
+# Bus-Simulator Ochtendung – Bassenheim – Mülheim-Kärlich
 
-Realistischer 3D-Bus-Simulator mit Godot 4.8. Die Spielwelt wird aus OpenStreetMap-Daten
-der Orte Ochtendung und Bassenheim erzeugt. Alle Modelle, Texturen und Klänge erzeugt das
-Projekt selbst; es enthält keine fremden Assets oder Plugins.
+Realistischer 3D-Bus-Simulator mit Godot 4.8. Die Spielwelt entsteht aus OpenStreetMap-Daten der Orte
+Ochtendung, Bassenheim und Mülheim-Kärlich samt allem, was dazwischen und ringsum liegt. Alle Modelle,
+Texturen und Klänge erzeugt das Projekt selbst; es enthält keine fremden Assets oder Plugins.
 
 ## Stand
 
@@ -17,6 +17,7 @@ Projekt selbst; es enthält keine fremden Assets oder Plugins.
 | 7 | Qualitätssicherung | fertig |
 | Erweiterung | Ton | fertig |
 | Erweiterung | Zu Fuß unterwegs, begehbare Geschäfte | fertig |
+| Erweiterung | Mülheim-Kärlich mit Gewerbegebiet Industriestraße | fertig |
 
 Vier Busse stehen zur Wahl, drei davon mit und ohne die hinterste Tür:
 
@@ -30,25 +31,32 @@ Vier Busse stehen zur Wahl, drei davon mit und ohne die hinterste Tür:
 Die Türzahl schaltest du im Hauptmenü auf der Karte des Busses um. Ohne die hinterste Tür stehen dort
 Sitze.
 
-Die Welt umfasst rund 9 × 5 km mit 5442 Gebäuden, 46 Haltestellen mit Warteplatz, Gelände nach echtem
-Höhenmodell, geflickten Straßen mit Bordsteinen und Gehwegen, Beschilderung, Bewuchs, Feldern im
-Jahreslauf, eingefriedeten Gärten, Betriebshöfen, Parkplätzen, Läden, Spiel- und Sportplätzen,
-Friedhöfen, Bächen und Teichen. Dahinter reicht die echte Landschaft bis zum Horizont, ist aber nicht
-befahrbar: Straßen aus dem Gebiet hinaus sind gesperrt. Fahrenden Verkehr gibt es nicht.
+Die Welt umfasst rund 13,3 × 9,3 km um Ochtendung, Bassenheim und Mülheim-Kärlich mit 30.369 Gebäuden,
+200 Haltestellen mit Warteplatz, Gelände nach echtem Höhenmodell, geflickten Straßen mit Bordsteinen
+und Gehwegen, Beschilderung, Bewuchs, Feldern im Jahreslauf, eingefriedeten Gärten,
+Betriebshöfen, Parkplätzen, Läden, Spiel- und Sportplätzen, Friedhöfen, Bächen und Teichen. Dahinter
+reicht die echte Landschaft bis zum Horizont, ist aber nicht befahrbar: Straßen aus dem Gebiet hinaus
+sind gesperrt. Fahrenden Verkehr gibt es nicht.
 
 ## Linienbetrieb
 
 Im Hauptmenü wählst du Linie, Richtung, Abfahrt, Bus und Wetter. Eine freie Fahrt ohne Fahrplan und
-Fahrgäste beginnt an einer von 38 Haltestellen.
+Fahrgäste beginnt an einer von 148 Haltestellen.
 
 | Linie | Strecke in der Spielwelt | Halte | Länge |
 |---|---|---|---|
-| 350 | Ochtendung, Flöcksmühle – Bassenheim, Alter Bahnhof | 10 | 9,0 km |
-| 301 | Bassenheim, Am Gülser Weg – Saffig, Barmherzige Brüder | 5 | 5,4 km |
-| 340 | Kobern-Gondorf, Achterspannerhöfe – Wolken, Künsterhof | 6 | 4,8 km |
+| 350 | Ochtendung, Flöcksmühle – Koblenz, BW-Krankenhaus | 16 | 14,4 km |
+| 301 | Koblenz, Amazon – Andernach, Andernacher Straße | 16 | 13,4 km |
+| 331 | Mülheim-Kärlich, Industriestraße – Bassenheim, Kirche | 20 | 12,7 km |
+| 332 | Mülheim-Kärlich, Depot – Kettig, Lindenstraße | 14 | 12,2 km |
+| 340 | Koblenz, BW-Krankenhaus – Kobern-Gondorf, Achterspannerhöfe | 9 | 12,1 km |
+| 302 | Ochtendung, Schillerstraße – Andernach, Andernacher Straße | 15 | 10,9 km |
+| 330 | Mülheim-Kärlich, Rotes Kreuz – Weißenthurm, Becherstraße | 15 | 8,4 km |
+| 14 | Koblenz, BW-Krankenhaus – Koblenz, Amazon | 10 | 7,5 km |
+| 300 | Kretz, Zentralhaltestelle – Andernach, Andernacher Straße | 8 | 5,2 km |
 | 356 | Ochtendung, Kartalsweg – Ochtendung, Waldorferhof | 6 | 2,9 km |
-| 302 | Ochtendung, Schillerstraße – Ochtendung, Michelsbergstraße | 5 | 2,0 km |
-| 331 | Bassenheim, Kirche – Mülheim-Kärlich, Waldmühle | 2 | 2,0 km |
+
+Halte und Länge gelten für die genannte Richtung; die Gegenrichtung kann davon abweichen.
 
 Linienwege, Haltestellen und Ziele stammen aus OpenStreetMap. Die Abfahrtszeiten rechnet das Projekt
 aus Strecke und Tempolimits; es sind nicht die Zeiten des echten Fahrplans.
@@ -76,9 +84,10 @@ Halte an und drück **+**: Der Fahrer steigt aus. Mit **W A S D** oder den Pfeil
 Einsteigen gehst du an den Bus heran und drückst wieder **+**. Der Bus bleibt so lange mit angezogener
 Feststellbremse stehen.
 
-Alle 62 Geschäfte, Gaststätten, Banken, Praxen, Werkstätten und Säle in Ochtendung und Bassenheim sind
-begehbar, darunter Hoefer, Lidl, Netto, KiK, Sparkasse, Volksbank, Marien-Apotheke und Kulturhalle. Die
-Türen öffnen sich von selbst; Personal und Kundschaft sind da. Einkaufen kannst du nicht. Namen und
+Alle 538 Geschäfte, Gaststätten, Banken, Praxen, Autohäuser, Werkstätten und Säle der Spielwelt sind
+begehbar. Dazu gehören in Ochtendung etwa Hoefer, Lidl, Netto, KiK, die Marien-Apotheke und die
+Kulturhalle, im Gewerbegebiet Industriestraße in Mülheim-Kärlich etwa Kaufland, Decathlon, Roller,
+Tesla und Burger King. Die Türen öffnen sich von selbst; Personal und Kundschaft sind da. Einkaufen kannst du nicht. Namen und
 Grundrisse stammen aus OpenStreetMap, die Einrichtung ist erfunden und nicht den echten Räumen
 nachgebaut.
 

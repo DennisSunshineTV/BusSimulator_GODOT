@@ -84,7 +84,7 @@ func _add_water(pond: BasinData, outward: PackedVector2Array) -> void:
 		var a: Vector2 = points[triangles[corner]]
 		var b: Vector2 = points[triangles[corner + 1]]
 		var c: Vector2 = points[triangles[corner + 2]]
-		if not Geometry2D.is_point_in_polygon((a + b + c) / 3.0, rim):
+		if not Polygons.contains(rim, (a + b + c) / 3.0):
 			continue
 		if (b - a).cross(c - a) > 0.0:
 			_target.water.add_triangle(first + triangles[corner], first + triangles[corner + 1], first + triangles[corner + 2])

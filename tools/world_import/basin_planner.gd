@@ -46,7 +46,7 @@ static func _roundness(outline: PackedVector2Array) -> float:
 	return 4.0 * PI * Polygons.area(outline) / (rim * rim)
 
 
-## Nimmt alle Gewässer auf. Teiche sparen Straßen und Häuser aus.
+## Nimmt alle Gewässer auf. Teiche sparen Straßen, Wege und Häuser aus.
 func collect(
 	areas: Array[OsmExtract.Area], bounds: Rect2, segments: Array[RoadSegment], buildings: Array[BuildingData]
 ) -> void:
@@ -89,11 +89,12 @@ func _add(kind: int, outline: PackedVector2Array) -> void:
 	basins.append(basin)
 
 
-## Fahrbahnen und Grundrisse samt etwas Ufer davor, die in die Fläche ragen.
+## Fahrbahnen, Wege und Grundrisse samt etwas Ufer davor, die in die Fläche ragen.
 static func _obstacles_in(
 	outline: PackedVector2Array, segments: Array[RoadSegment], buildings: Array[BuildingData]
 ) -> Array[PackedVector2Array]:
 	const ROAD_BANK: float = 2.6
+	const PATH_BANK: float = 1.6
 	const HOUSE_BANK: float = 1.6
 	const CHUNK: int = 8
 	var result: Array[PackedVector2Array] = []
@@ -102,12 +103,13 @@ static func _obstacles_in(
 		var reach: Rect2 = Rect2(segment.points[0].x, segment.points[0].z, 0.0, 0.0)
 		for point: Vector3 in segment.points:
 			reach = reach.expand(Vector2(point.x, point.z))
-		if segment.bridge or segment.tunnel or not segment.is_drivable() or not reach.grow(9.0).intersects(area):
+		if segment.bridge or segment.tunnel or not reach.grow(9.0).intersects(area):
 			continue
 		var geometry: RoadGeometry = RoadGeometry.create(segment)
+		var bank: float = ROAD_BANK if segment.is_drivable() else PATH_BANK
 		var last: int = geometry.points.size() - 1
 		for from: int in range(0, last, CHUNK):
-			result.append(RoadCorridors.of_road(geometry, from, mini(from + CHUNK, last), ROAD_BANK))
+			result.append(RoadCorridors.of_road(geometry, from, mini(from + CHUNK, last), bank))
 	for building: BuildingData in buildings:
 		if RoadCorridors.bounds_of(building.footprint).intersects(area):
 			result.append_array(Polygons.offset(building.footprint, HOUSE_BANK))

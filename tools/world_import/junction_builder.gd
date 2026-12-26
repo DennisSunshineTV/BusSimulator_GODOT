@@ -14,14 +14,16 @@ const _TURNING_RADIUS: float = 6.5
 var junctions: Array[RoadJunction] = []
 
 var _network: RoadNetworkBuilder
+var _houses: BuildingCollector
 var _turning_nodes: Dictionary[int, bool] = {}
 ## Beide Enden jedes Abschnitts.
 var _arms_of: Dictionary[RoadSegment, Array] = {}
 var _edges: EdgeIndex = EdgeIndex.new()
 
 
-func _init(network: RoadNetworkBuilder, extract: OsmExtract) -> void:
+func _init(network: RoadNetworkBuilder, extract: OsmExtract, houses: BuildingCollector) -> void:
 	_network = network
+	_houses = houses
 	for node: int in extract.node_tags:
 		if extract.node_tags[node].get("highway", "") in ["turning_circle", "turning_loop"]:
 			_turning_nodes[node] = true
@@ -68,6 +70,10 @@ func build() -> void:
 ## Sortiert die Arme gegen den Uhrzeigersinn und bestimmt, wie weit jeder zurückweicht.
 func _plan_junction(arms_at: Dictionary[int, Array], node: int) -> PackedFloat32Array:
 	const LEAST_TRIM: float = 0.5
+	const WALL_GAP: float = 1.2
+	var center: Vector2 = Vector2(_network.node_positions[node].x, _network.node_positions[node].z)
+	var is_free: Callable = func(place: Vector2) -> bool:
+		return _houses.is_free(center + place, WALL_GAP) and not _houses.covers(center + place)
 	var arms: Array[JunctionArm] = []
 	arms.assign(arms_at[node])
 	arms.sort_custom(
@@ -79,7 +85,7 @@ func _plan_junction(arms_at: Dictionary[int, Array], node: int) -> PackedFloat32
 		arm.trim = LEAST_TRIM
 	var tangents: PackedFloat32Array = []
 	for index: int in arms.size():
-		tangents.append(CornerFitter.fit(arms[index], arms[(index + 1) % arms.size()]))
+		tangents.append(CornerFitter.fit(arms[index], arms[(index + 1) % arms.size()], is_free))
 	return tangents
 
 
@@ -285,6 +291,7 @@ func _build_turning_circle(center: Vector3, arm: JunctionArm) -> void:
 	var back: PackedVector2Array = CornerFitter.fillet(end, arm.outward, last)
 	back.reverse()
 	flat.append_array(back)
+	CornerFitter.drop_reversals(flat)
 	var corner: PackedVector3Array = []
 	for index: int in flat.size():
 		var from_end: int = mini(index, flat.size() - 1 - index)

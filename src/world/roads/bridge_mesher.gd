@@ -59,9 +59,24 @@ func _is_joined(geometry: RoadGeometry, index: int, side: float) -> bool:
 	var edge: Vector3 = (
 		geometry.points[index] + geometry.sides[index] * side * (geometry.halves[index] + BESIDE)
 	)
+	if _is_on_junction(edge, LEVEL):
+		return true
 	var lane: RoadSpot = _index.lane_at(edge, geometry, LEVEL)
 	# Die eigene Straße läuft hinter der Brücke oft etwas breiter weiter.
 	return lane != null and lane.distance > END and lane.distance < lane.geometry.length() - END
+
+
+## Wo sich Fahrbahnen auf einer Brücke vereinen, liegt neben dem Rand eine Kreuzungsfläche.
+func _is_on_junction(place: Vector3, level: float) -> bool:
+	const REACH: int = 1
+	var flat: Vector2 = Vector2(place.x, place.z)
+	var tile: Vector2i = WorldStreamer.tile_of(flat)
+	for x: int in range(-REACH, REACH + 1):
+		for y: int in range(-REACH, REACH + 1):
+			for junction: RoadJunction in WorldIndex.items(_index.junctions, tile + Vector2i(x, y)):
+				if absf(junction.height_at(flat, INF) - place.y) < level:
+					return true
+	return false
 
 
 ## Querschnitt ohne erhöhte Kappe auf den Seiten, an denen eine Fahrbahn anschließt.
@@ -131,13 +146,15 @@ func _add_supports(geometry: RoadGeometry, from: int, to: int) -> void:
 		for index: int in range(maxi(from, 1), mini(to, last - 1) + 1):
 			if (
 				geometry.distances[index - 1] < at and at <= geometry.distances[index]
-				and not _is_above_road(geometry.points[index])
+				and not _is_above_road(geometry.points[index], 2.0)
 			):
 				_add_pier(geometry, index)
 
 
-## Pfeiler dürfen nicht auf einer unterführten Fahrbahn stehen.
-func _is_above_road(place: Vector3) -> bool:
+## Ob unter [param place] eine Fahrbahn oder ein Weg hindurchführt, mit [param gap] Metern Abstand:
+## Dort dürfen weder Pfeiler noch Widerlager stehen.
+func _is_above_road(place: Vector3, gap: float) -> bool:
+	const LEAST_BELOW: float = 2.0
 	var flat: Vector2 = Vector2(place.x, place.z)
 	for part: Vector3i in WorldIndex.items(_index.roads, WorldStreamer.tile_of(flat)):
 		var other: RoadGeometry = _index.geometries[part.x]
@@ -149,12 +166,16 @@ func _is_above_road(place: Vector3) -> bool:
 			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
 				flat, Vector2(a.x, a.z), Vector2(b.x, b.z)
 			)
-			if closest.distance_to(flat) < other.halves[index] + 2.0:
+			var is_below: bool = maxf(a.y, b.y) < place.y - LEAST_BELOW
+			if is_below and closest.distance_to(flat) < other.halves[index] + gap:
 				return true
 	return false
 
 
+## Widerlager quer unter dem Brückenende, ausgespart, wo darunter ein Weg hindurchführt.
 func _add_support(geometry: RoadGeometry, index: int, half_width: float, half_depth: float) -> void:
+	const PIECE: float = 0.4
+	const GAP: float = 0.5
 	var top: Vector3 = geometry.points[index]
 	var ground: float = _world.height_at(Vector2(top.x, top.z)) - 1.0
 	var upper: float = top.y - _DEPTH + 0.05
@@ -162,10 +183,26 @@ func _add_support(geometry: RoadGeometry, index: int, half_width: float, half_de
 		return
 	var side: Vector3 = geometry.sides[index]
 	var forward: Vector3 = side.cross(Vector3.UP)
-	_target.parts[RoadSurfaces.Part.CONCRETE].add_box(
-		Vector3(top.x, (upper + ground) * 0.5, top.z) - _target.origin,
-		Basis(side * half_width, Vector3.UP * (upper - ground) * 0.5, -forward * half_depth)
-	)
+	var pieces: int = ceili(half_width * 2.0 / PIECE)
+	var size: float = half_width * 2.0 / pieces
+	var first: int = -1
+	for piece: int in pieces + 1:
+		var is_free: bool = piece < pieces and not _is_above_road(
+			top + side * ((piece + 0.5) * size - half_width), GAP + half_depth
+		)
+		if is_free and first < 0:
+			first = piece
+		if is_free or first < 0:
+			continue
+		var middle: Vector3 = top + side * ((first + piece) * 0.5 * size - half_width)
+		_target.parts[RoadSurfaces.Part.CONCRETE].add_box(
+			Vector3(middle.x, (upper + ground) * 0.5, middle.z) - _target.origin,
+			Basis(
+				side * (piece - first) * size * 0.5, Vector3.UP * (upper - ground) * 0.5,
+				-forward * half_depth
+			)
+		)
+		first = -1
 
 
 ## Zwei runde Stützen mit einem Querbalken darüber.

@@ -11,14 +11,33 @@ const _USUAL_INTERVAL: int = 60
 const _BUSY_INTERVAL: int = 30
 ## Ab so vielen Halten gilt eine Linie als Hauptlinie mit dichterem Takt.
 const _BUSY_STOPS: int = 8
+## Mehr Threads bremsen sich über gemeinsame Objekte gegenseitig aus.
+const _THREADS: int = 5
+## Linien, die mit Hin- und Rückweg zusammen kürzer sind, streifen das Gebiet nur und bleiben weg.
+const _LEAST_LENGTH: float = 6000.0
 
 var _world: WorldData
 var _index: WorldIndex
 var _platforms: Dictionary[BusStop, StopPlatform] = {}
 
 
+## Baut die Linien und räumt ihnen den Weg frei; die Welt ist danach zu speichern.
 static func save(world: WorldData) -> Error:
-	var network: LineNetwork = build(world, WorldIndex.create(world))
+	const ROUNDS: int = 3
+	var index: WorldIndex = WorldIndex.create(world)
+	var network: LineNetwork = build(world, index)
+	var clearer: SweepClearer = SweepClearer.new(world, index, network.routes)
+	# Haben die Häuser Platz gemacht, verlaufen die Linien wieder näher an der Straßenmitte.
+	for _round: int in ROUNDS:
+		var houses: int = HouseShifter.new(clearer, index).shift(world.buildings)
+		print("Aus engen Gassen gerückt: %d Häuser" % houses)
+		if houses == 0:
+			break
+		index = WorldIndex.create(world)
+		network = build(world, index)
+		clearer = SweepClearer.new(world, index, network.routes)
+	clearer.clear()
+	print("Im Schwenkbereich der Busse: %d Dinge verrückt, %d entfernt" % [clearer.moved, clearer.removed])
 	for route: LineRoute in network.routes:
 		print("%s → %s: %.1f km, %d Halte, %d min, %d Abfahrten ab %s" % [
 			route.line, route.destination, route.length() / 1000.0, route.stops.size(), route.duration(),
@@ -35,20 +54,22 @@ static func build(world: WorldData, index: WorldIndex) -> LineNetwork:
 		for platform: StopPlatform in platforms:
 			builder._platforms[platform.stop] = platform
 	var network: LineNetwork = LineNetwork.new()
+	var chosen: Array[BusRoute] = builder._both_ways()
 	var busy: Dictionary[String, bool] = {}
-	for route: BusRoute in world.bus_routes:
+	for route: BusRoute in chosen:
 		busy[route.line] = busy.get(route.line, false) or route.stops.size() >= _BUSY_STOPS
 	var results: Array[LineRoute] = []
-	results.resize(world.bus_routes.size())
+	results.resize(chosen.size())
 	var work: Callable = func(number: int) -> void:
-		results[number] = builder._build_route(world.bus_routes[number])
+		results[number] = builder._build_route(chosen[number])
 	WorkerThreadPool.wait_for_group_task_completion(
-		WorkerThreadPool.add_group_task(work, results.size())
+		WorkerThreadPool.add_group_task(work, results.size(), _THREADS)
 	)
 	for number: int in results.size():
-		var route: BusRoute = world.bus_routes[number]
+		var route: BusRoute = chosen[number]
 		var result: LineRoute = results[number]
 		if result.stops.size() < 2:
+			printerr("Linie %s nach %s hat keine zwei Halte." % [route.line, route.destination])
 			continue
 		Timetable.plan_stops(result)
 		var usual: int = _BUSY_INTERVAL if busy[route.line] else _USUAL_INTERVAL
@@ -57,6 +78,42 @@ static func build(world: WorldData, index: WorldIndex) -> LineNetwork:
 		)
 		network.routes.append(result)
 	return network
+
+
+## Hin- und Rückweg jeder Linie. Von mehreren Fahrtvarianten bleibt die mit den meisten Halten.
+func _both_ways() -> Array[BusRoute]:
+	var variants: Dictionary[String, Array] = {}
+	for route: BusRoute in _world.bus_routes:
+		if route.stops.size() < 2 or route.destination.is_empty():
+			continue
+		var known: Array = variants.get_or_add(route.line, [])
+		known.append(route)
+	var result: Array[BusRoute] = []
+	for line: String in variants:
+		var routes: Array = variants[line]
+		routes.sort_custom(func(a: BusRoute, b: BusRoute) -> bool: return a.stops.size() > b.stops.size())
+		var there: BusRoute = routes[0]
+		for back: BusRoute in routes:
+			if _is_reverse(there, back) and _length(there) + _length(back) > _LEAST_LENGTH:
+				result.append_array([there, back])
+				break
+	return result
+
+
+## Ob [param back] dort beginnt, wo [param there] endet.
+func _is_reverse(there: BusRoute, back: BusRoute) -> bool:
+	var first: Vector3 = _world.bus_stops[back.stops[0]].position
+	return (
+		first.distance_to(_world.bus_stops[there.stops[-1]].position)
+		< first.distance_to(_world.bus_stops[there.stops[0]].position)
+	)
+
+
+func _length(route: BusRoute) -> float:
+	var total: float = 0.0
+	for number: int in route.segments:
+		total += _index.geometries[number].length()
+	return total
 
 
 func _build_route(route: BusRoute) -> LineRoute:

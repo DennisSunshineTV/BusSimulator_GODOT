@@ -44,6 +44,8 @@ var placed: PolygonIndex = PolygonIndex.new()
 var waters: PolygonIndex = PolygonIndex.new()
 
 var _buildings: Array[BuildingData]
+## Linien knapp innerhalb der Fahrbahnränder.
+var _rims: EdgeIndex = EdgeIndex.new()
 
 
 func plan(
@@ -72,6 +74,7 @@ func _index_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) 
 		var tag: Way = Way.PATH
 		if segment.is_drivable():
 			tag = Way.SERVICE if segment.road_class == WorldTypes.RoadClass.SERVICE else Way.STREET
+			_add_rims(geometry)
 		var last: int = geometry.points.size() - 1
 		for from: int in range(0, last, _ROAD_CHUNK):
 			var to: int = mini(from + _ROAD_CHUNK, last)
@@ -87,6 +90,11 @@ func _index_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) 
 			junction, _ROAD_GAP, _FENCE_CLEARANCE
 		):
 			roadsides.add(outline)
+
+
+func building_at(place: Vector2) -> BuildingData:
+	var number: int = houses.find(place)
+	return _buildings[houses.tags[number]] if number >= 0 else null
 
 
 ## Schneidet eine Fläche zu und nimmt die übrigen Stücke auf.
@@ -117,18 +125,40 @@ func _settle(site: YardSiteFinder.Site) -> void:
 
 ## Zieht Straßen, Brücken, Hausgärten und schon verplante Flächen samt einem Rand ab.
 func _fitted(outlines: Array[PackedVector2Array], margin: float = 0.0) -> Array[PackedVector2Array]:
-	var parts: Array[PackedVector2Array] = outlines
+	var parts: Array[PackedVector2Array] = outlines.duplicate()
+	var boxes: Array[Rect2] = []
 	var area: Rect2 = Rect2()
 	for outline: PackedVector2Array in outlines:
-		var bounds: Rect2 = RoadCorridors.bounds_of(outline)
-		area = area.merge(bounds) if area.has_area() else bounds
+		boxes.append(RoadCorridors.bounds_of(outline))
+		area = area.merge(boxes[-1]) if area.has_area() else boxes[-1]
 	for index: PolygonIndex in [roads, bridges, waters, placed] as Array[PolygonIndex]:
 		for number: int in index.near(area.grow(margin)):
-			parts = OutlineCutter.without_grown(parts, index.outlines[number], margin)
+			_cut_off(parts, boxes, index, number, margin)
 	for number: int in houses.near(area.grow(_HOUSE_GAP + margin)):
 		if _buildings[houses.tags[number]].kind in WorldTypes.DWELLINGS:
-			parts = OutlineCutter.without_grown(parts, houses.outlines[number], _HOUSE_GAP + margin)
+			_cut_off(parts, boxes, houses, number, _HOUSE_GAP + margin)
 	return parts
+
+
+## Zieht ein Vieleck nur von den Stücken ab, deren Umgebungsrechteck es berührt. In großen
+## Gewerbegebieten sind das wenige von Hunderten.
+static func _cut_off(
+	parts: Array[PackedVector2Array], boxes: Array[Rect2], index: PolygonIndex, number: int, margin: float
+) -> void:
+	# Spitze Ecken ragen beim Verbreitern weiter hinaus als der Rand.
+	const MITER: float = 2.1
+	var reach: Rect2 = index.bounds[number].grow(margin * MITER)
+	var hit: Array[PackedVector2Array] = []
+	for part: int in range(parts.size() - 1, -1, -1):
+		if boxes[part].intersects(reach, true):
+			hit.append(parts[part])
+			parts.remove_at(part)
+			boxes.remove_at(part)
+	if hit.is_empty():
+		return
+	for rest: PackedVector2Array in OutlineCutter.without_grown(hit, index.outlines[number], margin):
+		parts.append(rest)
+		boxes.append(RoadCorridors.bounds_of(rest))
 
 
 ## Schließt schmale Zwickel zwischen Hof und Straße. Dort stünde sonst ein Grassplitter mit
@@ -138,6 +168,9 @@ func _with_wedges(parts: Array[PackedVector2Array]) -> Array[PackedVector2Array]
 	const OVERLAP: float = 0.05
 	# Das größte Stück greift zuerst zu; die kleineren rechnen mit dem, was es schon hat.
 	var result: Array[PackedVector2Array] = OutlineCutter.without_crumbs(parts, _SMALLEST_AREA)
+	var boxes: Array[Rect2] = []
+	for part: PackedVector2Array in result:
+		boxes.append(RoadCorridors.bounds_of(part))
 	for number: int in result.size():
 		var part: PackedVector2Array = result[number]
 		# Freie Fläche rund um das Stück und davon alles, was von jedem Rand weit genug entfernt ist.
@@ -145,9 +178,10 @@ func _with_wedges(parts: Array[PackedVector2Array]) -> Array[PackedVector2Array]
 			Geometry2D.offset_polygon(part, RIM, Geometry2D.JOIN_MITER)
 		)
 		var core: Array[PackedVector2Array] = free
-		for other: PackedVector2Array in result:
-			free = OutlineCutter.without(free, other)
-			core = OutlineCutter.without_grown(core, other, _WEDGE)
+		for other: int in result.size():
+			if boxes[other].intersects(boxes[number].grow(RIM * 2.1 + _WEDGE * 2.1), true):
+				free = OutlineCutter.without(free, result[other])
+				core = OutlineCutter.without_grown(core, result[other], _WEDGE)
 		free = _fitted(free)
 		# Was der Kern beim Zurückwachsen nicht erreicht, ist schmal.
 		for wide: PackedVector2Array in _fitted(core, _WEDGE):
@@ -156,6 +190,7 @@ func _with_wedges(parts: Array[PackedVector2Array]) -> Array[PackedVector2Array]
 			for grown: PackedVector2Array in Geometry2D.offset_polygon(wedge, OVERLAP):
 				if not Geometry2D.intersect_polygons(grown, part).is_empty():
 					result[number] = OutlineCutter.joined(result[number], grown)
+		boxes[number] = RoadCorridors.bounds_of(result[number])
 	return result
 
 
@@ -175,7 +210,7 @@ func _store(site: YardSiteFinder.Site, outline: PackedVector2Array, least: float
 	if not Polygons.is_clockwise(tidy):
 		tidy.reverse()
 	var surface: float = Polygons.area(tidy)
-	if surface < least or surface < _SMALLEST_AREA and not _is_enclosed(tidy):
+	if surface < least or surface < _SMALLEST_AREA and (_lies_on_road(tidy) or not _is_enclosed(tidy)):
 		return
 	var yard: YardData = YardData.new()
 	yard.kind = site.kind
@@ -185,6 +220,26 @@ func _store(site: YardSiteFinder.Site, outline: PackedVector2Array, least: float
 	site.pieces.append(yards.size())
 	placed.add(tidy, yards.size())
 	yards.append(yard)
+
+
+## In engen Biegungen überschlägt sich der innere Fahrbahnrand; beim Abziehen bliebe dort ein Rest.
+func _lies_on_road(outline: PackedVector2Array) -> bool:
+	const REACH: float = 8.0
+	for edge: int in _rims.near(outline[0], REACH):
+		var place: Vector2 = _rims.starts[edge].lerp(_rims.ends[edge], 0.5)
+		if Polygons.contains(outline, _rims.ends[edge]) or Polygons.contains(outline, place):
+			return true
+	return false
+
+
+func _add_rims(geometry: RoadGeometry) -> void:
+	const SHARE: float = 0.92
+	for side: float in [-SHARE, SHARE] as Array[float]:
+		var before: Vector3 = geometry.points[0] + geometry.sides[0] * geometry.halves[0] * side
+		for index: int in range(1, geometry.points.size()):
+			var place: Vector3 = geometry.points[index] + geometry.sides[index] * geometry.halves[index] * side
+			_rims.add(Vector2(before.x, before.z), Vector2(place.x, place.z), index)
+			before = place
 
 
 ## Ob eine Fläche ringsum an Fahrbahnen, Höfe oder Gebäude grenzt.
@@ -212,15 +267,19 @@ func _with_entry(site: YardSiteFinder.Site) -> Array[PackedVector2Array]:
 	var best: float = _ENTRY_REACH
 	var from: Vector2 = Vector2.ZERO
 	var to: Vector2 = Vector2.ZERO
-	for number: int in roads.near(RoadCorridors.bounds_of(site.outline).grow(_ENTRY_REACH)):
+	var near: PackedInt32Array = roads.near(RoadCorridors.bounds_of(site.outline).grow(_ENTRY_REACH))
+	# Meist berührt eine Straße die Fläche schon; das zeigt der schnelle Schnitt.
+	for number: int in near:
+		if (roads.tags[number] != Way.PATH or is_foot) and not Geometry2D.intersect_polygons(
+			site.outline, roads.outlines[number]
+		).is_empty():
+			return result
+	for number: int in near:
 		if roads.tags[number] == Way.PATH and not is_foot:
 			continue
 		var pair: PackedVector2Array = Polygons.closest_points(site.outline, roads.outlines[number])
 		var distance: float = pair[0].distance_to(pair[1])
-		if (
-			distance < TOUCHING
-			or not Geometry2D.intersect_polygons(site.outline, roads.outlines[number]).is_empty()
-		):
+		if distance < TOUCHING:
 			return result
 		if distance < best and _is_open_way(pair[0], pair[1]):
 			best = distance

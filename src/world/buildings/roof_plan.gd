@@ -116,7 +116,9 @@ func _build_apse(arc: PackedVector2Array) -> void:
 	var depth: float = 0.0
 	for corner: Vector2 in arc:
 		depth = maxf(depth, corner.distance_to(tip))
-	_build_tent(arc, tip, minf(depth * _slope, wings[0].rise * 0.8))
+	# Ein freistehender Rundbau hat keinen Flügel, an den er sich anlehnt.
+	var highest: float = INF if wings.is_empty() else wings[0].rise * 0.8
+	_build_tent(arc, tip, minf(depth * _slope, highest))
 
 
 ## Flacher Kegel über einem runden Behälter.

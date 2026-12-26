@@ -76,7 +76,7 @@ func _inner_points() -> PackedVector2Array:
 
 
 func _try_point(points: PackedVector2Array, place: Vector2) -> void:
-	if not Geometry2D.is_point_in_polygon(place, _outline):
+	if not Polygons.contains(_outline, place):
 		return
 	for index: int in _outline.size():
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(

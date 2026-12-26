@@ -173,7 +173,7 @@ func _furnish_playground(outline: PackedVector2Array, id: int) -> void:
 static func _fits(
 	place: Vector2, room: float, outline: PackedVector2Array, taken: PackedVector3Array
 ) -> bool:
-	if not Geometry2D.is_point_in_polygon(place, outline):
+	if not Polygons.contains(outline, place):
 		return false
 	for other: Vector3 in taken:
 		if place.distance_to(Vector2(other.x, other.y)) < room + other.z:

@@ -21,7 +21,7 @@ func update_bounds() -> void:
 
 
 func contains(place: Vector2) -> bool:
-	return bounds.has_point(place) and Geometry2D.is_point_in_polygon(place, outline)
+	return bounds.has_point(place) and Polygons.contains(outline, place)
 
 
 ## Abstand zum Rand, innen negativ.

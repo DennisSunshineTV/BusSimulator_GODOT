@@ -10,17 +10,32 @@ extends RefCounted
 ## der Straßenpunkte oder dagegen. Auf Kreuzungen gibt es keine inneren Linien.
 enum Middle { CLOSED, FORWARD, BACKWARD, OPEN }
 
-const MOTORWAY_LANE: float = 3.75
-## Randstreifen links und Standstreifen rechts einer Autobahn.
-const MOTORWAY_STRIP: float = 1.0
-const MOTORWAY_SHOULDER: float = 2.5
+## Querschnitt einer Autobahn: Randstreifen links, Fahrstreifen und Standstreifen rechts.
+const MOTORWAY: Vector3 = Vector3(1.0, 3.75, 2.5)
+## Autobahnähnliche Bundesstraßen sind schmaler und haben rechts nur einen Randstreifen.
+const TRUNK: Vector3 = Vector3(0.35, 3.5, 0.5)
 ## So viel Platz bleibt mindestens zwischen einem Bus und dem Fahrbahnrand.
 const _EDGE_ROOM: float = 0.35
+## Straßen, deren engste Stelle schmalere Fahrstreifen ergäbe, haben keine Mittellinie.
+const _LEAST_LANE: float = 2.3
+
+
+## Ob es eine Bundesstraße mit getrennten Fahrbahnen ist, ausgebaut wie eine Autobahn.
+static func is_trunk(segment: RoadSegment) -> bool:
+	return segment.road_class == WorldTypes.RoadClass.MOTORWAY and segment.ref.begins_with("B ")
+
+
+## Linker Randstreifen (x), Breite eines Fahrstreifens (y) und rechter Rand (z) einer Autobahn oder
+## Bundesstraße.
+static func section_of(segment: RoadSegment) -> Vector3:
+	return TRUNK if is_trunk(segment) else MOTORWAY
 
 
 ## Ob eine Leitlinie die Fahrtrichtungen trennt.
 static func has_centre_line(segment: RoadSegment) -> bool:
-	return segment.road_class <= WorldTypes.RoadClass.MINOR and segment.lanes >= 2 and not segment.oneway
+	if segment.road_class > WorldTypes.RoadClass.MINOR or segment.lanes < 2 or segment.oneway:
+		return false
+	return segment.width >= _LEAST_LANE * 2.0 or middle_of(segment) != Middle.CLOSED
 
 
 static func middle_of(segment: RoadSegment) -> Middle:
@@ -34,7 +49,7 @@ static func middle_of(segment: RoadSegment) -> Middle:
 ## Übliche Breite eines Fahrstreifens.
 static func width_of(segment: RoadSegment) -> float:
 	if segment.road_class == WorldTypes.RoadClass.MOTORWAY:
-		return MOTORWAY_LANE
+		return section_of(segment).y
 	return segment.width / (segment.lanes if segment.oneway else maxi(segment.lanes, 2))
 
 
@@ -52,9 +67,8 @@ static func centers(segment: RoadSegment, half: float, is_forward: bool) -> Pack
 	var lane: float = width_of(segment)
 	var result: PackedFloat32Array = []
 	if segment.oneway:
-		var left: float = -half + (
-			MOTORWAY_STRIP if segment.road_class == WorldTypes.RoadClass.MOTORWAY else 0.0
-		)
+		var is_motorway: bool = segment.road_class == WorldTypes.RoadClass.MOTORWAY
+		var left: float = -half + (section_of(segment).x if is_motorway else 0.0)
 		for number: int in segment.lanes:
 			result.append(left + (number + 0.5) * lane)
 		return result

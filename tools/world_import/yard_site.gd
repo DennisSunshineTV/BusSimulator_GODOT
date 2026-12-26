@@ -30,7 +30,9 @@ var extent: Rect2
 var area: float = 0.0
 
 ## Bereiche, die nicht mehr frei sind.
-var _taken: Array[PackedVector2Array] = []
+var _taken: PolygonIndex = PolygonIndex.new()
+## Konvexe Hülle aller Teilstücke.
+var _hull: PackedVector2Array = []
 
 
 func _init(p_planner: YardPlanner, p_pieces: Array[YardData]) -> void:
@@ -85,6 +87,9 @@ func _add_rim(piece: YardData, edge: int) -> void:
 func _orient() -> void:
 	var least: float = INF
 	var best: Vector2 = axis
+	for piece: YardData in pieces:
+		_hull.append_array(piece.outline)
+	_hull = Geometry2D.convex_hull(_hull)
 	for rim: Rim in rims:
 		if rim.kind == YardData.Edge.SEAM or rim.length() < 1.0:
 			continue
@@ -98,10 +103,9 @@ func _orient() -> void:
 func turn_to(direction: Vector2) -> void:
 	axis = direction
 	across = -axis.orthogonal()
-	extent = Rect2(Vector2(pieces[0].outline[0].dot(axis), pieces[0].outline[0].dot(across)), Vector2.ZERO)
-	for piece: YardData in pieces:
-		for point: Vector2 in piece.outline:
-			extent = extent.expand(Vector2(point.dot(axis), point.dot(across)))
+	extent = Rect2(Vector2(_hull[0].dot(axis), _hull[0].dot(across)), Vector2.ZERO)
+	for point: Vector2 in _hull:
+		extent = extent.expand(Vector2(point.dot(axis), point.dot(across)))
 
 
 func to_world(local: Vector2) -> Vector2:
@@ -125,14 +129,11 @@ func contains(place: Vector2) -> bool:
 
 
 func take(outline: PackedVector2Array) -> void:
-	_taken.append(outline)
+	_taken.add(outline)
 
 
 func is_taken(place: Vector2) -> bool:
-	for other: PackedVector2Array in _taken:
-		if Geometry2D.is_point_in_polygon(place, other):
-			return true
-	return false
+	return _taken.has(place)
 
 
 ## Ob ein Bereich ganz auf der Fläche liegt und von nichts belegt ist.
@@ -154,8 +155,8 @@ func is_free(outline: PackedVector2Array) -> bool:
 		beyond += Polygons.area(part)
 	if beyond > TOLERANCE or is_near_building(outline, 0.0):
 		return false
-	for other: PackedVector2Array in _taken:
-		if not Geometry2D.intersect_polygons(outline, other).is_empty():
+	for number: int in _taken.near(bounds):
+		if not Geometry2D.intersect_polygons(outline, _taken.outlines[number]).is_empty():
 			return false
 	return true
 

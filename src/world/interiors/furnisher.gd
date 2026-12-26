@@ -2,9 +2,19 @@ class_name Furnisher
 extends RefCounted
 ## Richtet einen Raum nach der Art des Geschäfts ein.
 
+## Geschäfte, die in winzigen Räumen zur Bude mit Theke werden.
+const _WITH_COUNTER: Array[InteriorPlan.Kind] = [
+	InteriorPlan.Kind.MARKET, InteriorPlan.Kind.RETAIL, InteriorPlan.Kind.BAKERY, InteriorPlan.Kind.GASTRO,
+	InteriorPlan.Kind.CLOTHES,
+]
+
 
 static func furnish(canvas: InteriorCanvas, plan: InteriorPlan, style: RoomStyle) -> void:
 	var layout: RoomLayout = RoomLayout.new(plan)
+	if plan.kind in _WITH_COUNTER and BoothDesign.fits(plan):
+		BoothDesign.furnish(canvas, layout, plan, style)
+		_add_door_mat(canvas, plan)
+		return
 	match plan.kind:
 		InteriorPlan.Kind.MARKET:
 			MarketDesign.furnish(canvas, layout, plan, style)
@@ -24,6 +34,10 @@ static func furnish(canvas: InteriorCanvas, plan: InteriorPlan, style: RoomStyle
 			GatheringDesign.furnish_workshop(canvas, layout, plan, style)
 		InteriorPlan.Kind.HALL:
 			GatheringDesign.furnish_hall(canvas, layout, plan, style)
+		InteriorPlan.Kind.SHOWROOM:
+			ShowroomDesign.furnish(canvas, layout, plan, style)
+		InteriorPlan.Kind.GYM:
+			GatheringDesign.furnish_gym(canvas, layout, plan, style)
 		_:
 			ShopDesign.furnish_retail(canvas, layout, plan, style)
 	_add_door_mat(canvas, plan)

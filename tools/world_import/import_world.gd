@@ -7,7 +7,7 @@ const _SOURCE: String = "res://data/source"
 const _LATITUDE: float = 50.354
 const _LONGITUDE: float = 7.425
 ## Spielgebiet innerhalb des geladenen OSM-Ausschnitts (Meter um den Ursprung).
-const _AREA: Rect2 = Rect2(-4600.0, -2640.0, 9200.0, 5280.0)
+const _AREA: Rect2 = Rect2(-4600.0, -6640.0, 13320.0, 9280.0)
 const _GRID_STEP: float = 4.0
 
 var _started: int = Time.get_ticks_msec()
@@ -46,16 +46,19 @@ func _import(projection: GeoProjection, dem: GeoTiff) -> Error:
 	_shape_land(world)
 	_place_things(world)
 	_ground.store(world)
+	_step("Wege an Teichen abgesenkt: %d" % PathSettler.settle(world))
+	var cleared: Vector2i = EntranceClearer.clear(world)
+	_step("Vor Ladentüren: %d Stück Lagergut entfernt, %d Zäune geöffnet" % [cleared.x, cleared.y])
 	for segment: RoadSegment in world.roads:
 		for mark: StringName in segment.get_meta_list():
 			segment.remove_meta(mark)
 
 	DirAccess.make_dir_recursive_absolute(WorldData.PATH.get_base_dir())
-	var result: Error = ResourceSaver.save(world, WorldData.PATH, ResourceSaver.FLAG_COMPRESS)
-	_step("Gespeichert: %s" % error_string(result))
+	var result: Error = LineBuilder.save(world)
+	_step("Liniennetz: %s" % error_string(result))
 	if result == OK:
-		result = LineBuilder.save(world)
-		_step("Liniennetz: %s" % error_string(result))
+		result = ResourceSaver.save(world, WorldData.PATH, ResourceSaver.FLAG_COMPRESS)
+		_step("Gespeichert: %s" % error_string(result))
 	if result == OK:
 		result = MapBuilder.save(world, _extract, wide)
 		_step("Karte: %s" % error_string(result))
@@ -82,13 +85,17 @@ func _build_roads(world: WorldData, elevation: ElevationModel) -> void:
 	_step("Bodenraster %s" % _ground.raster.size)
 	_houses = BuildingCollector.new(_AREA)
 	_houses.collect(_areas, _ground)
+	_step("Musterhäuser: %d" % ShowHomes.plan(_extract, _houses, _ground))
+	var trades: TradePlanner = TradePlanner.new(_houses)
+	trades.plan(_extract, _areas, _AREA)
+	_step("Läden und Betriebe: %d, ohne Platz: %s" % [trades.count, ", ".join(trades.homeless)])
 	_network = RoadNetworkBuilder.new(_extract, _areas, elevation, _AREA)
 	_network.build()
 	RoadFitter.new(_houses, _ground).fit(_network.segments)
 	# Erst mit den Trichtern an engen Stellen stehen die Breiten fest, aus denen Kreuzungen werden.
-	JunctionBuilder.new(_network, _extract).build()
+	JunctionBuilder.new(_network, _extract, _houses).build()
 	TaperPlanner.plan(_network.segments)
-	var crossroads: JunctionBuilder = JunctionBuilder.new(_network, _extract)
+	var crossroads: JunctionBuilder = JunctionBuilder.new(_network, _extract, _houses)
 	crossroads.build()
 	_junctions = crossroads.junctions
 	TaperPlanner.settle(_network.segments)
@@ -104,6 +111,7 @@ func _build_roads(world: WorldData, elevation: ElevationModel) -> void:
 ## Gelände mit Höfen, Gewässern und Äckern.
 func _shape_land(world: WorldData) -> void:
 	_ground.grade_roads(world.roads, _junctions)
+	_step("Dämme und Einschnitte")
 	var basins: BasinPlanner = BasinPlanner.new(_ground)
 	basins.collect(_areas, _AREA, world.roads, world.buildings)
 	_yards = YardPlanner.new()
@@ -111,13 +119,15 @@ func _shape_land(world: WorldData) -> void:
 		for outline: PackedVector2Array in Polygons.offset(basin.outline, BasinPlanner.GAP):
 			_yards.waters.add(outline)
 	_yards.plan(_areas, world.buildings, world.roads, _junctions)
+	_step("Höfe: %d Flächen" % _yards.yards.size())
 	_designer = YardDesigner.new(_yards)
 	_designer.design_all()
+	_step("Höfe eingerichtet")
 	YardLeveler.new(_ground).level(_yards.yards + SportsPlanner.lawns(_areas), world.buildings)
 	_ground.mark_yards(_yards.yards)
 	_ground.clear_paths(world.roads)
 	world.yards = _yards.yards
-	_step("Höfe: %d Flächen" % world.yards.size())
+	_step("Höfe eingeebnet")
 	_ground.mark_buildings(world.buildings)
 	BasinDigger.new(_ground, basins.basins).dig()
 	world.basins = basins.basins
@@ -126,9 +136,10 @@ func _shape_land(world: WorldData) -> void:
 	StreamBuilder.new(_ground, world.roads, world.yards, world.buildings, world.basins).settle(
 		_features.streams(), _features.stream_tunnels
 	)
+	_ground.clear_roads(world.roads)
 	basins.mark()
 	_paths.settle_ramps(_ground)
-	_step("Gelände angepasst")
+	_step("Bäche und Gelände angepasst")
 	var fields: FieldPlanner = FieldPlanner.new(_ground)
 	fields.plan(world.roads, _features.streams())
 	world.fields = fields.codes
@@ -156,9 +167,6 @@ func _place_things(world: WorldData) -> void:
 	_features.open_roads(roadside)
 	world.linear_features = _features.lines
 	_step("Gegenstände: %d" % fixtures.places.size())
-	var trades: TradePlanner = TradePlanner.new(_houses)
-	trades.plan(_extract, _areas, _AREA)
-	_step("Läden und Betriebe: %d" % trades.count)
 	points.furnish_roads(world.roads)
 	SignPlanner.new(points, _extract).plan(world.roads, _junctions)
 	var closures: ClosurePlanner = ClosurePlanner.new()
@@ -166,8 +174,8 @@ func _place_things(world: WorldData) -> void:
 	points.points.append_array(closures.points)
 	world.points = points.points
 	_step("Sperren am Rand: %d, offene Straßenenden: %d" % [closures.points.size(), closures.open_ends])
-	var stops: StopCollector = StopCollector.new(_extract, _AREA, roadside, _ground)
-	stops.collect(world.roads)
+	var stops: StopCollector = StopCollector.new(_extract, _AREA, roadside, _ground, _houses)
+	stops.collect(world.roads, closures.closed)
 	world.bus_stops = stops.stops
 	world.bus_routes = stops.routes
 	_step("Objekte: %d Gebäude, %d Punkte, %d Haltestellen, %d Linienwege" % [

@@ -35,6 +35,46 @@ func trace(relation: OsmExtract.Relation, route: BusRoute) -> void:
 			_follow(route, _extract.positions[chain[index - 1]], _extract.positions[chain[index]])
 
 
+## Behält nur das längste Stück ohne Lücke: Manche Linie verlässt das Gebiet und kommt wieder.
+func keep_longest_run(route: BusRoute, closed: Dictionary[RoadSegment, bool]) -> void:
+	var best: Vector2i = Vector2i.ZERO
+	var most: float = 0.0
+	var from: int = 0
+	var length: float = 0.0
+	for number: int in route.segments.size():
+		var segment: RoadSegment = _segments[route.segments[number]]
+		if closed.has(segment):
+			from = number + 1
+			length = 0.0
+			continue
+		if number > from and _node(route, number - 1, true) != _node(route, number, false):
+			from = number
+			length = 0.0
+		length += segment.length()
+		if length > most:
+			most = length
+			best = Vector2i(from, number + 1)
+	route.segments = route.segments.slice(best.x, best.y)
+	route.forwards = route.forwards.slice(best.x, best.y)
+
+
+## Knoten am Anfang oder Ende eines Abschnitts in Fahrtrichtung.
+func _node(route: BusRoute, number: int, at_end: bool) -> int:
+	var segment: RoadSegment = _segments[route.segments[number]]
+	return segment.end_node if at_end == (route.forwards[number] == 1) else segment.start_node
+
+
+## Ob die Linie dicht an einer Haltestelle vorbeifährt.
+func passes(route: BusRoute, place: Vector2) -> bool:
+	const BESIDE: float = 10.0
+	for edge: int in _edges.near(place, BESIDE):
+		if _edges.owners[edge] in route.segments and Geometry2D.get_closest_point_to_segment(
+			place, _edges.starts[edge], _edges.ends[edge]
+		).distance_to(place) < BESIDE:
+			return true
+	return false
+
+
 func _follow(route: BusRoute, from: Vector2, to: Vector2) -> void:
 	const STEP: float = 6.0
 	var steps: int = maxi(1, ceili(from.distance_to(to) / STEP))

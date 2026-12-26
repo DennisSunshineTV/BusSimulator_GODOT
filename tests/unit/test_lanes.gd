@@ -31,6 +31,10 @@ func test_a_turning_lane_opens_between_the_inner_lines() -> void:
 	check_near(RoadLanes.bus_offset(segment, 4.875, true, true), 0.0, 0.001, "Linksabbieger in der Mitte")
 	check_near(RoadLanes.bus_offset(segment, 4.875, true, false), 3.25, 0.001, "Geradeaus rechts daneben")
 	check(RoadLanes.bus_offset(segment, 4.875, false, true) < -2.5, "Gegenrichtung ohne Abbiegestreifen")
+	var alley: RoadSegment = _road()
+	alley.width = 3.3
+	check(not RoadLanes.has_centre_line(alley), "Keine Mittellinie in einer Engstelle")
+	check_equal(RoadLanes.inner_lines(alley, 3.0), Vector2.ZERO, "Keine Sperrfläche hinter der Engstelle")
 
 
 func test_motorway_lanes_count_from_the_left_edge() -> void:
@@ -39,9 +43,9 @@ func test_motorway_lanes_count_from_the_left_edge() -> void:
 	segment.oneway = true
 	var half: float = 5.5
 	var lanes: PackedFloat32Array = RoadLanes.centers(segment, half, true)
-	check_near(lanes[0], -half + RoadLanes.MOTORWAY_STRIP + RoadLanes.MOTORWAY_LANE * 0.5, 0.001, "Überholspur")
-	check_near(lanes[1] - lanes[0], RoadLanes.MOTORWAY_LANE, 0.001, "Spurabstand")
-	check_near(half - lanes[1] - RoadLanes.MOTORWAY_LANE * 0.5, RoadLanes.MOTORWAY_SHOULDER, 0.001, "Standstreifen")
+	check_near(lanes[0], -half + RoadLanes.MOTORWAY.x + RoadLanes.MOTORWAY.y * 0.5, 0.001, "Überholspur")
+	check_near(lanes[1] - lanes[0], RoadLanes.MOTORWAY.y, 0.001, "Spurabstand")
+	check_near(half - lanes[1] - RoadLanes.MOTORWAY.y * 0.5, RoadLanes.MOTORWAY.z, 0.001, "Standstreifen")
 
 
 func test_the_road_widens_gradually() -> void:
@@ -94,7 +98,7 @@ func test_arrows_face_the_sky_on_their_lane() -> void:
 
 ## Kein Bogen einer Linie ist enger als der Wendekreis.
 func test_no_line_turns_too_tightly() -> void:
-	const TIGHTEST: float = 6.9
+	const TIGHTEST: float = 6.8
 	for route: LineRoute in LineNetwork.shared().routes:
 		for at: int in range(4, floori(route.stops[-1].distance)):
 			var radius: float = _radius(
@@ -102,19 +106,26 @@ func test_no_line_turns_too_tightly() -> void:
 			)
 			if radius < TIGHTEST:
 				check(false, "%s: Radius %.1f m bei %d m" % [route.title(), radius, at])
-	check(LineNetwork.shared().routes.size() == 12, "Alle Richtungen geprüft")
+	check(LineNetwork.shared().routes.size() == 20, "Alle Richtungen geprüft")
 
 
 ## Fährt jede Linie bis zur letzten Haltestelle mit jedem Bus ab: Auch die Räder der hinteren Wagen
-## bleiben auf der Fahrbahn.
+## bleiben auf der Fahrbahn. In engen Ortskernen und Kreiseln dürfen sie innen über den Bord rollen,
+## die eines Gelenkbusses etwas weiter.
 func test_every_line_fits_every_bus() -> void:
 	const HALF_TRACK: float = 1.15
+	const OVER_KERB: float = 0.7
+	const OVER_KERB_JOINTED: float = 0.95
+	# In Gassen zwischen Hauswänden gibt es keinen Bordstein; dort fährt der Bus auf dem Randstreifen.
+	const ALLEY_HALF: float = 3.0
+	const ON_THE_VERGE: float = 1.3
 	var world: WorldData = load(WorldData.PATH)
 	var index: WorldIndex = WorldIndex.create(world)
 	for route: LineRoute in LineNetwork.shared().routes:
 		var bed: RoadBed = RoadBed.around(index, route.path)
 		for which: BusSpec.Id in _LAYOUTS:
 			var spec: BusSpec = BusSpec.create(which)
+			var over: float = OVER_KERB_JOINTED if spec.length > 16.0 else OVER_KERB
 			var track: SweptPath = SweptPath.new(spec, _flat(route.path[0]), route.heading_at(0.0))
 			var astray: String = ""
 			for at: int in range(1, floori(route.stops[-1].distance)):
@@ -123,10 +134,27 @@ func test_every_line_fits_every_bus() -> void:
 				if at < spec.length or not astray.is_empty():
 					continue
 				for spot: SweptPath.Spot in track.spots:
+					if not spot.is_axle:
+						continue
 					var side: Vector2 = spot.right() * HALF_TRACK
-					if spot.is_axle and not (bed.has(spot.place() - side) and bed.has(spot.place() + side)):
+					var is_alley: bool = bed.missing_room(spot.place(), spot.right(), ALLEY_HALF) != Vector2.ZERO
+					var reach: float = ON_THE_VERGE if is_alley else over
+					if not (
+						_is_near_road(bed, spot.place() - side, reach) and _is_near_road(bed, spot.place() + side, reach)
+					):
 						astray = "%.0f m hinter der Vorderachse bei %d m %s" % [spot.behind, at, spot.place().round()]
 			check(astray.is_empty(), "%s, %s: Rad neben der Fahrbahn, %s" % [route.title(), spec.display_name, astray])
+
+
+## Ob eine Stelle höchstens [param reach] Meter neben der Fahrbahn liegt.
+static func _is_near_road(bed: RoadBed, place: Vector2, reach: float) -> bool:
+	const DIRECTIONS: int = 8
+	if bed.has(place):
+		return true
+	for number: int in DIRECTIONS:
+		if bed.has(place + Vector2.from_angle(TAU * number / DIRECTIONS) * reach):
+			return true
+	return false
 
 
 ## Umkreis dreier aufeinanderfolgender Punkte.

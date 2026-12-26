@@ -124,7 +124,7 @@ func _show_subject() -> void:
 		_target.text = "ab %s um %s Uhr" % [trip.route.stops[0].full_name(), trip.planned_text(0)]
 	else:
 		_heading.text = "Bus-Simulator"
-		_target.text = "Ochtendung – Bassenheim"
+		_target.text = "Ochtendung – Bassenheim – Mülheim-Kärlich"
 	_map.show_route(GameSession.route(), UiStyle.line_color(GameSession.route().line))
 	_fit_map()
 

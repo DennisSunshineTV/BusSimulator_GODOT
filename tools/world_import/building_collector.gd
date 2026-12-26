@@ -49,7 +49,7 @@ func collect(areas: Array[OsmExtract.Area], ground: GroundBuilder) -> void:
 	for area: OsmExtract.Area in areas:
 		if area.tag("building") in ["", "no", "ruins", "slurry_tank"]:
 			continue
-		var ring: PackedVector2Array = _simplify(area.outer)
+		var ring: PackedVector2Array = simplify(area.outer)
 		if ring.size() < 3 or not _bounds.has_point(ring[0]):
 			continue
 		var surface: float = _signed_area(ring)
@@ -69,8 +69,23 @@ func collect(areas: Array[OsmExtract.Area], ground: GroundBuilder) -> void:
 		building.levels = _levels_of(area, building)
 		building.roof = _roof_of(area, building.kind, absf(surface))
 		buildings.append(building)
+	index_walls()
+
+
+## Baut [member walls] neu auf.
+func index_walls() -> void:
+	walls = EdgeIndex.new()
+	for number: int in buildings.size():
+		var ring: PackedVector2Array = buildings[number].footprint
 		for index: int in ring.size():
-			walls.add(ring[index], ring[(index + 1) % ring.size()], buildings.size() - 1)
+			walls.add(ring[index], ring[(index + 1) % ring.size()], number)
+
+
+## Ersetzt ein Gebäude durch seine Teile. Die Nummern der übrigen bleiben; danach ist
+## [method index_walls] nötig.
+func replace(number: int, parts: Array[BuildingData]) -> void:
+	buildings[number] = parts[0]
+	buildings.append_array(parts.slice(1))
 
 
 ## Setzt die Bodenhöhen, sobald das Gelände endgültig ist.
@@ -98,16 +113,21 @@ func is_free(position: Vector2, distance: float) -> bool:
 
 
 func covers(position: Vector2) -> bool:
-	const LARGEST_WALL_DISTANCE: float = 60.0
+	return at(position) >= 0
+
+
+## Nummer des Gebäudes an einer Stelle oder −1.
+func at(position: Vector2) -> int:
+	const LARGEST_WALL_DISTANCE: float = 65.0
 	var tested: Dictionary[int, bool] = {}
 	for edge: int in walls.near(position, LARGEST_WALL_DISTANCE):
 		var owner: int = walls.owners[edge]
 		if tested.has(owner):
 			continue
 		tested[owner] = true
-		if Geometry2D.is_point_in_polygon(position, buildings[owner].footprint):
-			return true
-	return false
+		if Polygons.contains(buildings[owner].footprint, position):
+			return owner
+	return -1
 
 
 ## Geländehöhen entlang der Außenwände, aufsteigend.
@@ -176,7 +196,7 @@ static func _roof_of(
 
 
 ## Entfernt doppelte und auf einer Geraden liegende Eckpunkte.
-static func _simplify(ring: PackedVector2Array) -> PackedVector2Array:
+static func simplify(ring: PackedVector2Array) -> PackedVector2Array:
 	var result: PackedVector2Array = []
 	var count: int = ring.size()
 	for index: int in count:

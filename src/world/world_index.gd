@@ -292,6 +292,6 @@ func buildings_in(box: Rect2) -> Array[BuildingData]:
 func is_inside_building(place: Vector2) -> bool:
 	const SPECK: float = 0.01
 	for building: BuildingData in buildings_in(Rect2(place, Vector2.ZERO).grow(SPECK)):
-		if Geometry2D.is_point_in_polygon(place, building.footprint):
+		if Polygons.contains(building.footprint, place):
 			return true
 	return false

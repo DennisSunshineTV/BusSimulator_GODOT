@@ -1,6 +1,6 @@
 class_name GameWorld
 extends GameScene
-## Die Spielwelt Ochtendung – Bassenheim.
+## Die Spielwelt rund um Ochtendung, Bassenheim und Mülheim-Kärlich.
 
 ## Sichtweite, auf die die Ladeentfernungen der Ebenen ausgelegt sind.
 const _REFERENCE_VIEW: float = 4000.0

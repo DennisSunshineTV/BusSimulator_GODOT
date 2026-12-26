@@ -52,7 +52,7 @@ func _park_on_plots(spots: Array[CarSpot], tile: Vector2i) -> void:
 			var level: GroundLevel = ground
 			var decks: Array[PavingDeck] = []
 			for patch: Plot.Patch in plot.patches:
-				if Geometry2D.is_point_in_polygon(car.place, patch.corners):
+				if Polygons.contains(patch.corners, car.place):
 					decks.append(PavingDeck.create(patch, ground))
 			spots.append(CarSpot.on_ground(
 				car.place, car.heading, car.look,

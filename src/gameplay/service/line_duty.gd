@@ -46,7 +46,8 @@ func begin(p_trip: Trip) -> void:
 		Atmosphere.hours = fposmod(trip.departure - LEAD_MINUTES, 1440.0) / 60.0
 	if _stock == null:
 		_stock = PeopleStock.new(Atmosphere.temperature(), Atmosphere.day * 97 + trip.departure)
-	var demand: Demand = Demand.create(trip, _bus.spec.seats, Atmosphere.weather)
+	var places: int = CabinMap.create(_bus.spec).places.size()
+	var demand: Demand = Demand.create(trip, _bus.spec.seats, places, Atmosphere.weather)
 	service = LineService.create(trip, _bus, demand)
 	service.notice.connect(notice.emit)
 	service.finished.connect(finished.emit)

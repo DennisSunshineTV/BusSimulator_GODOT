@@ -16,13 +16,17 @@ const _FULL_KERB_WIDTH: float = 1.0
 ## Ab dieser Stelle liegen die Profilpunkte des Gehwegs flach.
 const _FIRST_FLAT: int = 4
 const _CROSSFALL: float = 0.02
+## Straßen, die um mindestens x und höchstens y Meter tiefer liegen, führen unten hindurch.
+const _PASSAGE: Vector2 = Vector2(1.5, 9.0)
 
 var _world: WorldData
+var _index: WorldIndex
 var _target: RoadSurfaces
 
 
-func _init(world: WorldData, target: RoadSurfaces) -> void:
+func _init(world: WorldData, index: WorldIndex, target: RoadSurfaces) -> void:
 	_world = world
+	_index = index
 	_target = target
 
 
@@ -45,6 +49,7 @@ static func walk_height(sidewalk: float, kerb: float, lateral: float) -> float:
 func add(edge: RoadEdge) -> void:
 	if edge.line.size() < 2:
 		return
+	_refine_beside_bridges(edge)
 	if edge.has_sidewalk():
 		_add_walk(edge)
 	else:
@@ -55,10 +60,8 @@ func add(edge: RoadEdge) -> void:
 func _add_verge(edge: RoadEdge) -> void:
 	var profiles: Array[PackedVector2Array] = []
 	for index: int in edge.line.size():
-		profiles.append(PackedVector2Array([
-			Vector2(-0.06, -0.012), Vector2(edge.verge * 0.4, -0.1),
-			Vector2(edge.verge, _foot_height(edge, index, edge.verge, -0.75))
-		]))
+		var foot: Vector2 = _foot_of(edge, index, 0.0, edge.verge, -0.75)
+		profiles.append(PackedVector2Array([Vector2(-0.06, -0.012), Vector2(foot.x * 0.4, -0.1), foot]))
 	_add_strip(edge, profiles, 0, RoadSurfaces.Part.VERGE, [_gravel(1.0), _gravel(0.3)])
 	_add_strip(edge, profiles, 1, RoadSurfaces.Part.VERGE, [_gravel(0.3), _gravel(0.0)])
 
@@ -83,7 +86,7 @@ func _add_walk(edge: RoadEdge) -> void:
 			Vector2(0.0, maxf(kerb - _BEVEL, 0.0)), Vector2(_BEVEL, kerb), Vector2(RoadEdge.KERB_WIDTH, kerb),
 			Vector2(paving_end, walk_height(sidewalk, edge.kerbs[index], paving_end)),
 			Vector2(outer, edge_height),
-			Vector2(outer + BANK, _foot_height(edge, index, outer + BANK, -0.55))
+			_foot_of(edge, index, outer, BANK, -0.55)
 		]))
 	if edge.character.gutter != StreetCharacter.Gutter.NONE:
 		_add_stones(edge, profiles, 0, edge.character.gutter as Stone, 0.0)
@@ -96,6 +99,50 @@ func _add_walk(edge: RoadEdge) -> void:
 	_add_strip(edge, profiles, 7, RoadSurfaces.Part.VERGE, [_gravel(0.0), _gravel(0.0)])
 	if edge.is_platform:
 		_add_guidance(edge)
+
+
+## Neben einer Unterführung stehen die Querschnitte dicht. Sonst spannte sich die Böschung vom Ende
+## der Brücke schräg über die Straße darunter.
+func _refine_beside_bridges(edge: RoadEdge) -> void:
+	const SPACING: float = 0.5
+	const PROBES: int = 4
+	for step: int in range(edge.line.size() - 2, -1, -1):
+		var width: float = RoadEdge.outer_width(edge.sidewalks[step]) + edge.verge if edge.has_sidewalk() else edge.verge
+		if minf(_foot_height(edge, step, width, 0.0), _foot_height(edge, step + 1, width, 0.0)) > -_PASSAGE.x:
+			continue
+		for probe: int in PROBES + 1:
+			var share: float = probe / float(PROBES)
+			var inner: Vector3 = edge.line[step].lerp(edge.line[step + 1], share)
+			var out: Vector3 = edge.outward[step].lerp(edge.outward[step + 1], share)
+			if _has_road_below(inner) or _has_road_below(inner + out * width):
+				edge.refine(step, SPACING)
+				break
+
+
+## Ob unter einer Stelle oder dicht neben ihr eine tiefer liegende Straße hindurchführt.
+func _has_road_below(place: Vector3) -> bool:
+	const CLEARANCE: float = 0.6
+	var middle: float = (_PASSAGE.x + _PASSAGE.y) * 0.5
+	return _index.lane_at(place + Vector3.DOWN * middle, null, middle - _PASSAGE.x, CLEARANCE) != null
+
+
+## Fuß der Böschung, die [param from] Meter neben der Fahrbahn beginnt und [param width] breit ist.
+## Neben einer tiefer liegenden Straße endet sie vorher und fällt steil ab wie eine Stützmauer.
+func _foot_of(edge: RoadEdge, index: int, from: float, width: float, usual: float) -> Vector2:
+	const STEP: float = 0.2
+	const LEAST: float = 0.1
+	var height: float = _foot_height(edge, index, from + width, usual)
+	if height > -_PASSAGE.x:
+		return Vector2(from + width, height)
+	var reach: float = LEAST
+	while reach < width:
+		if _has_road_below(edge.at(index, from + reach, 0.0)):
+			# Schon am Anfang über der unteren Straße: Dort hängt nur die Kante über.
+			return Vector2(from + LEAST, usual) if reach <= LEAST else Vector2(
+				from + reach - STEP * 0.5, _foot_height(edge, index, from + reach - STEP * 0.5, usual)
+			)
+		reach += STEP
+	return Vector2(from + width, height)
 
 
 ## Liegt das Gelände tiefer als das Bankett, reicht die Böschung bis dorthin; sonst klaffte

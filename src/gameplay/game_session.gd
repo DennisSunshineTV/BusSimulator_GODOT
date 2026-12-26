@@ -60,12 +60,25 @@ static func current_start() -> StartPoint:
 ## Startpunkt, in dessen Namen [param words] vorkommt, auf Wunsch in Richtung
 ## [param destination]; sonst [code]null[/code]. Umlaute dürfen als „ae“, „oe“, „ue“ geschrieben sein.
 static func find_start(words: String, destination: String = "") -> StartPoint:
+	if not destination.is_empty():
+		return _find_toward(words, destination)
 	for point: StartPoint in start_points():
-		if (
-			_spelled_out(words) in _spelled_out(point.title())
-			and (destination.is_empty() or point.route.destination.containsn(destination))
-		):
+		if _spelled_out(words) in _spelled_out(point.title()):
 			return point
+	return null
+
+
+## An vielen Haltestellen fahren mehrere Linien ab; hier zählt jede.
+static func _find_toward(words: String, destination: String) -> StartPoint:
+	for candidate: LineRoute in LineNetwork.shared().routes:
+		if not candidate.destination.containsn(destination):
+			continue
+		for index: int in candidate.stops.size() - 1:
+			if _spelled_out(words) in _spelled_out(candidate.stops[index].full_name()):
+				var point: StartPoint = StartPoint.new()
+				point.stop = candidate.stops[index]
+				point.route = candidate
+				return point
 	return null
 
 

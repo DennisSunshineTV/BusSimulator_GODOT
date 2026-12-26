@@ -69,7 +69,7 @@ func _plant_all(tile: Vector2i, parts: int, on_banks: bool) -> Dictionary[Vector
 			)
 			plan.add_at(plant.species, plant.place, ground, plant.size)
 	for point: WorldPoint in WorldIndex.items(_index.points, tile):
-		if point.kind == WorldTypes.PointKind.TREE:
+		if point.kind == WorldTypes.PointKind.TREE and not _is_on_lane(Vector2(point.position.x, point.position.z)):
 			var choice: float = random.randf()
 			var species: TreeSpecies.Id = TreeSpecies.Id.LINDEN
 			if choice > 0.6:
@@ -227,7 +227,7 @@ func _plant_open_land(plan: Plan) -> void:
 			var size: float = random.randf_range(0.75, 1.2)
 			match _world.ground_at(at):
 				WorldTypes.Ground.LAWN:
-					if choice < 0.34 and not plan.is_in_garden(at):
+					if choice < 0.34 and not plan.is_in_garden(at) and not _is_on_lane(at):
 						_plant_garden(plan, at, choice, size)
 				WorldTypes.Ground.MEADOW:
 					if choice < 0.02 and _is_clear(at, 9.0):
@@ -267,7 +267,9 @@ func _plant_line(plan: Plan, line: LinearFeature, step: int) -> void:
 	var side: Vector2 = (b - a).orthogonal().normalized()
 	if line.kind == WorldTypes.LineKind.HEDGE and not _index.is_trimmed(line):
 		for number: int in int(length / 0.7):
-			plan.add(TreeSpecies.Id.BUSH, a.lerp(b, number * 0.7 / length), 0.72)
+			var spot: Vector2 = a.lerp(b, number * 0.7 / length)
+			if not _is_on_lane(spot):
+				plan.add(TreeSpecies.Id.BUSH, spot, 0.72)
 	elif line.kind == WorldTypes.LineKind.STREAM:
 		for number: int in int(length / _STREAM_SPACING + random.randf()):
 			var out: float = random.randf_range(2.4, 5.0) * (1.0 if random.randf() < 0.5 else -1.0)
@@ -298,6 +300,13 @@ func _plant_shore(plan: Plan, pond: BasinData, tile: Vector2i) -> void:
 			plan.add(TreeSpecies.Id.BUSH, at, size * 1.4)
 		else:
 			plan.add(TreeSpecies.Id.BIRCH if choice > 0.47 else TreeSpecies.Id.BEECH, at, size * 0.6)
+
+
+## Das Raster von [method WorldData.is_occupied] ist gröber als die Fahrbahnränder.
+func _is_on_lane(at: Vector2) -> bool:
+	const REACH: float = 8.0
+	var spot: RoadSpot = _index.road_spot(at, REACH)
+	return spot != null and absf(spot.offset) < spot.half() + 0.3
 
 
 func _is_clear(at: Vector2, distance: float) -> bool:

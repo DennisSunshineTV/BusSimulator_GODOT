@@ -7,12 +7,19 @@ const _USUAL: float = 2.3
 const _MOST_AT_STOP: int = 14
 ## Anteil der Fahrgäste, die über die letzte Haltestelle hinausfahren.
 const _BEYOND_SHARE: float = 0.35
+## So viele Halte fährt höchstens jemand mit; sonst füllten sich lange Linien immer weiter.
+const _LONGEST_RIDE: int = 12
 
 var riders: Array[Rider] = []
 
 
-## Dieselbe Fahrt hat immer dieselben Fahrgäste.
-static func create(trip: Trip, seats: int, weather: Weather) -> Demand:
+## Dieselbe Fahrt hat immer dieselben Fahrgäste. An jedem Halt warten höchstens so viele, wie im Bus
+## mit [param places] Sitz- und Stehplätzen noch unterkommen.
+static func create(trip: Trip, seats: int, places: int, weather: Weather) -> Demand:
+	# Am Gang sitzt niemand, der den am Fenster beim Aussteigen aufhielte; so bleiben Sitze frei.
+	const SEATS_FILLED: float = 0.52
+	const STANDING_FILLED: float = 0.9
+	var most: int = floori(mini(seats, places) * SEATS_FILLED + maxi(places - seats, 0) * STANDING_FILLED)
 	var demand: Demand = Demand.new()
 	var random: RandomNumberGenerator = RandomNumberGenerator.new()
 	random.seed = hash("%s %d" % [trip.route.title(), trip.departure])
@@ -26,7 +33,8 @@ static func create(trip: Trip, seats: int, weather: Weather) -> Demand:
 		demand._add(random, Rider.ABOARD, _pick_goal(random, 0, last))
 	for index: int in last:
 		var usual: float = _USUAL * level * _weight(stops[index], index)
-		var count: int = clampi(_poisson(random, usual), 0, _MOST_AT_STOP)
+		var room: int = most - demand._aboard_after(index)
+		var count: int = clampi(_poisson(random, usual), 0, clampi(room, 0, _MOST_AT_STOP))
 		for _number: int in count:
 			demand._add(random, index, _pick_goal(random, index + 1, last))
 	return demand
@@ -47,10 +55,17 @@ func _add(random: RandomNumberGenerator, from: int, to: int) -> void:
 	riders.append(rider)
 
 
+## Wer nach dem Halt [param stop] noch im Bus sitzt, ohne die dort Zugestiegenen.
+func _aboard_after(stop: int) -> int:
+	return riders.filter(
+		func(rider: Rider) -> bool: return rider.to > stop or rider.to == Rider.BEYOND
+	).size()
+
+
 static func _pick_goal(random: RandomNumberGenerator, first: int, last: int) -> int:
-	if random.randf() < _BEYOND_SHARE:
+	if last - first < _LONGEST_RIDE and random.randf() < _BEYOND_SHARE:
 		return Rider.BEYOND
-	return random.randi_range(first, last)
+	return random.randi_range(first, mini(last, first + _LONGEST_RIDE - 1))
 
 
 ## Erste Haltestellen und Ortsmitten sind besser besucht als Halte vor dem Ort.

@@ -111,7 +111,7 @@ static func _with_corners(
 			var corner: Vector2 = hit if hit != null else a
 			if (
 				maxf(corner.distance_to(a), corner.distance_to(b)) < reach * LONGEST
-				and Geometry2D.is_point_in_polygon(corner.lerp((a + b) * 0.5, INWARD), source)
+				and Polygons.contains(source, corner.lerp((a + b) * 0.5, INWARD))
 			):
 				result.append(corner)
 		result.append(b)

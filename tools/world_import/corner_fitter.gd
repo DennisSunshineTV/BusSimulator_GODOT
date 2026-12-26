@@ -4,8 +4,9 @@ extends RefCounted
 
 const _MAX_TANGENT: float = 12.0
 const _MAX_TRIM: float = 32.0
-## Kleinster Bordsteinradius, wo eine Buslinie abbiegen kann.
-const _BUS_RADIUS: float = 8.0
+## Bordsteinradien, wo eine Buslinie abbiegen kann: der größte, für den vor den Häusern Platz ist.
+const _BUS_RADII: Array[float] = [12.0, 10.0, 8.0]
+const _MAX_BUS_TANGENT: float = 16.0
 ## Winkel zwischen zwei Punkten einer Rundung.
 const _ARC_STEP: float = deg_to_rad(11.0)
 const FILLET_STEPS: int = 6
@@ -15,8 +16,9 @@ const _STRAIGHT_ANGLE: float = deg_to_rad(165.0)
 
 
 ## Kürzt beide Arme bis hinter die Ausrundung zwischen linker Kante von
-## [param arm] und rechter Kante von [param next]; liefert die Tangentenlänge.
-static func fit(arm: JunctionArm, next: JunctionArm) -> float:
+## [param arm] und rechter Kante von [param next]; liefert die Tangentenlänge. [param is_free] sagt,
+## ob an einer Stelle neben der Kreuzungsmitte Platz für den Bordstein ist.
+static func fit(arm: JunctionArm, next: JunctionArm, is_free: Callable) -> float:
 	var angle: float = _angle_between(arm, next)
 	if _is_outside(angle):
 		# Außenseite eines Knicks: Sie wird ausgerundet, ohne die Arme weiter zu kürzen.
@@ -30,9 +32,17 @@ static func fit(arm: JunctionArm, next: JunctionArm) -> float:
 		return 0.0
 	var corner: Vector2 = hit
 	var radius: float = minf(_corner_radius(arm.segment), _corner_radius(next.segment))
+	var longest: float = _MAX_TANGENT
 	if arm.segment.has_meta(&"bus") and next.segment.has_meta(&"bus"):
-		radius = maxf(radius, _BUS_RADIUS)
-	var tangent: float = minf(radius / tan(angle * 0.5), _MAX_TANGENT)
+		var bisector: Vector2 = (arm.direction + next.direction).normalized()
+		for wide: float in _BUS_RADII:
+			longest = _MAX_BUS_TANGENT if wide > _BUS_RADII[-1] else _MAX_TANGENT
+			var used: float = minf(wide, longest * tan(angle * 0.5))
+			radius = maxf(radius, wide)
+			if is_free.call(corner + bisector * used * (1.0 / sin(angle * 0.5) - 1.0)):
+				break
+			radius = minf(radius, _BUS_RADII[-1])
+	var tangent: float = minf(radius / tan(angle * 0.5), longest)
 	var own: float = maxf(tangent, _length_for_walks(arm.sidewalk_left, next.sidewalk_right, angle))
 	var other: float = maxf(tangent, _length_for_walks(next.sidewalk_right, arm.sidewalk_left, angle))
 	arm.trim = clampf((corner - from).dot(arm.direction) + own, arm.trim, _MAX_TRIM)
@@ -94,6 +104,27 @@ static func _rounding(arm: JunctionArm, next: JunctionArm, tangent: float) -> Pa
 	return points
 
 
+## Übergang ohne Ecke: Er verlässt die eine Kante in ihrer Richtung und kommt in der der anderen an,
+## etwa wo eine Haltebucht in die Straße mündet. Die Zwischenpunkte lassen den Rand der Steigung
+## der durchgehenden Straße folgen.
+static func _run_over(from: Vector2, to: Vector2, arm: JunctionArm, next: JunctionArm) -> PackedVector2Array:
+	const LEAST_AHEAD: float = 0.5
+	var points: PackedVector2Array = []
+	var length: float = from.distance_to(to)
+	var parts: int = ceili(length / _STRAIGHT_STEP)
+	var along: Vector2 = from.direction_to(to)
+	var is_smooth: bool = along.dot(-arm.outward) > LEAST_AHEAD and along.dot(next.outward) > LEAST_AHEAD
+	for part: int in range(1, parts):
+		var share: float = part / float(parts)
+		if is_smooth:
+			points.append(from.bezier_interpolate(
+				from - arm.outward * length / 3.0, to - next.outward * length / 3.0, to, share
+			))
+		else:
+			points.append(from.lerp(to, share))
+	return points
+
+
 ## Kreisbogen, der beide Schenkel [param reach] Meter neben ihrem Schnittpunkt berührt.
 static func _arc(corner: Vector2, along: Vector2, next_along: Vector2, reach: float) -> PackedVector2Array:
 	const LEAST_STEPS: int = 3
@@ -131,12 +162,10 @@ static func curve(arm: JunctionArm, next: JunctionArm, tangent: float) -> Packed
 	var flat: PackedVector2Array = [from]
 	if tangent > 0.0:
 		flat.append_array(_rounding(arm, next, tangent))
-	else:
-		# Zwischenpunkte, damit der Rand der Steigung der durchgehenden Straße folgen kann.
-		var parts: int = ceili(from.distance_to(to) / _STRAIGHT_STEP)
-		for part: int in range(1, parts):
-			flat.append(from.lerp(to, part / float(parts)))
+	if flat.size() < 2:
+		flat.append_array(_run_over(from, to, arm, next))
 	flat.append(to)
+	drop_reversals(flat)
 
 	var total: float = 0.0
 	for index: int in range(1, flat.size()):
@@ -158,6 +187,20 @@ static func curve(arm: JunctionArm, next: JunctionArm, tangent: float) -> Packed
 		)
 		line.append(Vector3(flat[index].x, height, flat[index].y))
 	return line
+
+
+## In engen Ecken beginnt die Rundung manchmal ein Stück hinter der Kante; die Kurve liefe dort
+## kurz zurück.
+static func drop_reversals(line: PackedVector2Array) -> void:
+	var index: int = 1
+	while index < line.size() - 1:
+		var before: Vector2 = line[index] - line[index - 1]
+		var after: Vector2 = line[index + 1] - line[index]
+		if before.dot(after) < 0.0:
+			line.remove_at(index)
+			index = maxi(index - 1, 1)
+		else:
+			index += 1
 
 
 ## Gehwege an einer Ecke. Liegt in einer spitzen Ecke gleich die nächste Kreuzung, passt dort keiner

@@ -55,6 +55,7 @@ func _init(extract: OsmExtract, world: WorldData) -> void:
 		if course._ends_at_edge:
 			course.end = _gate_at(course.points[-1], course.segment.road_class)
 			_swing(course, course.end, course.points.size() - 1, -1)
+	_serve_idle_gates()
 
 
 ## Tore sind Straßenenden am Rand, an denen in der Spielwelt nichts mehr anschließt.
@@ -79,6 +80,36 @@ func _gate_at(place: Vector2, road_class: WorldTypes.RoadClass) -> Gate:
 			nearest = away
 			best = gate
 	return best
+
+
+## Laufen am Rand mehrere Straßen zusammen, setzt der Weg im Umland nur an einer davon an. Die
+## übrigen erhalten ein eigenes Stück bis zu ihm.
+func _serve_idle_gates() -> void:
+	const TOUCHING: float = 0.5
+	for gate: Gate in _gates:
+		if gate.road_class > WorldTypes.RoadClass.MAIN:
+			continue
+		var place: Vector2 = Vector2(gate.place.x, gate.place.z)
+		var nearest: float = _GATE_REACH
+		var joined: Course = null
+		var target: Vector2 = Vector2.ZERO
+		for course: Course in courses:
+			for index: int in range(1, course.points.size()):
+				var foot: Vector2 = Geometry2D.get_closest_point_to_segment(
+					place, course.points[index - 1], course.points[index]
+				)
+				if foot.distance_to(place) < nearest:
+					nearest = foot.distance_to(place)
+					joined = course
+					target = foot
+		if joined == null or nearest < TOUCHING:
+			continue
+		var link: Course = Course.new()
+		link.segment = joined.segment
+		link.points = [place, target]
+		link.bridges = [0, 0]
+		link.start = gate
+		courses.append(link)
 
 
 ## Verbindet Wege, die ohne Abzweig ineinander übergehen und gleich aussehen.

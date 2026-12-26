@@ -97,6 +97,21 @@ static func plane_of(corners: PackedVector3Array) -> Plane:
 	return Plane(normal if normal.y > 0.0 else -normal, middle)
 
 
+## Ob eine Stelle im Umriss liegt. [method Geometry2D.is_point_in_polygon] irrt sich weit weg vom
+## Ursprung und an großen Flächen bei etwa jeder hundertsten Stelle.
+static func contains(outline: PackedVector2Array, place: Vector2) -> bool:
+	var result: bool = false
+	if outline.is_empty():
+		return result
+	var a: Vector2 = outline[-1]
+	for b: Vector2 in outline:
+		if (a.y > place.y) != (b.y > place.y):
+			if place.x < (b.x - a.x) * (place.y - a.y) / (b.y - a.y) + a.x:
+				result = not result
+		a = b
+	return result
+
+
 ## Abstand zweier achsparalleler Rechtecke; 0, wenn sie sich berühren.
 static func box_gap(a: Rect2, b: Rect2) -> float:
 	var x: float = maxf(maxf(a.position.x - b.end.x, b.position.x - a.end.x), 0.0)

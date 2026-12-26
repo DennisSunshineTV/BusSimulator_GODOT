@@ -74,7 +74,7 @@ func height_at(place: Vector3) -> float:
 				var junction: RoadJunction = _junctions[number]
 				if absf(junction.center.y - place.y) > _SAME_LEVEL:
 					continue
-				if Geometry2D.is_point_in_polygon(flat, _outlines[number]):
+				if Polygons.contains(_outlines[number], flat):
 					return junction.height_at(flat, junction.center.y)
 				for corner: CornerWalk in _corners[number]:
 					height = _corner_height_at(corner, flat)

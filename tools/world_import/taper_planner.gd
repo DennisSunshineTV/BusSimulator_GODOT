@@ -50,9 +50,6 @@ const _LEAST_LOCAL_ROOM: float = 4.0
 const _LONGEST_ISLAND: float = 80.0
 const _ISLAND_LANE: float = 4.5
 const _ISLAND_LANE_FOR_BUSES: float = 5.5
-## So weit links der Achse beginnt die Fahrbahn einer Autobahn: In OpenStreetMap verläuft die Achse
-## zwischen den beiden durchgehenden Fahrstreifen.
-const _MOTORWAY_LEFT: float = RoadLanes.MOTORWAY_LANE + RoadLanes.MOTORWAY_STRIP
 
 var _ends: Dictionary[int, Array] = {}
 
@@ -201,22 +198,28 @@ func _align_motorways(segments: Array[RoadSegment]) -> void:
 			axis.append(_flat(point))
 		for end: End in _ends[node]:
 			if end.segment.road_class == WorldTypes.RoadClass.LINK and end.segment.oneway:
-				_attach_ramp(end, axis, out.segment.width_at_end(false))
+				_attach_ramp(end, axis, out.segment)
 	for segment: RoadSegment in segments:
 		if segment.road_class == WorldTypes.RoadClass.MOTORWAY:
 			var amounts: PackedFloat32Array = segment.halves()
 			for index: int in amounts.size():
-				amounts[index] -= _MOTORWAY_LEFT
+				amounts[index] -= _left_of(segment)
 			_move_right(segment, amounts)
+
+
+## So weit links der Achse beginnt die Fahrbahn einer Autobahn: In OpenStreetMap verläuft die Achse
+## zwischen den beiden durchgehenden Fahrstreifen.
+static func _left_of(segment: RoadSegment) -> float:
+	var section: Vector3 = RoadLanes.section_of(segment)
+	return section.x + section.y
 
 
 ## Rückt das Ende einer Auffahrt so weit nach rechts, dass sie in der Mitte des äußeren
 ## Fahrstreifens ankommt.
-static func _attach_ramp(end: End, axis: PackedVector2Array, width: float) -> void:
+static func _attach_ramp(end: End, axis: PackedVector2Array, road: RoadSegment) -> void:
 	const PASSES: int = 6
-	var outer: float = (
-		width - _MOTORWAY_LEFT - RoadLanes.MOTORWAY_SHOULDER - RoadLanes.MOTORWAY_LANE * 0.5
-	)
+	var section: Vector3 = RoadLanes.section_of(road)
+	var outer: float = road.width_at_end(false) - _left_of(road) - section.z - section.y * 0.5
 	var count: int = end.segment.points.size()
 	var amounts: PackedFloat32Array = []
 	amounts.resize(count)

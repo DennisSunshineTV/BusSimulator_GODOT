@@ -92,7 +92,7 @@ static func furnish_workshop(canvas: InteriorCanvas, layout: RoomLayout, plan: I
 				var look: int = canvas.random.randi() & 0xFFFF
 				WorkGear.car(canvas, place, look, CarLibrary.paint_of(look))
 				canvas.obstruct(place, Vector3(0.0, 0.7, 0.0), Vector3(1.8, 1.4, 4.1))
-		"KFZ-Werkstatt", "Reifenservice", "Autohaus":
+		"KFZ-Werkstatt", "Reifenservice", "Prüfstelle":
 			for place: Transform3D in layout.grid(Vector2(3.6, 4.6), Vector2(4.6, 5.6), Vector2(0.0, -1.0), middle, 0.35, 3):
 				var raise: float = 1.65 if plan.height > 3.6 and canvas.random.randf() < 0.6 else 0.12
 				if plan.height > 2.75:
@@ -123,6 +123,30 @@ static func furnish_workshop(canvas: InteriorCanvas, layout: RoomLayout, plan: I
 		Shelving.rack(canvas, place, Vector3(1.33, 2.0, 0.5), 4, Assortment.Topic.TOOLS, Color(0.45, 0.5, 0.56))
 
 
+static func furnish_gym(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
+	ServiceDesign.add_reception(canvas, layout, plan, style)
+	for place: Transform3D in layout.along_walls(Vector2(1.6, 0.08), 0.0, 6):
+		Fittings.mirror(canvas, place.translated_local(Vector3(0.0, 0.0, -0.03)), Vector2(1.5, 1.7))
+	for place: Transform3D in layout.along_walls(Vector2(2.7, 0.55), 2.0, 2):
+		WorkGear.lockers(canvas, place, 6)
+	var middle: Rect2 = Rect2(layout.extent.position.x + 0.8, 2.8, layout.extent.size.x - 1.6, layout.extent.end.y - 4.0)
+	var places: Array[Transform3D] = layout.grid(
+		Vector2(1.6, 1.9), Vector2(2.4, 2.9), Vector2(0.0, -1.0), middle, 0.35, 24
+	)
+	for index: int in places.size():
+		var at: Transform3D = places[index]
+		match (floori(-at.origin.z / 2.9) + floori(index / 5.0)) % 3:
+			0:
+				SportGear.treadmill(canvas, at, style.accent)
+			1:
+				SportGear.weight_bench(canvas, at, style.accent)
+			_:
+				SportGear.cable_tower(canvas, at, style.accent)
+		if index % 5 == 2:
+			canvas.spot(at, Vector3(0.3, 0.0, 1.2), true)
+	Furnisher.add_plants(canvas, layout, 2)
+
+
 static func furnish_hall(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
 	const FACING: Vector2 = Vector2(0.0, -1.0)
 	var curtain: Color = Color(0.42, 0.05, 0.07)
@@ -140,6 +164,7 @@ static func furnish_hall(canvas: InteriorCanvas, layout: RoomLayout, plan: Inter
 	# Theke und Garderobe im vorderen Teil.
 	for place: Transform3D in layout.along_walls(Vector2(4.0, 2.6), 0.0, 1, ServiceDesign.walls_from_front(layout)):
 		_add_bar(canvas, place, 4.0, plan, style)
+		layout.keep_free(ServiceDesign.area_before(place, 4.0, 2.2))
 	for place: Transform3D in layout.along_walls(Vector2(2.4, 0.7), 2.0, 3, ServiceDesign.walls_from_front(layout)):
 		Fittings.clothes_stand(canvas, place, 2.3, false)
 	var first: float = 7.5 if is_large else 3.4
@@ -153,6 +178,11 @@ static func furnish_hall(canvas: InteriorCanvas, layout: RoomLayout, plan: Inter
 		canvas.obstruct(seat, Vector3(0.0, 0.3, 0.0), Vector3(0.5, 0.6, 0.48))
 		if canvas.random.randf() < 0.03:
 			canvas.spot(seat, Vector3(0.0, 0.0, 0.2), false, false, true)
-	var walk: InteriorCanvas.Spot = canvas.spot(RoomLayout.at(Vector2(aisle, first), FACING), Vector3.ZERO)
-	walk.goal = RoomShell.lift(Vector2(aisle, front - 1.4), 0.0)
+	# In verwinkelten Sälen führt der Weg geradeaus von der Tür weg.
+	var path: float = aisle
+	for share: float in [0.25, 0.5, 0.75, 1.0] as Array[float]:
+		if not layout.is_inside(Vector2(aisle * share, first), Vector2.ONE * 0.6, FACING):
+			path = 0.0
+	var walk: InteriorCanvas.Spot = canvas.spot(RoomLayout.at(Vector2(path, first), FACING), Vector3.ZERO)
+	walk.goal = RoomShell.lift(Vector2(path, front - 1.4), 0.0)
 	Furnisher.add_plants(canvas, layout, 4)

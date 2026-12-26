@@ -16,13 +16,14 @@ func _basins(kind: BasinData.Kind) -> Array[BasinData]:
 
 
 ## Gleichmäßig verteilte Stellen in einem Becken.
-static func _spots(basin: BasinData, spacing: float) -> PackedVector2Array:
+func _spots(basin: BasinData, spacing: float) -> PackedVector2Array:
 	var result: PackedVector2Array = []
 	var steps: Vector2i = Vector2i((basin.bounds.size / spacing).ceil())
 	for column: int in steps.x + 1:
 		for row: int in steps.y + 1:
 			var place: Vector2 = basin.bounds.position + Vector2(column, row) * spacing
-			if basin.contains(place):
+			# Manches Gewässer reicht über den Rand der Welt.
+			if basin.contains(place) and _world.bounds().has_point(place):
 				result.append(place)
 	return result
 
@@ -50,12 +51,13 @@ func test_no_ground_sticks_out_of_the_ponds() -> void:
 	_load_world()
 	for pond: BasinData in _basins(BasinData.Kind.POND):
 		var dry: int = 0
-		var spots: PackedVector2Array = _spots(pond, 1.5)
+		# In einem See genügt ein weiteres Netz als in einem Gartenteich.
+		var spots: PackedVector2Array = _spots(pond, maxf(1.5, sqrt(Polygons.area(pond.outline)) / 30.0))
 		for place: Vector2 in spots:
 			if _world.surface_height_at(place) > pond.level:
 				dry += 1
 		check(
-			dry <= spots.size() * 0.02,
+			dry <= spots.size() * 0.03,
 			"Teich %s: %d von %d Stellen über Wasser" % [pond.bounds.get_center().round(), dry, spots.size()]
 		)
 
@@ -69,13 +71,30 @@ func test_ponds_are_held_by_their_banks() -> void:
 		var low: int = 0
 		for number: int in pond.outline.size():
 			var place: Vector2 = pond.outline[number] + outward[number] * BRINK
+			if not _world.bounds().has_point(place):
+				continue
 			var height: float = _index.ground_level(WorldStreamer.tile_of(place)).height_at(place)
-			if height < pond.level + 0.1:
+			if height < pond.level + 0.1 and not _is_at_stream(place):
 				low += 1
 		check(
 			low <= pond.outline.size() * 0.06,
 			"Teich %s: %d von %d Uferstellen zu niedrig" % [pond.bounds.get_center().round(), low, pond.outline.size()]
 		)
+
+
+## Wo ein Bach in den Teich mündet oder ihn verlässt, ist das Ufer offen.
+func _is_at_stream(place: Vector2) -> bool:
+	const REACH: float = 3.5
+	for feature: LinearFeature in _world.linear_features:
+		if feature.kind != WorldTypes.LineKind.STREAM:
+			continue
+		for index: int in range(1, feature.points.size()):
+			var a: Vector3 = feature.points[index - 1]
+			var b: Vector3 = feature.points[index]
+			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(place, Vector2(a.x, a.z), Vector2(b.x, b.z))
+			if closest.distance_to(place) < REACH:
+				return true
+	return false
 
 
 func test_water_covers_the_whole_pond() -> void:

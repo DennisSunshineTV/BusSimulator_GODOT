@@ -221,7 +221,7 @@ static func _piece_around(pieces: Array[PackedVector2Array], center: Vector2) ->
 	for piece: PackedVector2Array in pieces:
 		if Polygons.is_clockwise(piece):
 			continue
-		if Geometry2D.is_point_in_polygon(center, piece):
+		if Polygons.contains(piece, center):
 			return piece
 		if Polygons.area(piece) > best_area:
 			best_area = Polygons.area(piece)

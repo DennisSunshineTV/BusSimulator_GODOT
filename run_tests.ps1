@@ -1,4 +1,5 @@
-﻿# Führt alle Testgruppen gleichzeitig aus; lange Gruppen sind nach Dateien aufgeteilt.
+﻿# Führt die Testgruppen gleichzeitig aus, höchstens so viele, wie der Rechner Threads hat; lange
+# Gruppen sind nach Dateien aufgeteilt, der Gang durch alle Läden nach Läden.
 # Aufruf: .\run_tests.ps1 -Godot "C:\Pfad\zu\Godot_console.exe"   (oder $env:GODOT setzen)
 param([string]$Godot = $env:GODOT)
 
@@ -8,10 +9,18 @@ if (-not $Godot) { Write-Error "Pfad zu Godot fehlt (-Godot oder `$env:GODOT).";
 & $Godot --headless --path $PSScriptRoot --import | Out-Null
 
 $parts = @(
-    @{ Suite = "unit"; Only = ""; Share = "1/4" }
-    @{ Suite = "unit"; Only = ""; Share = "2/4" }
-    @{ Suite = "unit"; Only = ""; Share = "3/4" }
-    @{ Suite = "unit"; Only = ""; Share = "4/4" }
+    @{ Suite = "unit"; Only = ""; Share = "1/12" }
+    @{ Suite = "unit"; Only = ""; Share = "2/12" }
+    @{ Suite = "unit"; Only = ""; Share = "3/12" }
+    @{ Suite = "unit"; Only = ""; Share = "4/12" }
+    @{ Suite = "unit"; Only = ""; Share = "5/12" }
+    @{ Suite = "unit"; Only = ""; Share = "6/12" }
+    @{ Suite = "unit"; Only = ""; Share = "7/12" }
+    @{ Suite = "unit"; Only = ""; Share = "8/12" }
+    @{ Suite = "unit"; Only = ""; Share = "9/12" }
+    @{ Suite = "unit"; Only = ""; Share = "10/12" }
+    @{ Suite = "unit"; Only = ""; Share = "11/12" }
+    @{ Suite = "unit"; Only = ""; Share = "12/12" }
     @{ Suite = "integration"; Only = "test_application" }
     @{ Suite = "integration"; Only = "test_drive" }
     @{ Suite = "integration"; Only = "test_line_play" }
@@ -20,13 +29,39 @@ $parts = @(
     @{ Suite = "driving"; Only = "test_world_drive" }
     @{ Suite = "driving"; Only = "test_road_drive" }
     @{ Suite = "driving"; Only = "test_line_trip" }
+    @{ Suite = "driving"; Only = "test_line_ways"; Share = "1/5" }
+    @{ Suite = "driving"; Only = "test_line_ways"; Share = "2/5" }
+    @{ Suite = "driving"; Only = "test_line_ways"; Share = "3/5" }
+    @{ Suite = "driving"; Only = "test_line_ways"; Share = "4/5" }
+    @{ Suite = "driving"; Only = "test_line_ways"; Share = "5/5" }
     @{ Suite = "driving"; Only = "test_ride" }
     @{ Suite = "driving"; Only = "test_border_drive" }
     @{ Suite = "driving"; Only = "test_bus_sounds" }
     @{ Suite = "driving"; Only = "test_walking" }
-    @{ Suite = "driving"; Only = "test_shopping" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "1/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "2/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "3/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "4/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "5/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "6/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "7/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "8/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "9/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "10/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "11/12" }
+    @{ Suite = "driving"; Only = "test_shopping"; Share = "12/12" }
     @{ Suite = "rendering"; Only = "" }
 )
+# Bricht Gruppen ab, die ihr Zeitlimit überschreiten.
+function Stop-Overdue {
+    foreach ($run in $runs) {
+        if (-not $run.Process.HasExited -and (Get-Date) - $run.Process.StartTime -gt $limit) {
+            $run.IsOverdue = $true
+            $run.Process.Kill()
+        }
+    }
+}
+
 # Eine neue Datei in einer aufgeteilten Gruppe darf nicht unbemerkt fehlen.
 foreach ($suite in "integration", "driving") {
     foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot "tests\$suite") -Filter "test_*.gd") {
@@ -36,7 +71,14 @@ foreach ($suite in "integration", "driving") {
     }
 }
 
-$runs = foreach ($part in $parts) {
+$limit = [TimeSpan]::FromSeconds(900)
+$most = [Environment]::ProcessorCount
+$runs = @()
+foreach ($part in $parts) {
+    while (@($runs | Where-Object { -not $_.Process.HasExited }).Count -ge $most) {
+        Start-Sleep -Milliseconds 200
+        Stop-Overdue
+    }
     $suite = $part.Suite
     $name = "$suite-$($part.Only)$($part.Share)".TrimEnd("-").Replace("/", "von")
     $log = Join-Path ([IO.Path]::GetTempPath()) "bus-sim-tests-$name.log"
@@ -48,13 +90,17 @@ $runs = foreach ($part in $parts) {
     $arguments = "$output$pace--path `"$PSScriptRoot`" res://tests/test_runner.tscn -- --tests --suite=$suite --only=$($part.Only) --share=$($part.Share)"
     $process = Start-Process $Godot $arguments -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $null = $process.Handle  # Sonst bleibt ExitCode in PowerShell 5.1 leer.
-    [pscustomobject]@{ Suite = $name; Process = $process; Log = $log }
+    $runs += [pscustomobject]@{ Suite = $name; Process = $process; Log = $log; IsOverdue = $false }
+}
+
+while ($runs | Where-Object { -not $_.Process.HasExited }) {
+    Start-Sleep -Milliseconds 200
+    Stop-Overdue
 }
 
 $failed = $false
 foreach ($run in $runs) {
-    if (-not $run.Process.WaitForExit(180000)) {
-        $run.Process.Kill()
+    if ($run.IsOverdue) {
         Write-Host "$($run.Suite): Zeitlimit überschritten"
         $failed = $true
         continue

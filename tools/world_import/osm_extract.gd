@@ -88,7 +88,7 @@ func areas() -> Array[Area]:
 		for outer: PackedVector2Array in _rings(relation, "outer"):
 			var area: Area = _create_area(relation.id, relation.tags, outer)
 			for hole: PackedVector2Array in holes:
-				if Geometry2D.is_point_in_polygon(hole[0], outer):
+				if Polygons.contains(outer, hole[0]):
 					area.holes.append(hole)
 			result.append(area)
 	return result

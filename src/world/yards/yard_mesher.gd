@@ -119,7 +119,7 @@ func _fill(target: SurfaceBuilder, part: PackedVector2Array) -> void:
 			var cell: Vector2i = Vector2i(column, row)
 			var near: Vector2 = _area.position + Vector2(cell) * step
 			if not cut.has(cell):
-				if Geometry2D.is_point_in_polygon(near + Vector2(step, step) * 0.5, part):
+				if Polygons.contains(part, near + Vector2(step, step) * 0.5):
 					_add_cell(target, cell, corners, step)
 				continue
 			var far: Vector2 = near + Vector2(step, step)

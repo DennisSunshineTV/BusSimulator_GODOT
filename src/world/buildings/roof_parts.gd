@@ -100,7 +100,9 @@ func add_chimney_hood() -> void:
 func add_flue() -> void:
 	const STEEL: Color = Color(0.68, 0.69, 0.7)
 	_canvas.tube(Vector3(0, -0.4, 0), Vector3(0, BuildingKit.FLUE_HEIGHT, 0), 0.1, 12, STEEL)
-	_canvas.tube(Vector3(0, BuildingKit.FLUE_HEIGHT + 0.06, 0), Vector3(0, BuildingKit.FLUE_HEIGHT + 0.12, 0), 0.15, 12, STEEL)
+	_canvas.tube(
+		Vector3(0, BuildingKit.FLUE_HEIGHT + 0.06, 0), Vector3(0, BuildingKit.FLUE_HEIGHT + 0.12, 0), 0.15, 12, STEEL
+	)
 	_canvas.paint.add_tube(
 		Vector3(0, BuildingKit.FLUE_HEIGHT + 0.12, 0), Vector3(0, BuildingKit.FLUE_HEIGHT + 0.2, 0), 0.15, 0.01, 12, STEEL
 	)

@@ -114,7 +114,7 @@ func _add_courts(kind: CourtData.Kind, outline: PackedVector2Array) -> void:
 			var center: Vector2 = (
 				frame[0] + along * offset.x * room.x + along.orthogonal() * offset.y * room.y
 			)
-			if Geometry2D.is_point_in_polygon(center, outline):
+			if Polygons.contains(outline, center):
 				_add_court(kind, center, along, usual)
 
 

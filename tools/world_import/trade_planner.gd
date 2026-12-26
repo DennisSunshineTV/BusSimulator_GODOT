@@ -1,139 +1,188 @@
 class_name TradePlanner
 extends RefCounted
-## Ordnet Läden, Praxen und Betriebe aus der Karte ihren Gebäuden zu. Geschäfte tragen ihren Namen
-## in schlichter Schrift ohne Firmenzeichen, Praxen und Handwerker nur ihre Branche.
+## Ordnet Läden, Praxen und Betriebe aus der Karte ihren Gebäuden zu. Teilen sich mehrere ein großes
+## Gebäude, bekommt jeder seinen eigenen Teil davon, siehe [TenantSplitter].
 
-## Branchen mit Schaufenster.
-const _SHOPS: Dictionary[String, String] = {
-	"shop=bakery": "Bäckerei", "shop=butcher": "Metzgerei", "shop=supermarket": "Supermarkt",
-	"shop=convenience": "Lebensmittel", "shop=hairdresser": "Friseur", "shop=optician": "Optik",
-	"shop=florist": "Blumen", "shop=clothes": "Mode", "shop=stationery": "Schreibwaren",
-	"shop=electronics": "Elektro", "shop=beverages": "Getränkemarkt", "shop=tea": "Teeladen",
-	"shop=honey": "Imkerei", "shop=car": "Autohaus", "shop=agrarian": "Landhandel",
-	"shop=doityourself": "Baumarkt", "shop=wholesale": "Großhandel", "shop=furniture": "Möbel",
-	"shop=beauty": "Kosmetik", "shop=kiosk": "Kiosk", "shop=chemist": "Drogerie",
-	"shop=shoes": "Schuhe", "shop=bicycle": "Fahrräder", "shop=travel_agency": "Reisebüro",
-	"shop=farm": "Hofladen", "shop=gift": "Geschenke", "shop=jewelry": "Schmuck",
-	"shop=locksmith": "Schlüsseldienst", "amenity=pharmacy": "Apotheke", "amenity=bank": "Bank",
-	"amenity=cafe": "Café", "amenity=ice_cream": "Eiscafé", "amenity=fast_food": "Imbiss",
-	"amenity=post_office": "Postfiliale", "office=insurance": "Versicherung",
-	"amenity=fuel": "Tankstelle", "shop=yes": "Geschäft",
-}
-## Betriebe und Einrichtungen, die nur ein Schild haben.
-const _SIGNS: Dictionary[String, String] = {
-	"amenity=restaurant": "Restaurant", "amenity=pub": "Gaststätte", "amenity=bar": "Bar",
-	"amenity=doctors": "Arztpraxis", "amenity=dentist": "Zahnarztpraxis",
-	"amenity=clinic": "Praxisklinik", "amenity=veterinary": "Tierarztpraxis",
-	"amenity=townhall": "Rathaus", "amenity=fire_station": "Feuerwehr", "amenity=school": "Schule",
-	"amenity=kindergarten": "Kindertagesstätte", "amenity=car_wash": "Autowäsche",
-	"amenity=driving_school": "Fahrschule", "amenity=community_centre": "Bürgerhaus",
-	"shop=car_repair": "KFZ-Werkstatt", "shop=tyres": "Reifenservice", "shop=gas": "Gase",
-	"office=physician": "Praxis", "office=therapist": "Praxis", "office=accountant": "Steuerberatung",
-	"office=tax_advisor": "Steuerberatung", "office=lawyer": "Rechtsanwälte",
-	"office=estate_agent": "Immobilien", "craft=carpenter": "Schreinerei",
-	"craft=plasterer": "Stuckateur", "craft=gardener": "Gartenbau", "craft=beekeeper": "Imkerei",
-	"craft=electrician": "Elektrotechnik", "craft=plumber": "Sanitär", "craft=painter": "Malerbetrieb",
-	"craft=roofer": "Dachdecker", "craft=stand_builder": "Messebau", "tourism=hotel": "Hotel",
-	"tourism=guest_house": "Pension", "amenity=events_venue": "Kulturscheune",
-}
 const _HALL: String = "Kulturhalle"
-## Nur diese Schilder zeigen den Namen aus der Karte.
-const _NAMED: PackedStringArray = [
-	"amenity=restaurant", "amenity=pub", "amenity=bar", "tourism=hotel", "tourism=guest_house",
-]
-const _CUISINES: Dictionary[String, String] = {
-	"pizza": "Pizzeria", "italian": "Ristorante", "greek": "Taverne", "german": "Gasthaus",
-	"regional": "Gasthaus", "kebab": "Kebap-Haus", "chinese": "Asia-Restaurant",
-	"asian": "Asia-Restaurant",
-}
 const _HOSTS: Array[WorldTypes.BuildingKind] = [
 	WorldTypes.BuildingKind.HOUSE, WorldTypes.BuildingKind.APARTMENTS,
 	WorldTypes.BuildingKind.INDUSTRIAL, WorldTypes.BuildingKind.PUBLIC, WorldTypes.BuildingKind.FARM,
 ]
+## Ohne Hausnummer hält der Import kleine Ladengebäude für Scheunen, Garagen oder Schuppen.
+const _MISTAKEN: Array[WorldTypes.BuildingKind] = [
+	WorldTypes.BuildingKind.FARM, WorldTypes.BuildingKind.GARAGE, WorldTypes.BuildingKind.SHED,
+]
+## Zu solchen Märkten gehört ein einzelner Bäcker oder Imbiss im Vorraum.
+const _MARKETS: PackedStringArray = ["Supermarkt", "Getränkemarkt", "Baumarkt", "Gartencenter"]
+const _MARKET_GUESTS: PackedStringArray = ["Bäckerei", "Café", "Imbiss", "Metzgerei"]
 
 var count: int = 0
+## Einträge, für die es in der Nähe keinen Platz gab.
+var homeless: PackedStringArray = []
 
 var _houses: BuildingCollector
+var _entries: Array[TradeCatalog.Entry] = []
+## Einträge je Gebäudenummer.
+var _groups: Dictionary[int, Array] = {}
 
 
 func _init(houses: BuildingCollector) -> void:
 	_houses = houses
 
 
+## Muss vor allem laufen, was Gebäude nach ihrer Nummer oder ihren Wänden kennt.
 func plan(extract: OsmExtract, areas: Array[OsmExtract.Area], bounds: Rect2) -> void:
-	# Gebäude, die selbst als Laden eingetragen sind, gehen vor; Einträge darin sind Untermieter.
 	for area: OsmExtract.Area in areas:
-		if area.tag("building").is_empty() and area.tag("shop").is_empty():
-			continue
-		var middle: Vector2 = RoadCorridors.bounds_of(area.outer).get_center()
-		if bounds.has_point(middle):
-			_assign(area.tags, middle)
+		if not area.tag("building").is_empty() or not area.tag("shop").is_empty():
+			_read(area.tags, _place_in(area.outer), bounds, not area.tag("building").is_empty())
 	for id: int in extract.node_tags:
-		if bounds.has_point(extract.positions[id]):
-			_assign(extract.node_tags[id], extract.positions[id])
+		_read(extract.node_tags[id], extract.positions[id], bounds, false)
+	_group()
+	var splitter: TenantSplitter = TenantSplitter.new(_houses)
+	for number: int in _groups:
+		var entries: Array[TradeCatalog.Entry] = []
+		entries.assign(_groups[number])
+		_settle(number, _unique(entries), splitter)
+	_houses.index_walls()
 	for building: BuildingData in _houses.buildings:
 		if building.trade.is_empty() and building.name.contains(_HALL):
 			building.trade = _HALL
 			building.brand = building.name
-			count += 1
+		count += int(not building.trade.is_empty()) + int(not building.annex.is_empty())
 
 
-func _assign(tags: Dictionary, place: Vector2) -> void:
-	for key: String in ["shop", "amenity", "craft", "office", "tourism"] as Array[String]:
-		if not tags.has(key):
-			continue
-		var name: String = "%s=%s" % [key, tags[key]]
-		if not _SHOPS.has(name) and not _SIGNS.has(name):
-			continue
-		var is_shop: bool = _SHOPS.has(name)
-		var title: String = str(tags.get("name", "")) if is_shop or name in _NAMED else ""
-		var host: BuildingData = _host_at(place, is_shop)
-		if host == null:
-			_add_annex(place, name, title)
-			return
-		if host.kind == WorldTypes.BuildingKind.FARM:
-			# Ohne Hausnummer hielt der Import das Haus für eine Scheune.
-			host.kind = WorldTypes.BuildingKind.HOUSE
-		host.has_shop = is_shop
-		host.trade = _SHOPS[name] if is_shop else _SIGNS[name]
-		host.brand = title
-		var cuisine: String = str(tags.get("cuisine", "")).get_slice(";", 0)
-		if key == "amenity" and _CUISINES.has(cuisine) and tags[key] in ["restaurant", "fast_food"]:
-			host.trade = _CUISINES[cuisine]
-		count += 1
-		return
+func _read(tags: Dictionary, place: Vector2, bounds: Rect2, is_building: bool) -> void:
+	var entry: TradeCatalog.Entry = TradeCatalog.read(tags, place)
+	if entry != null and bounds.has_point(place):
+		entry.is_building = is_building
+		_entries.append(entry)
 
 
-## Laden in einem Gebäude, das schon einem anderen gehört.
-func _add_annex(place: Vector2, name: String, title: String) -> void:
-	if not _SHOPS.has(name):
-		return
-	for building: BuildingData in _houses.buildings:
-		if building.annex.is_empty() and Geometry2D.is_point_in_polygon(place, building.footprint):
-			building.annex = _SHOPS[name]
-			building.annex_brand = title
-			count += 1
-			return
+## Mitte des Umrisses; liegt sie bei winkligen Gebäuden im Hof, die Mitte des größten Teilstücks.
+static func _place_in(outline: PackedVector2Array) -> Vector2:
+	var result: Vector2 = RoadCorridors.bounds_of(outline).get_center()
+	if Polygons.contains(outline, result):
+		return result
+	var triangles: PackedInt32Array = Polygons.triangulate(outline)
+	var largest: float = 0.0
+	for index: int in range(0, triangles.size(), 3):
+		var a: Vector2 = outline[triangles[index]]
+		var b: Vector2 = outline[triangles[index + 1]]
+		var c: Vector2 = outline[triangles[index + 2]]
+		if absf((b - a).cross(c - a)) > largest:
+			largest = absf((b - a).cross(c - a))
+			result = (a + b + c) / 3.0
+	return result
 
 
-## Gebäude, in dem ein Eintrag liegt, sonst das nächste noch freie in wenigen Metern Umkreis.
-func _host_at(place: Vector2, is_shop: bool) -> BuildingData:
-	const REACH: float = 14.0
-	var best: float = REACH
-	var result: BuildingData = null
-	for edge: int in _houses.walls.near(place, REACH):
-		var building: BuildingData = _houses.buildings[_houses.walls.owners[edge]]
-		if building.kind not in _HOSTS:
-			continue
-		var is_taken: bool = not building.trade.is_empty() and (building.has_shop or not is_shop)
-		if Geometry2D.is_point_in_polygon(place, building.footprint):
-			return null if is_taken else building
-		if is_taken:
+## Erst die Einträge in Gebäuden, dann die daneben: Sie bekommen das nächste freie Haus, sonst ziehen
+## sie beim nächsten Nachbarn mit ein.
+func _group() -> void:
+	const REACH: float = 16.0
+	## Bei Tankstellen liegt der Eintrag oft unter dem Dach über den Zapfsäulen.
+	const REACH_OF_PUMPS: float = 32.0
+	var beside: Array[TradeCatalog.Entry] = []
+	for entry: TradeCatalog.Entry in _entries:
+		var number: int = _houses.at(entry.place)
+		if number >= 0 and (_houses.buildings[number].kind in _HOSTS or _houses.buildings[number].kind in _MISTAKEN):
+			_join(number, entry)
+		else:
+			beside.append(entry)
+	for entry: TradeCatalog.Entry in beside:
+		var reach: float = REACH_OF_PUMPS if entry.trade == "Tankstelle" else REACH
+		var number: int = _nearest(entry.place, reach, true)
+		if number < 0:
+			number = _nearest(entry.place, reach, false)
+		if number < 0:
+			homeless.append(_name_of(entry))
+		else:
+			_join(number, entry)
+
+
+func _join(number: int, entry: TradeCatalog.Entry) -> void:
+	if not _groups.has(number):
+		_groups[number] = []
+	_groups[number].append(entry)
+
+
+func _nearest(place: Vector2, reach: float, must_be_free: bool) -> int:
+	var best: float = reach
+	var result: int = -1
+	for edge: int in _houses.walls.near(place, reach):
+		var number: int = _houses.walls.owners[edge]
+		if _houses.buildings[number].kind not in _HOSTS or must_be_free and _groups.has(number):
 			continue
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
 			place, _houses.walls.starts[edge], _houses.walls.ends[edge]
 		)
 		if closest.distance_to(place) < best:
 			best = closest.distance_to(place)
-			result = building
+			result = number
 	return result
+
+
+## Doppelte Einträge zusammengefasst, Läden vor Praxen.
+static func _unique(entries: Array[TradeCatalog.Entry]) -> Array[TradeCatalog.Entry]:
+	var shops: Array[TradeCatalog.Entry] = []
+	var others: Array[TradeCatalog.Entry] = []
+	for entry: TradeCatalog.Entry in entries:
+		var known: TradeCatalog.Entry = null
+		for other: TradeCatalog.Entry in shops + others:
+			if other.is_same_as(entry):
+				known = other
+		if known == null:
+			(shops if entry.is_shop else others).append(entry)
+			continue
+		if known.title.is_empty():
+			known.title = entry.title
+		if known.is_building:
+			# Der Punkt in der Karte liegt genauer als die Mitte des Gebäudes.
+			known.place = entry.place
+			known.is_building = entry.is_building
+	return shops + others
+
+
+func _settle(number: int, tenants: Array[TradeCatalog.Entry], splitter: TenantSplitter) -> void:
+	var building: BuildingData = _houses.buildings[number]
+	if building.kind in _MISTAKEN:
+		# Das große Gewächshaus einer Gärtnerei bleibt eine Halle.
+		var is_hall: bool = (
+			building.kind == WorldTypes.BuildingKind.SHED and Polygons.area(building.footprint) > 300.0
+		)
+		building.kind = WorldTypes.BuildingKind.INDUSTRIAL if is_hall else WorldTypes.BuildingKind.HOUSE
+	if tenants.size() == 2 and tenants[1].trade in _MARKETS and tenants[0].trade in _MARKET_GUESTS:
+		tenants.reverse()
+	var has_guest: bool = (
+		tenants.size() == 2 and tenants[0].trade in _MARKETS and tenants[1].trade in _MARKET_GUESTS
+	)
+	var parts: Array[BuildingData] = []
+	if tenants.size() > 1 and not has_guest:
+		parts = splitter.split(number, tenants)
+	var waiting: Array[TradeCatalog.Entry] = tenants.slice(parts.size())
+	if parts.is_empty():
+		open(building, waiting.pop_front() as TradeCatalog.Entry)
+		parts = [building]
+	for entry: TradeCatalog.Entry in waiting:
+		if not _add_annex(parts, entry):
+			homeless.append(_name_of(entry))
+
+
+static func open(host: BuildingData, entry: TradeCatalog.Entry) -> void:
+	# Öffentliche Gebäude behalten ihre Fenster.
+	host.has_shop = entry.is_shop and host.kind != WorldTypes.BuildingKind.PUBLIC
+	host.trade = entry.trade
+	host.brand = entry.title
+
+
+## Theke im Laden eines anderen.
+static func _add_annex(parts: Array[BuildingData], entry: TradeCatalog.Entry) -> bool:
+	for part: BuildingData in parts:
+		if entry.is_shop and part.annex.is_empty():
+			part.annex = entry.trade
+			part.annex_brand = entry.title
+			return true
+	return false
+
+
+static func _name_of(entry: TradeCatalog.Entry) -> String:
+	return entry.trade if entry.title.is_empty() else entry.title

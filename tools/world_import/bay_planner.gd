@@ -160,6 +160,44 @@ func _is_reachable(x: float, y: float) -> bool:
 	return road >= 0 and _site.planner.roads.tags[road] >= YardPlanner.Way.SERVICE
 
 
+## Kundenparkplätze vor allen Ladenfronten: ein Fußweg an der Wand, dahinter Doppelreihen mit
+## Fahrgassen, soweit der Hof reicht.
+func add_customer_bays() -> void:
+	const SHORTEST: float = 7.5
+	var fronts: Array[YardSite.Rim] = _site.rims.filter(func(rim: YardSite.Rim) -> bool:
+		return rim.length() > SHORTEST and _is_shop_front(rim)
+	)
+	if fronts.is_empty():
+		return
+	fronts.sort_custom(func(a: YardSite.Rim, b: YardSite.Rim) -> bool: return a.length() > b.length())
+	var main: Vector2 = _site.axis
+	_keep_entries_open()
+	for front: YardSite.Rim in fronts:
+		_fill_before(front)
+	_site.turn_to(main)
+
+
+func _is_shop_front(rim: YardSite.Rim) -> bool:
+	if rim.kind != YardData.Edge.WALL:
+		return false
+	var building: BuildingData = _site.planner.building_at((rim.from + rim.to) * 0.5 + rim.out * 0.35)
+	return building != null and InteriorPlan.is_enterable(building)
+
+
+func _fill_before(front: YardSite.Rim) -> void:
+	const WALKWAY: float = 3.2
+	const AISLE: float = 6.0
+	const MODULES: int = 3
+	_site.axis = front.along()
+	_site.across = front.out
+	var line: float = front.from.dot(front.out) - WALKWAY
+	_site.extent = Rect2(front.from.dot(_site.axis), line, front.length(), 0.0)
+	for _module: int in MODULES:
+		_add_row(line - _BAY.y, 1.0, _BAY, false)
+		_add_row(line - _BAY.y - AISLE, -1.0, _BAY, false)
+		line -= _BAY.y * 2.0 + AISLE
+
+
 ## Einige Stellplätze für Beschäftigte und Kunden an einer langen freien Kante nahe der Straße.
 func add_staff_bays() -> void:
 	const LEAST_AREA: float = 450.0

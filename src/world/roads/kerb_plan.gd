@@ -73,7 +73,7 @@ func height_at(road: int, is_right: bool, distance: float) -> float:
 			height = maxf(height, lerpf(1.0, span.height, share))
 			var away: float = absf(distance - span.platform.door) - _DOOR_REACH
 			door = maxf(door, 1.0 - clampf(away / SLOPE, 0.0, 1.0))
-	return lerpf(height, LOWERED, lowered * (1.0 - door))
+	return lerpf(height, LOWERED, minf(lowered, 1.0 - door))
 
 
 ## Breite des Gehwegs samt Warteplätzen.

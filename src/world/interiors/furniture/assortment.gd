@@ -4,7 +4,7 @@ extends RefCounted
 
 enum Topic {
 	GROCERY, CHILLED, FROZEN, DRINKS, SWEETS, BREAD, HOUSEHOLD, COSMETIC, MEDICINE, TEA, BOOKS, ELECTRIC, TOOLS,
-	GARDEN, SPIRITS, SHOES, FOLDED, HONEY, CIGARETTES,
+	GARDEN, SPIRITS, SHOES, FOLDED, HONEY, CIGARETTES, TOYS, PET, PAINT, SPORT, WARES, GADGETS, BAGS,
 }
 
 
@@ -149,6 +149,33 @@ static func _fill() -> void:
 		Topic.HONEY,
 		[_item(can, 0.08, 0.1, 0.08, _HONEY), _item(can, 0.07, 0.07, 0.07, _HONEY), _item(can, 0.06, 0.2, 0.06, _PALE)]
 	)
+	var ball: Goods.Form = Goods.Form.BALL
+	_offer(Topic.TOYS, [
+		_item(box, 0.36, 0.28, 0.1, _BRIGHT), _item(box, 0.24, 0.32, 0.08, _BRIGHT), _item(box, 0.44, 0.2, 0.16, _BRIGHT),
+		_item(ball, 0.22, 0.22, 0.22, _BRIGHT), _item(loaf, 0.2, 0.26, 0.18, _KRAFT),
+	])
+	_offer(Topic.PET, [
+		_item(bag, 0.36, 0.42, 0.16, _BRIGHT), _item(can, 0.085, 0.09, 0.085, _BRIGHT), _item(bag, 0.2, 0.28, 0.1, _KRAFT),
+		_item(loaf, 0.44, 0.16, 0.34, _FABRIC), _item(box, 0.14, 0.2, 0.08, _BRIGHT),
+	])
+	_offer(Topic.PAINT, [
+		_item(can, 0.2, 0.22, 0.2, _PALE), _item(can, 0.11, 0.13, 0.11, _BRIGHT), _item(can, 0.28, 0.3, 0.28, _PALE),
+		_item(box, 0.2, 0.26, 0.09, _TOOLS), _item(bottle, 0.07, 0.22, 0.07, _BRIGHT),
+	])
+	_offer(Topic.SPORT, [
+		_item(ball, 0.22, 0.22, 0.22, _BRIGHT), _item(loaf, 0.24, 0.17, 0.3, _BRIGHT), _item(box, 0.2, 0.26, 0.1, _TOOLS),
+		_item(bottle, 0.075, 0.24, 0.075, _BRIGHT), _item(box, 0.32, 0.12, 0.2, _KRAFT),
+	])
+	_offer(Topic.WARES, [
+		_item(can, 0.24, 0.14, 0.24, _TOOLS), _item(can, 0.09, 0.11, 0.09, _PALE), _item(box, 0.3, 0.24, 0.3, _PALE),
+		_item(box, 0.24, 0.18, 0.2, _BRIGHT), _item(bottle, 0.12, 0.3, 0.12, _FABRIC),
+	])
+	_offer(Topic.GADGETS, [
+		_item(box, 0.09, 0.17, 0.04, _PALE), _item(box, 0.16, 0.08, 0.1, _FABRIC), _item(box, 0.1, 0.1, 0.1, _PALE),
+	])
+	_offer(Topic.BAGS, [
+		_item(bag, 0.34, 0.3, 0.16, _FABRIC), _item(bag, 0.24, 0.2, 0.12, _KRAFT), _item(loaf, 0.42, 0.26, 0.2, _FABRIC),
+	])
 	_offer(Topic.CIGARETTES, [_item(box, 0.055, 0.088, 0.025, _BRIGHT), _item(box, 0.055, 0.088, 0.025, _PALE)])
 
 

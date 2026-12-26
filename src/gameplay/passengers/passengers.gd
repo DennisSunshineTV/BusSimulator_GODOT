@@ -46,6 +46,7 @@ static func create(service: LineService, world: WorldData, index: WorldIndex, st
 	passengers._alighting.door_needed.connect(passengers._on_door_needed)
 	passengers._random.seed = service.trip.departure
 	service.stop_left.connect(passengers._on_stop_left)
+	service.stop_passed.connect(passengers._on_stop_passed)
 	passengers._expect(service.demand.riders.filter(
 		func(rider: Rider) -> bool: return rider.from == Rider.ABOARD
 	))
@@ -226,6 +227,11 @@ func _on_stop_left(index: int) -> void:
 	_boarding.dismiss()
 	if index + 1 > _planned_stop:
 		_plan_stop(index + 1)
+
+
+## Auch wenn der Bus an einem Halt vorbeifährt, entstehen am nächsten die Wartenden.
+func _on_stop_passed(index: int, _was_missed: bool) -> void:
+	_on_stop_left(index)
 
 
 func _on_refused(passenger: Passenger) -> void:

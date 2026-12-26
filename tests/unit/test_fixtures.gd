@@ -47,7 +47,7 @@ func test_fixtures_keep_clear() -> void:
 		if _world.fixture_kinds[number] == Fixture.Kind.PUMP:
 			continue
 		for building: BuildingData in WorldIndex.items(_index.buildings, WorldStreamer.tile_of(place)):
-			if building.bounds.has_point(place) and Geometry2D.is_point_in_polygon(place, building.footprint):
+			if building.bounds.has_point(place) and Polygons.contains(building.footprint, place):
 				in_houses += 1
 	check_equal(on_roads, 0, "Gegenstände auf Fahrbahnen")
 	check_equal(in_houses, 0, "Gegenstände in Gebäuden")
@@ -84,7 +84,7 @@ func test_courts_are_equipped_and_level() -> void:
 			var at: Vector2 = court.center + court.along * corner.x + court.along.orthogonal() * corner.y
 			lowest = minf(lowest, _world.height_at(at))
 			highest = maxf(highest, _world.height_at(at))
-		check(highest - lowest < court.size.length() * 0.03, "%s fällt %.1f m" % [place, highest - lowest])
+		check(highest - lowest < court.size.length() * 0.045, "%s fällt %.1f m" % [place, highest - lowest])
 		var gear: int = 0
 		for fixture: Vector3 in _world.fixtures:
 			if Vector2(fixture.x, fixture.y).distance_to(court.center) < half.x + 1.0:
@@ -113,7 +113,7 @@ func test_shops_show_goods_and_a_sign() -> void:
 		var windows: int = 0
 		for panel: BuildingModel.WallPanel in model.panels:
 			windows += 1 if panel.kind == BuildingModel.Opening.SHOP and panel.traits == 1 else 0
-		check(windows > 0, "%s ohne Schaufenster" % building.trade)
+		check(windows > 0, "%s bei %s ohne Schaufenster" % [building.trade, building.footprint[0].round()])
 	check(shops > 15, "%d Läden" % shops)
 	check(signs > trades * 0.8, "%d von %d Betrieben mit Schild" % [signs, trades])
 

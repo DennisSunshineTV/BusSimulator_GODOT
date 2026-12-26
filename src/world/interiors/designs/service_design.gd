@@ -25,7 +25,7 @@ static func furnish_bank(canvas: InteriorCanvas, layout: RoomLayout, plan: Inter
 	var machines: Array[Transform3D] = layout.along_walls(Vector2(1.05, 0.75), 2.0, titles.size(), sides)
 	for index: int in machines.size():
 		Fittings.cash_machine(canvas, machines[index], style.accent, titles[index])
-		layout.keep_free(_area_before(machines[index], 1.05, 1.3))
+		layout.keep_free(area_before(machines[index], 1.05, 1.3))
 	if not machines.is_empty():
 		canvas.spot(machines[0], Vector3(0.0, 0.0, 0.85), true)
 	var middle: Rect2 = Rect2(layout.extent.position.x + 0.4, 3.0, layout.extent.size.x - 0.8, layout.extent.end.y - 5.6)
@@ -47,7 +47,7 @@ static func walls_from_front(layout: RoomLayout) -> PackedInt32Array:
 	return order
 
 
-static func _area_before(place: Transform3D, width: float, depth: float) -> Rect2:
+static func area_before(place: Transform3D, width: float, depth: float) -> Rect2:
 	var middle: Vector3 = place * Vector3(0.0, 0.0, 0.4 + depth * 0.5)
 	var across: Vector3 = (place.basis.x * width + place.basis.z * depth).abs()
 	return Rect2(middle.x - across.x * 0.5, -middle.z - across.z * 0.5, across.x, across.z)
@@ -68,10 +68,12 @@ static func furnish_clothes(canvas: InteriorCanvas, layout: RoomLayout, plan: In
 			Counters.till(canvas, front, Vector3(x, 0.98, 0.0))
 		canvas.spot(front, Vector3(0.8, 0.0, -0.8), false, true)
 		canvas.spot(front, Vector3(0.8, 0.0, 0.9), true)
+	else:
+		BoothDesign.add_spare_till(canvas, layout, style)
 	if layout.extent.end.y > 9.0:
 		for place: Transform3D in layout.along_walls(CABIN, 0.0, 5, PackedInt32Array([layout.back_wall()])):
 			Fittings.cabin(canvas, place, Vector3(CABIN.x, 2.1, CABIN.y), style.accent * 0.8)
-			layout.keep_free(_area_before(place, CABIN.x, 1.6))
+			layout.keep_free(area_before(place, CABIN.x, 1.6))
 	var tall: float = minf(2.3, plan.height - 0.3)
 	for place: Transform3D in layout.along_walls(Vector2(1.5, 0.55), 2.0):
 		Fittings.clothes_wall(canvas, place, Vector3(1.5, tall, 0.55))
@@ -79,12 +81,21 @@ static func furnish_clothes(canvas: InteriorCanvas, layout: RoomLayout, plan: In
 	const LOW: float = 1.45
 	for place: Transform3D in layout.along_walls(Vector2(1.5, 0.55), LOW):
 		Fittings.clothes_wall(canvas, place, Vector3(1.5, LOW, 0.55))
+	var is_sporty: bool = plan.building.trade in ["Sport", "Outdoor"]
 	var middle: Rect2 = layout.extent.grow(-1.9)
 	middle.position.y = maxf(middle.position.y, 3.4)
 	middle.size.y = layout.extent.end.y - 1.9 - middle.position.y
 	var stands: Array[Transform3D] = layout.grid(Vector2(1.5, 0.6), Vector2(3.0, 1.9), Vector2(0.0, -1.0), middle, 0.9, 60)
 	for index: int in stands.size():
-		if index % 5 == 2:
+		if is_sporty and index % 3 == 1:
+			Shelving.gondola(
+				canvas, stands[index], Vector3(1.5, 1.45, 0.6), 4, Assortment.Topic.SPORT, Assortment.Topic.SHOES
+			)
+		elif plan.building.trade == "Schuhe" and index % 4 != 2:
+			Shelving.gondola(
+				canvas, stands[index], Vector3(1.5, 1.4, 0.6), 5, Assortment.Topic.SHOES, Assortment.Topic.SHOES
+			)
+		elif index % 5 == 2:
 			_folded_table(canvas, stands[index], style)
 		else:
 			Fittings.clothes_stand(canvas, stands[index], 1.4)
@@ -112,7 +123,7 @@ static func _folded_table(canvas: InteriorCanvas, at: Transform3D, style: RoomSt
 
 
 static func furnish_salon(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
-	_add_reception(canvas, layout, plan, style)
+	add_reception(canvas, layout, plan, style)
 	var stations: Array[Transform3D] = layout.along_walls(Vector2(1.5, 1.6), 2.0, 5)
 	for index: int in stations.size():
 		Fittings.hair_station(canvas, stations[index], style.accent)
@@ -124,7 +135,7 @@ static func furnish_salon(canvas: InteriorCanvas, layout: RoomLayout, plan: Inte
 
 
 static func furnish_office(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
-	_add_reception(canvas, layout, plan, style)
+	add_reception(canvas, layout, plan, style)
 	if plan.building.sign_text().contains("Musikschule"):
 		for place: Transform3D in layout.along_walls(Vector2(1.6, 1.4), 0.0, 1):
 			_piano(canvas, place)
@@ -140,7 +151,7 @@ static func furnish_office(canvas: InteriorCanvas, layout: RoomLayout, plan: Int
 	Furnisher.add_pictures(canvas, layout, 5)
 
 
-static func _add_reception(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
+static func add_reception(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
 	const DESK: Vector2 = Vector2(2.4, 1.9)
 	for place: Transform3D in layout.opposite_door(DESK):
 		var front: Transform3D = place.translated_local(Vector3(0.0, 0.0, DESK.y * 0.5 - 0.35))

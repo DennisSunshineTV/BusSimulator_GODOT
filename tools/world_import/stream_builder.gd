@@ -42,6 +42,8 @@ func _init(
 	_roads = roads
 	_yards = yards
 	_buildings = buildings
+	for building: BuildingData in buildings:
+		building.update_bounds()
 	_ponds = basins.filter(func(basin: BasinData) -> bool: return basin.kind == BasinData.Kind.POND)
 	for yard: YardData in yards:
 		for index: int in yard.outline.size():
@@ -193,6 +195,7 @@ func _carve(streams: Array[LinearFeature]) -> void:
 	var beds: PackedFloat32Array = _ground.heights.duplicate()
 	for stream: LinearFeature in streams:
 		var half: float = stream.width * 0.5
+		var covered: PackedByteArray = _covered_pieces(stream)
 		for index: int in range(1, stream.points.size()):
 			var a: Vector3 = stream.points[index - 1]
 			var b: Vector3 = stream.points[index]
@@ -205,13 +208,68 @@ func _carve(streams: Array[LinearFeature]) -> void:
 					)
 					lowest[cell] = minf(lowest[cell], valley)
 			)
-			_dig_bed(a, b, half + 0.4, beds)
+			if covered[index] == 0:
+				_dig_bed(a, b, half + 0.4, beds)
+	for pond: BasinData in _ponds:
+		_keep_banks(pond, lowest, beds)
 	for cell: int in lowest.size():
 		# Wege behalten ihren Boden; nur das Bett selbst reicht bis unter ihren Rand.
 		var is_free: bool = _ground.ground[cell] & WorldData.OCCUPIED_BIT == 0 or _bridged.has(cell)
 		var height: float = minf(beds[cell], lowest[cell]) if is_free else beds[cell]
 		if height < _ground.heights[cell] and _may_dig(cell, is_free):
 			_ground.heights[cell] = height
+
+
+## Welche Stücke unter einem Haus liegen. Ein einzelnes offenes Stück dazwischen oder am Ende wäre
+## nur ein Loch im Boden und bleibt auch zu.
+func _covered_pieces(stream: LinearFeature) -> PackedByteArray:
+	var result: PackedByteArray = [1]
+	for index: int in range(1, stream.points.size()):
+		result.append(1 if _is_under_house((stream.points[index - 1] + stream.points[index]) * 0.5) else 0)
+	result.append(1)
+	for index: int in range(1, stream.points.size()):
+		if result[index - 1] == 1 and result[index + 1] == 1 and stream.points.size() > 2:
+			result[index] = 1
+	return result
+
+
+## Neben einem Teich reicht die Senke nur bis auf dessen Ufer, sonst liefe er aus. Wo ein Bach viel
+## tiefer weiterfließt, verlässt er den Teich durch ein Rohr im Damm.
+func _keep_banks(pond: BasinData, lowest: PackedFloat32Array, beds: PackedFloat32Array) -> void:
+	const CREST: float = 4.0
+	const FREEBOARD: float = 0.3
+	const DEEPEST_OUTLET: float = 0.35
+	for grown: PackedVector2Array in Polygons.offset(pond.outline, CREST):
+		for cell: int in _ground.raster.cells_in(grown):
+			var columns: int = _ground.raster.size.x
+			var place: Vector2 = _ground.raster.position_of(cell % columns, floori(cell / float(columns)))
+			if pond.contains(place):
+				beds[cell] = _ground.heights[cell]
+				continue
+			lowest[cell] = maxf(lowest[cell], pond.level + FREEBOARD)
+			if beds[cell] < pond.level - DEEPEST_OUTLET:
+				beds[cell] = maxf(beds[cell], minf(_ground.heights[cell], pond.level + FREEBOARD))
+
+
+## Mühlbäche verschwinden unter dem Gebäude, durch das sie laufen.
+func _is_under_house(place: Vector3) -> bool:
+	const WALL_GAP: float = 2.0
+	return _is_by_house(Vector2(place.x, place.z), WALL_GAP)
+
+
+func _is_by_house(place: Vector2, gap: float) -> bool:
+	for building: BuildingData in _buildings:
+		if not building.bounds.grow(gap).has_point(place):
+			continue
+		if Polygons.contains(building.footprint, place):
+			return true
+		for index: int in building.footprint.size():
+			var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
+				place, building.footprint[index - 1], building.footprint[index]
+			)
+			if closest.distance_to(place) < gap:
+				return true
+	return false
 
 
 ## Überall außer an Durchlässen, Höfen und Häusern. Neben Straßen reicht die Böschung einfach
@@ -231,12 +289,9 @@ func _may_dig(cell: int, is_free: bool) -> bool:
 		if culvert.distance_to(place) < EMBANKMENT:
 			return false
 	for yard: YardData in _yards:
-		if yard.bounds.has_point(place) and Geometry2D.is_point_in_polygon(place, yard.outline):
+		if yard.bounds.has_point(place) and Polygons.contains(yard.outline, place):
 			return false
-	for building: BuildingData in _buildings:
-		if building.bounds.grow(WALL_GAP).has_point(place):
-			return false
-	return true
+	return not _is_by_house(place, WALL_GAP)
 
 
 ## Senkt alle Rasterpunkte, deren Dreiecke unter dem Wasser liegen.

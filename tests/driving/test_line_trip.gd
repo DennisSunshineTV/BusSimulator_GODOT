@@ -1,10 +1,10 @@
 extends TestCase
 ## Fährt eine Linie in der echten Welt mit Fahrgästen von der ersten bis zur letzten Haltestelle.
 ##
-## Ohne Angabe ist es die kurze Linie 331; jede andere fährt der Test mit
+## Ohne Angabe ist es die kurze Linie 300 nach Mülheim-Kärlich; jede andere fährt der Test mit
 ## [code]--bus=solo --line=350 --direction=koblenz[/code].
 
-const _DEFAULT: PackedStringArray = ["--bus=solo", "--line=331"]
+const _DEFAULT: PackedStringArray = ["--bus=solo", "--line=300"]
 ## Spielraum gegenüber dem Fahrplan, etwa für das Warten auf Fahrgäste.
 const _PATIENCE: float = 1.35
 
@@ -20,6 +20,7 @@ func test_a_line_is_served_from_first_to_last_stop() -> void:
 	await check_eventually(drive.is_ready_to_drive, 40.0, "Fahrgäste und Kollision bereit")
 	Atmosphere.is_running = true
 	var service: LineService = drive.duty.service
+	_empty_stop(service, 2)
 	var start: float = LineService.now()
 	check_near(service.trip.departure - start, LineDuty.LEAD_MINUTES, 0.2, "Vorlauf bis zur Abfahrt")
 	var rough: Array[String] = []
@@ -51,12 +52,34 @@ func test_a_line_is_served_from_first_to_last_stop() -> void:
 	Atmosphere.is_running = false
 
 
+## Am Halt [param stop] will niemand ein- oder aussteigen: Der Bus fährt vorbei, und danach muss
+## es wie gewohnt weitergehen.
+func _empty_stop(service: LineService, stop: int) -> void:
+	for rider: Rider in service.demand.waiting_at(stop):
+		service.demand.riders.erase(rider)
+	for rider: Rider in service.demand.riders:
+		if rider.to == stop:
+			rider.to = stop + 1
+
+
 func _check_stops(service: LineService) -> void:
 	for record: TripReport.StopRecord in service.report.records:
 		check(not record.was_missed, "%s nicht verpasst" % record.stop.name)
 		if record.was_served():
 			check(absf(record.along) < 1.5, "%s: %.1f m neben dem Haltepunkt" % [record.stop.name, record.along])
-			check(record.gap > 0.0 and record.gap < 1.2, "%s: %.2f m vom Bord" % [record.stop.name, record.gap])
+			var most: float = 1.2 + _bend_at(service.route, record.stop.distance)
+			check(record.gap > 0.0 and record.gap < most, "%s: %.2f m vom Bord" % [record.stop.name, record.gap])
+
+
+## Wie weit die Linie an einem Halt von der Geraden abweicht: In einer Kurve steht ein Bus nicht
+## auf ganzer Länge am Bord.
+func _bend_at(route: LineRoute, distance: float) -> float:
+	const BUS_LENGTH: float = 12.0
+	var from: Vector3 = route.point_at(maxf(distance - BUS_LENGTH, 0.0))
+	var to: Vector3 = route.point_at(minf(distance + BUS_LENGTH, route.length()))
+	return Geometry3D.get_closest_point_to_segment(route.point_at(distance), from, to).distance_to(
+		route.point_at(distance)
+	)
 
 
 ## Wer mitwollte, ist eingestiegen, und wer unterwegs hinauswollte, ist ausgestiegen.

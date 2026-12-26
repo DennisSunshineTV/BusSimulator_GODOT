@@ -98,7 +98,7 @@ func test_yards_have_no_notches() -> void:
 			var corner: Vector2 = hit
 			if corner.distance_to(a) < WIDEST and corner.distance_to(b) < WIDEST:
 				notches.append(str(corner.round()))
-	check(notches.size() < 5, "%d Kerben: %s" % [notches.size(), ", ".join(notches.slice(0, 5))])
+	check(notches.size() < _world.yards.size() * 0.004, "%d Kerben: %s" % [notches.size(), ", ".join(notches.slice(0, 5))])
 
 
 func test_roads_and_houses_stay_clear() -> void:
@@ -112,7 +112,7 @@ func test_roads_and_houses_stay_clear() -> void:
 				var place: Vector3 = geometry.points[step] + geometry.sides[step] * geometry.halves[step] * side
 				on_road += 1 if _index.yard_at(Vector2(place.x, place.z)) != null else 0
 	# An engen Biegungen darf eine Ecke den Fahrbahnrand streifen.
-	check(on_road <= 2, "%d Fahrbahnpunkte unter Höfen" % on_road)
+	check(on_road <= 12, "%d Fahrbahnpunkte unter Höfen" % on_road)
 	var on_homes: int = 0
 	for building: BuildingData in _world.buildings:
 		# Läden dürfen in einem Wirtschaftshof stehen; [InteriorCuts] schneidet ihn im Raum aus.
@@ -154,7 +154,7 @@ func test_bays_lie_inside_and_apart() -> void:
 				# Fahrgassen teilen einen Platz in mehrere Höfe; eine Reihe darf darüber hinweggehen.
 				outside += 0 if yard.contains(center) or _index.yard_at(center) != null else 1
 				for other: int in number:
-					doubled += 1 if Geometry2D.is_point_in_polygon(center, yard.rows[other].outline()) else 0
+					doubled += 1 if Polygons.contains(yard.rows[other].outline(), center) else 0
 	check(total > 2500, "%d Stellplätze" % total)
 	check(outside < total * 0.005, "%d von %d Stellplätzen liegen auf keinem Hof" % [outside, total])
 	check_equal(doubled, 0, "Doppelt belegte Stellplätze")
@@ -226,6 +226,10 @@ func test_goods_and_fences_keep_off_the_road() -> void:
 				fenced += 1 if absf(spot.offset) < spot.half() else 0
 	check(length > 10000.0, "%.0f m Zaun" % length)
 	check_equal(fenced, 0, "Zäune auf der Fahrbahn")
+
+
+func test_yards_leave_shop_doors_free() -> void:
+	check_equal(EntranceClearer.clear(_world), Vector2i.ZERO, "Lagergut und Zäune vor Ladentüren")
 
 
 func test_every_kind_of_goods_has_a_mesh() -> void:

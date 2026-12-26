@@ -106,18 +106,27 @@ func _bridge(to: Vector3, travel: Vector3, limit: int) -> void:
 	var end: Vector3 = travel.normalized()
 	if length < SHORTEST or chord.dot(start) < 0.0 or chord.dot(end) < 0.0:
 		return
-	# Mit dieser Tangentenlänge wird der kubische Bogen kreisförmig.
-	var turn: float = start.angle_to(end)
-	var pull: float = length
-	if turn > 0.05:
-		pull *= 2.0 * tan(turn * 0.25) / sin(turn * 0.5)
+	var pull: float = arc_pull(length, start.angle_to(end))
 	var steps: int = maxi(2, ceili(length / _STEP))
 	for step: int in range(1, steps):
-		var share: float = step / float(steps)
-		points.append(from.lerp(to, share * share * (3.0 - 2.0 * share)) + (
-			start * share * (1.0 - share) * (1.0 - share) - end * share * share * (1.0 - share)
-		) * pull)
+		points.append(arc_point(from, to, start * pull, end * pull, step / float(steps)))
 		limits.append(limit)
+
+
+## Mit dieser Tangentenlänge wird ein kubischer Bogen, der um [param turn] dreht, kreisförmig.
+static func arc_pull(length: float, turn: float) -> float:
+	return length if turn < 0.05 else length * 2.0 * tan(turn * 0.25) / sin(turn * 0.5)
+
+
+## Punkt auf einem kubischen Bogen mit den Tangenten [param leaving] und [param arriving].
+static func arc_point(
+	from: Vector3, to: Vector3, leaving: Vector3, arriving: Vector3, share: float
+) -> Vector3:
+	var rest: float = 1.0 - share
+	return (
+		from.lerp(to, share * share * (3.0 - 2.0 * share)) + leaving * share * rest * rest
+		- arriving * share * share * rest
+	)
 
 
 ## Waagerechte Lage eines Punkts.

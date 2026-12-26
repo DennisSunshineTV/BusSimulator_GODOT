@@ -89,3 +89,24 @@ func test_priority_order() -> void:
 	await check_eventually(func() -> bool: return order.size() == 3, 5.0, "Alle fertig")
 	check_equal(order, [1.0, 3.0, 5.0] as Array[float], "Reihenfolge")
 	Jobs.use_all_cores(false)
+
+
+## Beim Schließen des Spiels wartet der Hauptthread auf laufende Aufträge, die ihrerseits den Hauptthread
+## brauchen, um ein Netz anzulegen. Bliebe das stehen, liefe dieser Test ins Zeitlimit.
+func test_leaving_waits_for_running_jobs() -> void:
+	var service: Node = (load("res://src/core/jobs/job_service.gd") as GDScript).new()
+	add_child(service)
+	var built: Array[int] = []
+	service.call(&"submit",
+		func() -> int:
+			var box: Array = BoxMesh.new().get_mesh_arrays()
+			for _index: int in 20:
+				OS.delay_msec(2)
+				ArrayMesh.new().add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, box)
+			built.append(20)
+			return 20,
+		func(_value: int) -> void: check(false, "finish darf nach dem Verlassen nicht laufen")
+	)
+	service.call(&"_process", 0.0)
+	service.free()
+	check_equal(built, [20] as Array[int], "Der laufende Auftrag endet geordnet")

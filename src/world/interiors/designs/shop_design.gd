@@ -9,20 +9,39 @@ const _TOPICS: Dictionary[String, Array] = {
 		_Topic.SWEETS, _Topic.CIGARETTES, _Topic.DRINKS
 	],
 	"Elektro": [_Topic.ELECTRIC], "Schlüsseldienst": [_Topic.TOOLS], "Buchhandlung": [_Topic.BOOKS],
-	"Tankstelle": [_Topic.SWEETS, _Topic.DRINKS, _Topic.TOOLS, _Topic.CIGARETTES], "Optiker": [_Topic.COSMETIC],
+	"Tankstelle": [_Topic.SWEETS, _Topic.DRINKS, _Topic.TOOLS, _Topic.CIGARETTES],
+	"Optik": [_Topic.GADGETS, _Topic.COSMETIC], "Hörgeräte": [_Topic.GADGETS],
 	"Blumen": [_Topic.GARDEN], "Weinhandel": [_Topic.SPIRITS], "Weingut": [_Topic.SPIRITS],
+	"Lebensmittel": [_Topic.GROCERY, _Topic.DRINKS, _Topic.SWEETS], "Hofladen": [_Topic.GROCERY, _Topic.HONEY],
+	"Feinkost": [_Topic.GROCERY, _Topic.SPIRITS, _Topic.HONEY], "Süßwaren": [_Topic.SWEETS],
+	"Kaffeeladen": [_Topic.TEA, _Topic.WARES], "Tabakwaren": [_Topic.CIGARETTES, _Topic.BOOKS, _Topic.SWEETS],
+	"Taschen": [_Topic.BAGS], "Schmuck": [_Topic.GADGETS], "Geschenke": [_Topic.WARES, _Topic.TOYS],
+	"Schneiderei": [_Topic.FOLDED], "Partybedarf": [_Topic.TOYS, _Topic.WARES], "Angelbedarf": [
+		_Topic.SPORT, _Topic.TOOLS
+	],
+	"Sanitätshaus": [_Topic.MEDICINE, _Topic.SHOES], "Computer": [_Topic.ELECTRIC, _Topic.GADGETS],
+	"Mobilfunk": [_Topic.GADGETS], "Foto": [_Topic.GADGETS, _Topic.BOOKS], "Haushaltswaren": [_Topic.WARES],
+	"Eisenwaren": [_Topic.TOOLS], "Werkzeug": [_Topic.TOOLS], "Schweißtechnik": [_Topic.TOOLS],
+	"Autoteile": [_Topic.TOOLS, _Topic.PAINT], "Farben": [_Topic.PAINT, _Topic.TOOLS],
+	"Wohnmobile": [_Topic.SPORT, _Topic.WARES, _Topic.TOOLS],
 }
 const _OTHER: Array[Assortment.Topic] = [_Topic.HOUSEHOLD, _Topic.BOOKS, _Topic.ELECTRIC]
+
+
+static func topics_of(trade: String) -> Array[Assortment.Topic]:
+	var result: Array[Assortment.Topic] = []
+	result.assign(_TOPICS.get(trade, _OTHER) as Array)
+	return result
 
 
 static func furnish_retail(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPlan, style: RoomStyle) -> void:
 	const COUNTER: Vector2 = Vector2(2.6, 2.5)
 	const RACK: Vector2 = Vector2(1.0, 0.42)
-	var topics: Array[Assortment.Topic] = _OTHER
-	if _TOPICS.has(plan.building.trade):
-		topics = []
-		topics.assign(_TOPICS[plan.building.trade])
-	var is_clean: bool = plan.building.trade in ["Apotheke", "Optiker", "Elektro", "Tankstelle"]
+	var topics: Array[Assortment.Topic] = topics_of(plan.building.trade)
+	var is_clean: bool = plan.building.trade in [
+		"Apotheke", "Optik", "Elektro", "Tankstelle", "Mobilfunk", "Computer", "Hörgeräte", "Sanitätshaus", "Foto",
+		"Werkzeug", "Eisenwaren", "Farben", "Autoteile", "Schweißtechnik",
+	]
 	var color: Color = Color(0.86, 0.86, 0.84) if is_clean else style.wood
 	var look: InteriorCanvas.Look = InteriorCanvas.Look.PAINT if is_clean else InteriorCanvas.Look.WOOD
 	var tall: float = minf(2.1, plan.height - 0.3)

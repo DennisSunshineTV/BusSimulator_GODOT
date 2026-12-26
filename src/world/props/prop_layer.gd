@@ -221,7 +221,7 @@ func _add_zebra(site: Site, point: WorldPoint) -> void:
 		var side: float = (stripe - (count - 1) * 0.5) * 1.0
 		site.add_stripe(spot.at(-2.0, side), spot.at(2.0, side), 0.5)
 	for side: float in [-1.0, 1.0] as Array[float]:
-		var place: Vector3 = spot.at(-side * 2.6, side * (width * 0.5 + 0.8))
+		var place: Vector3 = spot.at(-side * 2.6, side * (width * 0.5 + 1.05))
 		site.signs.add_crossing_sign(_foot(place), -spot.heading() * side)
 
 

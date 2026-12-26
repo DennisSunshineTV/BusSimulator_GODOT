@@ -16,7 +16,7 @@ class Piece:
 ## Merkmal der Abschnitte: 1, wo der Anfang, und 2, wo das Ende zur durchgehenden Straße gehört.
 const THROUGH: StringName = &"through"
 ## Durchfahrtshöhe plus Überbau der Brücke.
-const _ROAD_CLEARANCE: float = 5.7
+const _ROAD_CLEARANCE: float = 5.9
 const _PATH_CLEARANCE: float = 4.0
 
 var segments: Array[RoadSegment] = []

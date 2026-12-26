@@ -91,8 +91,11 @@ func add_point(
 			_LAMP_CORNER_GAP if kind == WorldTypes.PointKind.LAMP else RoadsideIndex.CORNER_GAP,
 			_BENCH_GAP if kind == WorldTypes.PointKind.BENCH else RoadsideIndex.ROADSIDE_GAP
 		)
-	elif kind == WorldTypes.PointKind.TREE:
+	elif kind in [WorldTypes.PointKind.TREE, WorldTypes.PointKind.RADIO_MAST]:
 		position = roadside.off_roads(position)
+	# Funkmasten auf Dächern lässt das Spiel weg.
+	if kind == WorldTypes.PointKind.RADIO_MAST and houses.covers(position):
+		return
 	# Auch Vector2.INF: Neben der Straße ist dann kein Platz.
 	if not _bounds.has_point(position):
 		return

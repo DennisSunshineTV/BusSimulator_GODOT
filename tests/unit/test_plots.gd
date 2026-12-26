@@ -98,7 +98,7 @@ func test_paving_and_cars_keep_buildings_free() -> void:
 			for building: BuildingData in plot.buildings:
 				if (
 					building.kind != WorldTypes.BuildingKind.CANOPY
-					and Geometry2D.is_point_in_polygon(car.place, building.footprint)
+					and Polygons.contains(building.footprint, car.place)
 				):
 					built_over.append(car.place)
 	check(built_over.is_empty(), "Überbaut: %s" % built_over)
@@ -121,7 +121,7 @@ func test_fences_leave_gaps() -> void:
 				):
 					on_road.append(place)
 				for patch: Plot.Patch in plot.patches:
-					if patch.is_entry and Geometry2D.is_point_in_polygon(place, patch.corners):
+					if patch.is_entry and Polygons.contains(patch.corners, place):
 						blocked.append(place)
 	check(count > 200, "Genug Zäune: %d" % count)
 	check(on_road.size() * 100 <= count, "Auf der Fahrbahn: %s" % on_road)

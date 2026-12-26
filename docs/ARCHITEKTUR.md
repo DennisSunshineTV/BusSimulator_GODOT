@@ -50,15 +50,15 @@ dem Ladebildschirm.
 
 ## Spielwelt
 
-Der Import läuft einmalig außerhalb des Spiels und dauert rund zweieinhalb Minuten. Gleiche Quelldaten ergeben
+Der Import läuft einmalig außerhalb des Spiels und dauert rund zehn Minuten. Gleiche Quelldaten ergeben
 immer dieselbe Welt. `import_world.gd` geht so vor:
 
 | Schritt | Ergebnis |
 |---|---|
 | `_clean_elevation` | Höhenmodell ohne Hallen, Hausdächer und Baumkronen |
-| `_build_roads` | Gebäude, Straßen und Kreuzungen |
+| `_build_roads` | Gebäude, Läden und Betriebe, Straßen und Kreuzungen |
 | `_shape_land` | Gelände, angepasst an Straßen, Höfe und Gewässer, dazu die Äcker |
-| `_place_things` | Gegenstände, Läden, Schilder, Sperren und Haltestellen |
+| `_place_things` | Gegenstände, Schilder, Sperren und Haltestellen |
 | Speichern | `ochtendung_bassenheim.res` (`WorldData`), daraus `lines.res`, `map.res` und `surroundings.res` |
 
 `GroundBuilder` hält Bodenarten und Höhen im Raster von 4 m. Nur der sichtbare Teil eines Wegs formt das
@@ -92,6 +92,7 @@ Gebäude in einem Ausschnitt. Beide lesen nur Zahlenfelder.
 | Der Bus wird auf seiner eigenen Straße abgesetzt, auch unter einer Brücke | `test_bus_placement.gd` |
 | Ein 12-m-Bus fährt jede Linie ganz ab und bleibt mit allen Rädern auf der Fahrbahn | `test_lanes.gd` |
 | Haltestellen liegen am rechten Bordstein, Fahrpläne sind realistisch | `test_lines.gd` |
+| Auf jedem Linienweg ist Platz für einen Bus | `test_line_ways.gd` |
 | Jeder Sitz ist erreichbar, Füße rutschen beim Gehen nicht, Wartende stehen auf dem Warteplatz | `test_people.gd` |
 | Grundstücke überlappen nicht, Zufahrten bleiben frei, Linienwege sind lückenlos, kein Auto parkt darauf | `test_plots.gd` |
 | Straßenseiten haben Fenster, Öffnungen überschneiden sich nicht, Läden haben Platz | `test_facades.gd` |
@@ -196,15 +197,17 @@ Beim Import, in dieser Reihenfolge:
 | `ShoreTrimmer` | Lässt Stichwege vor dem Ufer enden, statt im See |
 | `UnderpassOpener` | Baut kurze Unterführungen offen: Die obere Straße erhält eine Brücke, bei schräger Lage eine längere |
 | `RoadProfile` | Höhenverlauf aller Straßen, siehe unten |
-| `RoadFitter`, `RoadCenterer` | Rückt Straßen in die Mitte zwischen den Häusern; Ortslage, Tempolimit, Fahrbahnbreite und Gehwege je nach Bebauung |
-| `JunctionBuilder`, `CornerFitter` | Kreuzungen, scharfe Knicke und Wendeplätze mit Kreisbögen; kürzt die Straßen passend |
+| `RoadFitter`, `RoadCenterer` | Rückt Straßen in die Mitte zwischen den Häusern; Ortslage, Tempolimit, Fahrbahnbreite und Gehwege je nach Bebauung. Auf Buslinien bleibt eine Straße nur an der Engstelle selbst schmal (`RoadSegment.extra_width`) |
+| `JunctionBuilder`, `CornerFitter` | Kreuzungen, scharfe Knicke und Wendeplätze mit Kreisbögen; kürzt die Straßen passend. Wo Buslinien abbiegen, werden die Bögen so weit, wie es die Häuser zulassen |
 | `TaperPlanner` | Weitet die Fahrbahn allmählich auf, etwa vor einem Abbiegestreifen. Auffahrten, die in OpenStreetMap bis zur Achse der Autobahn reichen, enden am äußeren Fahrstreifen |
 | `JunctionShaper`, `JunctionRelief`, `TriangleNet` | Form der Kreuzungsflächen: Die Hauptstraße läuft ruhig hindurch, die übrigen schließen weich an |
 | `PathTrimmer`, `PavementIndex` | Lässt Wege genau am Gehweg oder Fahrbahnrand münden |
 | `RoadGrader` | Dämme und Einschnitte im Gelände entlang der Straßen |
 | `RoadsideIndex` | Sucht Masten, Bäumen und Schildern einen Platz neben allen Fahrbahnen; auch Zäune und Mauern weichen aus |
-| `StopCollector`, `StopPlacer` | Haltestellen und Linienwege; rückt Halte aus Kreuzungen heraus auf ein Stück, an dem ein Bus Platz hat |
+| `StopCollector`, `StopPlacer` | Haltestellen und Linienwege; rückt Halte aus Kreuzungen heraus auf ein Stück, an dem ein Bus Platz hat und hinter dem Bord kein Haus steht; kennt OSM nur einen Mast für beide Richtungen, kommt gegenüber einer hinzu |
 | `LineBuilder`, `RouteTracer` | Linienwege, Haltepunkte und Fahrplan (siehe Linienbetrieb) |
+| `SweepClearer` | Rückt Schilder, Laternen und Bänke aus dem Bereich, über den die Busse in Kurven schwenken |
+| `HouseShifter` | Rückt Häuser zurück, deren Ecken in engen Gassen auf der Fahrbahn stünden |
 | `MapBuilder` | Vereinfachte Karte für Hauptmenü und Fahranzeige |
 
 `RoadSegment.rank()` ordnet Straßen nach ihrer Klasse. An jeder Kreuzung entscheidet dieser Rang, wer
@@ -223,6 +226,7 @@ sich diese Teile reihum an, bis alle zufrieden sind:
 | `RoadEntries` | Die durchgehende Straße gibt an einer Kreuzung die Höhe vor. Die einmündende bleibt neben ihr eben, dahinter wächst ihre Steigung allmählich, auch über Gabelungen hinweg |
 | `RoadNeighbors` | Fahrbahnen dicht nebeneinander liegen gleich hoch; je breiter die Lücke, desto mehr Höhe trägt die Böschung dazwischen |
 | `_round_off` | Rundet Kuppen und Wannen aus |
+| `RoadIroner` | Bügelt zuletzt aus, was zwischen dicht aufeinanderfolgenden Einmündungen an Knicken übrig ist |
 
 - Je Nachbarstraße zählt nur der nächste Fußpunkt, und gleich wichtige Straßen kommen einander alle
   gleichzeitig entgegen. Sonst schaukeln sich beide Fahrbahnen zu Wellen auf.
@@ -248,7 +252,7 @@ sich diese Teile reihum an, bis alle zufrieden sind:
 | `Ironwork` | Schachtdeckel, Straßenabläufe, Schieber und Hydranten als dünne Flächen |
 | `GuardRail` | Schutzplanken im Mittelstreifen der Autobahn und an steilen Böschungen, mit abgesenkten Enden |
 | `RoadLayer`, `RoadsideLayer` | Fahrbahn in jeder Entfernung, Straßenrand im Umkreis von 900 m |
-| `LanePath`, `LaneFitter`, `RoadBed` | Fahrlinie für einen Bus: Mitte der rechten Spur, Abbiegestreifen, Bögen über Kreuzungen; seitlich verschoben, bis alle Räder auf der Fahrbahn bleiben. An engen Ecken holt sie für die hinteren Wagen der Gelenkbusse weiter aus; deren Weg berechnet `SweptPath` |
+| `LanePath`, `LaneFitter`, `CornerSwinger`, `RoadBed` | Fahrlinie für einen Bus: Mitte der rechten Spur, Abbiegestreifen, Bögen über Kreuzungen; seitlich verschoben, bis alle Räder auf der Fahrbahn bleiben. An engen Ecken holt sie für die hinteren Wagen der Gelenkbusse weiter aus; deren Weg berechnet `SweptPath` |
 | `RouteFinder` | Schnellster Weg über das Straßennetz als solche Fahrlinie |
 
 `RoadSurfaces` speist Bild und Kollision aus denselben Flächen. Nur das durchlaufende Band auf
@@ -300,6 +304,7 @@ und zwar unveränderlich je Gebäude.
 | `RoofDetailPlanner` | Schornsteine, Gauben, Dachfenster und Solarflächen |
 | `BuildingMesher`, `BuildingRoofMesher` | Grundkörper und Dach für alle Entfernungen |
 | `BuildingDetailMesher`, `TimberFrame` | Gewände, Stufen, Vordächer, Rinnen und Fachwerk in der Nähe |
+| `DoorSteps` | Podest und Stufen vor einer Tür, für Darstellung und Kollision dieselben: am Hang bis zum Boden, an Straßen und Fußwegen seitlich, in engen Gassen nur als schmale Trittstufe |
 | `BuildingKit`, `BuildingFittings` | Vorgefertigte Teile und ihre Plätze; die Formen stehen in `FacadeParts` und `RoofParts` |
 | `PartCanvas`, `PartBatches` | Oberflächen je Material und Exemplarlisten; auch für Grundstücke |
 | `opening.gdshader`, `room.gdshaderinc` | Fenster, Türen und Tore auf einem Rechteck, dahinter ein Zimmer ohne Geometrie |
@@ -332,6 +337,8 @@ Der Import plant alle befestigten Flächen abseits der Straßen, zur Laufzeit we
 | `YardSiteFinder` (Import) | Findet Flächen, die befestigt gehören: Parkplätze aus der Karte, Höfe um Hallen, Bauernhöfe und Kirchen |
 | `YardPlanner`, `OutlineCutter` (Import) | Schneidet sie genau am Straßenrand zu und benennt jede Kante: frei, Naht, Straße, Wand |
 | `BayPlanner`, `YardDesigner` (Import) | Stellplätze entlang der Fahrgassen, Lagergut, Zäune, Laternen und Bäume je Art des Hofs |
+| `EntranceClearer` (Import) | Entfernt Lagergut vor Ladentüren und öffnet dort die Zäune |
+| `PathSettler` (Import) | Senkt Fußwege neben Teichen auf das Ufer ab |
 | `YardLeveler` (Import) | Ebnet das Gelände ein; auf dem Hof höchstens 7,5 % Neigung, daneben eine Böschung. Sportplätze liegen in einer Ebene |
 | `YardData`, `BayRow` | Gespeichertes Ergebnis |
 | `YardDeck` | Höhe der Decke; gleicht sich auf 4,5 m an Fahrbahn oder Gehweg an. `GroundLevel` hält eine je Kachel |
@@ -353,7 +360,10 @@ Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
 | `FixturePlanner` (Import) | Übernimmt einzelne Gegenstände aus der Karte und richtet Spielplätze ein |
 | `GravePlanner` (Import) | Grabreihen zwischen den Wegen eines Friedhofs, Hecke und Bäume |
 | `SportsPlanner` (Import) | Belag, Spielfelder, Tore, Netze und Flutlicht je Sportart |
-| `TradePlanner` (Import) | Ordnet Läden und Betriebe einem Gebäude zu; Läden tragen ihren Namen, Praxen und Handwerker nur die Branche |
+| `TradeCatalog` (Import) | Übersetzt Einträge der Karte in Branche und Aufschrift; Läden tragen ihren Namen, Praxen und Handwerker nur die Branche |
+| `TradePlanner` (Import) | Ordnet Läden und Betriebe einem Gebäude zu |
+| `ShowHomes` (Import) | Macht die Musterhäuser der Fertighausausstellung zu Wohnhäusern mit Gärten statt Hallen auf Asphalt |
+| `TenantSplitter` (Import) | Teilt ein Gebäude mit mehreren Läden in Abschnitte mit eigener Front, eigenem Schild und eigener Tür |
 | `Fixture` | Arten, Hindernisse und Lage; in `WorldData` stehen nur Ort, Drehung und Art |
 | `FixtureKit`, `FixtureLayer` | Vier Ausführungen je Art als vorgefertigte Teile |
 | `StreetThings`, `PlayThings`, `GraveMesher` | Bauen die Formen mit den Werkzeugen aus `ThingMesher` |
@@ -365,7 +375,7 @@ Straßen ihre Höhe bekommen; sonst kletterten Zufahrten bis auf Dachhöhe.
 
 - **Neuer Gegenstand:** Eintrag in `Fixture.Kind`, Hindernis in `Fixture.OBSTACLES`, Form in einem der
   Mesher, Zuordnung in `FixturePlanner`; danach die Welt neu importieren.
-- **Neue Branche:** Eintrag in `TradePlanner`. Firmenzeichen werden nicht nachgebaut, Namen stehen in eigener Schrift.
+- **Neue Branche:** Eintrag in `TradeCatalog`, danach die Welt neu importieren. Firmenzeichen werden nicht nachgebaut, Namen stehen in eigener Schrift.
 
 ## Bewuchs und Boden
 
@@ -486,7 +496,7 @@ Zustand des Busses. Jedes Dreieck muss zu seiner Normalen gewickelt sein – `Me
 ## Linienbetrieb
 
 `build_lines.tscn` erzeugt `data/world/lines.res` (`LineNetwork`): `RouteTracer` überträgt die Linienwege aus
-OpenStreetMap auf die Straßen der Spielwelt, `LanePath` und `LaneFitter` machen daraus eine Fahrlinie,
+OpenStreetMap auf die Straßen der Spielwelt, `LanePath`, `LaneFitter` und `CornerSwinger` machen daraus eine Fahrlinie,
 `Timetable` rechnet Fahrzeiten und Abfahrten. Das Hauptmenü lädt nur diese Datei und die Karte.
 
 | Teil | Aufgabe |
@@ -699,8 +709,9 @@ Fahrt an und lässt alle Pedale los. Automatische Läufe pausieren nicht.
 | `rendering` | Texturen, Shader und Baumbilder auf der Grafikkarte |
 
 `run_tests.ps1` startet alle Teile gleichzeitig. Eine neue Datei in `integration` oder `driving` gehört dort
-in die Liste, sonst bricht der Lauf mit einem Hinweis ab. Jeder Teil hat 180 Sekunden. Eine beliebige
-Linie fährt der Test so ab:
+in die Liste, sonst bricht der Lauf mit einem Hinweis ab. Den Gang durch alle Geschäfte und die
+Prüfung ihrer Räume teilen sich je zwölf Läufe (`SPLITS_ITSELF`), die Linienwege fünf; die übrigen Tests
+teilt der Lauf nach Dateien auf. Jeder Teil hat 900 Sekunden. Eine beliebige Linie fährt der Test so ab:
 
 ```powershell
 & $env:GODOT --headless --path . --fixed-fps 20 res://tests/test_runner.tscn -- --tests --suite=driving --only=test_line_trip --bus=solo --line=350 --direction=koblenz
@@ -735,7 +746,9 @@ Linie fährt der Test so ab:
 | Scheinwerfer | ein Kegel mit Lichtverteilung, am Tag gedimmt | Spart eine Schattenkarte; die Nacht ist im Bild stark aufgehellt |
 | Kontaktschatten | aus | Erzeugten schwarze Punkte auf Gras |
 | Verdeckungsprüfung | aus | Zwischen niedrigen Häusern ist wenig ganz verdeckt: Sie sparte der Grafikkarte höchstens 0,5 ms und kostete den Prozessor bis zu 0,6 ms je Bild |
-| Vielecke | `Polygons` statt `Geometry2D` | Kilometer vom Ursprung entfernt reicht einfache Genauigkeit für kleine Stücke nicht; Decken bekamen Löcher |
+| Vielecke | `Polygons` statt `Geometry2D` | Kilometer vom Ursprung entfernt reicht einfache Genauigkeit für kleine Stücke nicht; Decken bekamen Löcher. `is_point_in_polygon` irrte sich dort bei jeder hundertsten Stelle |
+| Bundesstraßen mit getrennten Fahrbahnen | wie Autobahnen, aber ohne Standstreifen (`RoadLanes.is_trunk`) | Die B 9 hat keinen; mit ihm überdeckten sich beide Richtungen |
+| Größe der Welt | 13,3 × 9,3 km in einer Datei, Kacheln nur im Umkreis der Kamera | Bildrate und Speicher hängen von der Umgebung ab, nicht von der Größe; nur Laden und Import dauern länger |
 | Eckpunktfarben | `linear_color()` statt `pow()` | Kantenglättung rechnet über Dreiecke hinaus; negative Farben ergaben riesige Leuchtflecken |
 | LOD | `MeshLodBuilder` | Godot erzeugt LODs sonst nur für importierte Dateien |
 | Fahrlinien | beim Import berechnet und mitgeliefert | Suche und Anpassung dauern Sekunden; Menü, Karte, Fahrplan und Prüffahrer lesen dieselbe Linie |

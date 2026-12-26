@@ -106,6 +106,24 @@ func untangle() -> void:
 		first += 1
 
 
+## Fügt zwischen den Querschnitten [param step] und [param step] + 1 weitere ein, höchstens
+## [param spacing] Meter auseinander.
+func refine(step: int, spacing: float) -> void:
+	var parts: int = ceili(line[step].distance_to(line[step + 1]) / spacing)
+	for part: int in range(1, parts):
+		var share: float = part / float(parts)
+		# Hier liegt vor dem Einfügen noch der ursprüngliche nächste Querschnitt.
+		var far: int = step + part
+		line.insert(far, line[step].lerp(line[far], share))
+		outward.insert(far, outward[step].lerp(outward[far], share))
+		sidewalks.insert(far, lerpf(sidewalks[step], sidewalks[far], share))
+		along.insert(far, lerpf(along[step], along[far], share))
+		kerbs.insert(far, lerpf(kerbs[step], kerbs[far], share))
+		joined.insert(far, joined[step] & joined[far])
+		if not gutter_rises.is_empty():
+			gutter_rises.insert(far, lerpf(gutter_rises[step], gutter_rises[far], share))
+
+
 static func distances_along(points: PackedVector3Array) -> PackedFloat32Array:
 	var distances: PackedFloat32Array = [0.0]
 	for index: int in range(1, points.size()):

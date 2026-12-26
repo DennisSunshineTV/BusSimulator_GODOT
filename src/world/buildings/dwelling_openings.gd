@@ -74,12 +74,23 @@ func _plan_shop_front(wall: BuildingModel.Wall) -> void:
 	var count: int = OpeningPlanner.bay_count(wall, PITCH)
 	var room: float = (wall.length - 2.0 * OpeningPlanner.MARGIN) / maxi(count, 1)
 	var door: int = mini(int(_style.between(0.2, 0.8) * count), count - 1)
+	# Die Tür rückt weiter, wo ein Nachbar die Wand verdeckt.
+	for step: int in count:
+		var next: int = (door + step) % count
+		if not _is_covered(wall, OpeningPlanner.bay_center(wall, next, count)):
+			door = next
+			break
 	for bay: int in count:
 		var middle: float = OpeningPlanner.bay_center(wall, bay, count)
 		if bay == door:
 			_planner.add_shop(wall, middle, 0.0, Vector2(minf(1.5, room - 0.25), OpeningPlanner.SHOP_HEAD))
 		else:
 			_planner.add_shop(wall, middle, SILL, Vector2(room - 0.3, OpeningPlanner.SHOP_HEAD - SILL))
+
+
+func _is_covered(wall: BuildingModel.Wall, middle: float) -> bool:
+	const HALF_DOOR: float = 0.75
+	return _model.is_blocked(wall, middle - HALF_DOOR, 0.0) or _model.is_blocked(wall, middle + HALF_DOOR, 0.0)
 
 
 func _choose_use(is_front: bool) -> Use:
@@ -196,8 +207,8 @@ func _plan_gable_windows(width: float, height: float) -> void:
 		bay.wall = OpeningPlanner.gable_wall(gable)
 		bay.room = width + 0.9
 		# Giebel im Inneren eines anderen Flügels bleiben unsichtbar.
-		if Geometry2D.is_point_in_polygon(
-			bay.wall.point(bay.wall.length * 0.5, 0.3), _model.plan.ring
+		if Polygons.contains(
+			_model.plan.ring, bay.wall.point(bay.wall.length * 0.5, 0.3)
 		):
 			continue
 		var bottom: float = _style.eaves + 0.45

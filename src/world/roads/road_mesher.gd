@@ -21,7 +21,7 @@ static func build(world: WorldData, index: WorldIndex, tile: Vector2i) -> RoadSu
 	mesher._index = index
 	mesher._target = RoadSurfaces.new(Vector3(corner.x, 0.0, corner.y))
 	mesher._kerbs = index.kerb_plan(tile)
-	mesher._roadside = RoadsideMesher.new(world, mesher._target)
+	mesher._roadside = RoadsideMesher.new(world, index, mesher._target)
 	mesher._bridges = BridgeMesher.new(world, index, mesher._target)
 	for part: Vector3i in WorldIndex.items(index.roads, tile):
 		mesher._add_road(part.x, part.y, part.z)

@@ -50,6 +50,11 @@ func _process(_delta: float) -> void:
 func _exit_tree() -> void:
 	_waiting.clear()
 	for job: BackgroundJob in _running:
+		# Entsteht im Auftrag gerade ein Netz, wartet er auf den Hauptthread; ein bloßes join() bliebe
+		# dann für immer stehen.
+		while not job.is_work_done():
+			RenderingServer.force_sync()
+			OS.delay_usec(_POLL_USEC)
 		job.join()
 	_running.clear()
 	_ready_jobs.clear()

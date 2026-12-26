@@ -29,7 +29,11 @@ func test_report_rewards_a_good_drive() -> void:
 	check(late.score(TripReport.Part.PUNCTUALITY) < 30.0, "Viel zu spät")
 	var sloppy: TripReport = _driven(1.0, 5.0, 1.4)
 	check(sloppy.score(TripReport.Part.STOPPING) < 25.0, "Schlecht gehalten")
-	good.events = {RideMonitor.Kind.HARD_BRAKE: 6, RideMonitor.Kind.FAST_CORNER: 4}
+	# Es zählt, wie oft das je Kilometer vorkommt.
+	good.events = {
+		RideMonitor.Kind.HARD_BRAKE: roundi(good.distance_km * 0.7),
+		RideMonitor.Kind.FAST_CORNER: roundi(good.distance_km * 0.5),
+	}
 	check(good.score(TripReport.Part.COMFORT) < 60.0, "Unruhige Fahrt")
 	good.records[3].was_missed = true
 	good.records[3].along = NAN

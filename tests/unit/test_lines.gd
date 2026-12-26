@@ -9,13 +9,29 @@ func _main_route() -> LineRoute:
 
 
 func test_every_line_runs_both_ways() -> void:
-	check_equal(_network.lines()[0], "350", "Hauptlinie zuerst")
-	check(_network.lines().size() >= 6, "Linien: %s" % _network.lines())
+	var most: int = 1000
+	for line: String in _network.lines():
+		var stops: int = 0
+		for route: LineRoute in _network.directions(line):
+			stops = maxi(stops, route.stops.size())
+		check(stops <= most, "Linie %s steht nach ihrer Bedeutung" % line)
+		most = stops
+	for line: String in ["350", "331", "332", "330"] as Array[String]:
+		check(line in _network.lines(), "Linie %s fährt" % line)
+	check(_network.lines().size() >= 10, "Linien: %s" % _network.lines())
 	for line: String in _network.lines():
 		check_equal(_network.directions(line).size(), 2, "Richtungen der Linie %s" % line)
 		for route: LineRoute in _network.directions(line):
 			check(_network.reverse_of(route) != route, "Gegenrichtung von %s" % route.title())
 			check(not route.destination.is_empty(), "Ziel der Linie %s" % line)
+
+
+## Schilder, Laternen und Bänke rückt der Weltimport aus dem Bereich, über den ein Bus schwenkt.
+func test_nothing_stands_where_buses_swing() -> void:
+	var world: WorldData = load(WorldData.PATH)
+	var clearer: SweepClearer = SweepClearer.new(world, WorldIndex.create(world), _network.routes)
+	clearer.clear()
+	check_equal(clearer.moved + clearer.removed, 0, "Gegenstände im Weg der Busse")
 
 
 func test_paths_are_smooth() -> void:
@@ -85,12 +101,12 @@ func test_demand_follows_the_day() -> void:
 	check(Demand.rush(7.3) > 1.8, "Andrang am Morgen %.2f" % Demand.rush(7.3))
 	check(Demand.rush(7.3) > Demand.rush(10.0) and Demand.rush(10.0) > Demand.rush(22.5), "Tagesgang")
 	var weather: Weather = Weather.create(Weather.Kind.CLEAR)
-	var morning: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, weather)
-	var night: Demand = Demand.create(Trip.create(_main_route(), 22 * 60 + 7), 41, weather)
+	var morning: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, 58, weather)
+	var night: Demand = Demand.create(Trip.create(_main_route(), 22 * 60 + 7), 41, 58, weather)
 	check(morning.riders.size() > night.riders.size(), "Morgens voller: %d statt %d" % [
 		morning.riders.size(), night.riders.size()
 	])
-	var again: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, weather)
+	var again: Demand = Demand.create(Trip.create(_main_route(), 7 * 60 + 7), 41, 58, weather)
 	check_equal(again.riders.size(), morning.riders.size(), "Gleicher Startwert, gleiche Fahrgäste")
 	for rider: Rider in morning.riders:
 		check(rider.to > rider.from, "Ziel hinter dem Einstieg")

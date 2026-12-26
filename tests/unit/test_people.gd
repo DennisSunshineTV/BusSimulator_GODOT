@@ -166,4 +166,4 @@ func test_waiting_people_stand_on_the_platform() -> void:
 						crowded += 1
 				points.append(spot.point)
 	check(visited.size() > 25, "%d Haltestellen" % visited.size())
-	check(crowded <= 4, "%d Paare stehen zu dicht" % crowded)
+	check(crowded <= visited.size() * 0.1, "%d Paare stehen zu dicht" % crowded)

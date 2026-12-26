@@ -35,9 +35,14 @@ static func _corners(center: Vector2, size: Vector2, facing: Vector2, margin: fl
 	return [center - side - front, center + side - front, center + side + front, center - side + front]
 
 
+## Ob ein Rechteck ganz im Raum liegt, gleich was dort steht.
+func is_inside(center: Vector2, size: Vector2, facing: Vector2) -> bool:
+	return Geometry2D.clip_polygons(_corners(center, size, facing, 0.0), plan.room).is_empty()
+
+
 ## Ob ein Möbel der Breite und Tiefe [param size] hier Platz hat; [param gap] bleibt ringsum frei.
 func fits(center: Vector2, size: Vector2, facing: Vector2, gap: float = 0.0) -> bool:
-	if not Geometry2D.clip_polygons(_corners(center, size, facing, 0.0), plan.room).is_empty():
+	if not is_inside(center, size, facing):
 		return false
 	var wide: PackedVector2Array = _corners(center, size, facing, gap - 0.005)
 	return _taken.all(func(other: PackedVector2Array) -> bool:

@@ -44,17 +44,20 @@ func _design(site: YardSite) -> void:
 			bays.fill_parking()
 			_light_edges(500.0)
 		WorldTypes.YardKind.WORKS:
+			bays.add_customer_bays()
 			bays.add_staff_bays()
 			_add_storage()
 			_add_sundries(GOODS[WorldTypes.YardKind.WORKS], 0.4)
 			_add_fences()
 			_light_edges(2500.0)
 		WorldTypes.YardKind.LOGISTICS:
+			bays.add_customer_bays()
 			bays.add_staff_bays()
 			_add_sundries(GOODS[WorldTypes.YardKind.LOGISTICS], 0.3)
 			_add_fences()
 			_light_edges(1200.0)
 		WorldTypes.YardKind.BUSINESS:
+			bays.add_customer_bays()
 			bays.add_staff_bays()
 			_add_sundries(GOODS[WorldTypes.YardKind.BUSINESS], 0.35)
 			if _random.randf() < 0.6:

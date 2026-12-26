@@ -62,6 +62,7 @@ const BUS_TAG: String = "bus_line"
 ## Mindestbreiten, damit zwei Busse aneinander vorbei- und einer um Kurven kommt.
 const _BUS_ROAD: float = 6.0
 const _BUS_LANE: float = 4.5
+const _BUS_RING: float = 6.5
 
 
 static func is_road(way: OsmExtract.Way) -> bool:
@@ -180,6 +181,8 @@ static func _width_of(way: OsmExtract.Way, segment: RoadSegment) -> float:
 	if tag.is_valid_float() and tag.to_float() >= 1.0:
 		return clampf(tag.to_float(), 1.0, 25.0)
 	var usual: float = _usual_width(way, segment)
+	if way.tags.has(BUS_TAG) and way.tag("junction") == "roundabout":
+		return maxf(usual, _BUS_RING)
 	if way.tags.has(BUS_TAG):
 		return maxf(usual, _BUS_LANE if segment.oneway else _BUS_ROAD)
 	return usual
@@ -188,10 +191,8 @@ static func _width_of(way: OsmExtract.Way, segment: RoadSegment) -> float:
 static func _usual_width(way: OsmExtract.Way, segment: RoadSegment) -> float:
 	match segment.road_class:
 		WorldTypes.RoadClass.MOTORWAY:
-			return (
-				segment.lanes * RoadLanes.MOTORWAY_LANE
-				+ RoadLanes.MOTORWAY_STRIP + RoadLanes.MOTORWAY_SHOULDER
-			)
+			var section: Vector3 = RoadLanes.section_of(segment)
+			return section.x + segment.lanes * section.y + section.z
 		WorldTypes.RoadClass.LINK:
 			return 5.5 if segment.lanes == 1 else segment.lanes * 3.5 + 1.0
 		WorldTypes.RoadClass.MAIN:

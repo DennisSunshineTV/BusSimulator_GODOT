@@ -29,7 +29,11 @@ func test_line_trip_from_menu_to_report() -> void:
 	press_button(drive.pause_menu, "Hauptmenü")
 	await arrive_in_menu()
 	check_equal(GameSession.mode, GameSession.Mode.LINE, "Das Menü zeigt wieder die Linienfahrt")
-	# Bliebe von der Welt etwas übrig, wüchse der Speicher mit jeder weiteren Fahrt.
+	# Bliebe von der Welt etwas übrig, wüchse der Speicher mit jeder weiteren Fahrt. Abgebrochene
+	# Aufträge rechnen noch zu Ende und halten sie so lange fest.
+	await check_eventually(
+		func() -> bool: return Jobs.pending_count() == 0, 30.0, "Kein Auftrag der Fahrt läuft mehr"
+	)
 	for title: String in traces:
 		check(traces[title].get_ref() == null, "%s nach der Fahrt freigegeben" % title)
 	check_equal(ResourceLoader.has_cached(WorldData.PATH), is_kept, "Weltdaten nach der Fahrt freigegeben")

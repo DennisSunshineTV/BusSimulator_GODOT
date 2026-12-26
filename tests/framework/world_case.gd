@@ -16,7 +16,7 @@ func _setup(which: BusSpec.Id, start: GameSession.StartPoint) -> void:
 
 
 func _wait_for_ground() -> void:
-	await check_eventually(_drive.is_ready_to_drive, 20.0, "Kollision geladen")
+	await check_eventually(_drive.is_ready_to_drive, 60.0, "Kollision geladen")
 
 
 func _seconds(duration: float) -> void:

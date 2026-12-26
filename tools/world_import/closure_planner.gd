@@ -19,6 +19,8 @@ const _CLEAR: float = 3.0
 const _INNER: float = 600.0
 
 var points: Array[WorldPoint] = []
+## Straßenabschnitte, auf denen eine Sperre steht.
+var closed: Dictionary[RoadSegment, bool] = {}
 ## Straßenenden am Rand, die trotz der Sperren erreichbar bleiben.
 var open_ends: int = 0
 
@@ -68,6 +70,7 @@ func _collect(inside: Rect2) -> void:
 			if _closures.has(segment):
 				if _inner_ends[segment] == node:
 					points.append(_closures[segment])
+					closed[segment] = true
 				continue
 			var next: int = segment.end_node if segment.start_node == node else segment.start_node
 			if not seen.has(next):
@@ -90,7 +93,9 @@ func _follow(segment: RoadSegment, from_end: bool, travelled: float) -> void:
 	var wanted: float = (_MOTORWAY_DISTANCE if _is_motorway(segment) else _DISTANCE) - travelled
 	var is_junction: bool = others.size() > 1
 	var is_access: bool = segment.road_class == WorldTypes.RoadClass.SERVICE
-	var latest: float = length - (0.0 if not is_junction else _BEHIND_ACCESS if is_access else _BEHIND_JUNCTION)
+	var behind: float = _BEHIND_ACCESS if is_access else _BEHIND_JUNCTION
+	var inner_trim: float = segment.start_trim if from_end else segment.end_trim
+	var latest: float = length - (maxf(behind, inner_trim + _CLEAR) if is_junction else 0.0)
 	var earliest: float = maxf(_LEAST - travelled, (segment.end_trim if from_end else segment.start_trim) + _CLEAR)
 	if (is_junction and latest < earliest) or (not is_junction and wanted > length):
 		for other: RoadSegment in others:

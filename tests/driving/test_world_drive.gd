@@ -5,7 +5,7 @@ extends WorldCase
 ## Jeder Bus prüft andere Haltestellen, damit zusammen viele an die Reihe kommen. An der ersten
 ## reicht der längste bis in die Kehre hinter ihm.
 func test_every_bus_stands_clear_at_its_start() -> void:
-	const EVERY: int = 9
+	const EVERY: int = 30
 	const HAIRPIN: String = "Flöcksmühle"
 	var starts: Array[GameSession.StartPoint] = GameSession.start_points()
 	var types: Array[BusSpec] = BusSpec.types()

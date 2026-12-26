@@ -34,7 +34,7 @@ func _init() -> void:
 	column.add_theme_constant_override("separation", 10)
 	add_child(column)
 	column.add_child(UiStyle.label("Bus-Simulator", 46, UiStyle.TEXT, UiStyle.Weight.LIGHT))
-	column.add_child(UiStyle.label("Ochtendung – Bassenheim", 18, UiStyle.TEXT_MUTED))
+	column.add_child(UiStyle.label("Ochtendung – Bassenheim – Mülheim-Kärlich", 18, UiStyle.TEXT_MUTED))
 	_add_gap(column, 16.0)
 	_modes.chosen.connect(func(index: int) -> void: mode_chosen.emit(index as GameSession.Mode))
 	column.add_child(_modes)

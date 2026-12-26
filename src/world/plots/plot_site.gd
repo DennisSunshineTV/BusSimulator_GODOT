@@ -15,6 +15,12 @@ class Opening:
 
 ## Zäune, Hecken und Mauern lassen neben der Fahrbahn Platz für breite Fahrzeuge.
 const ROAD_CLEARANCE: float = 0.65
+## So weit bleibt es in schmalen Straßen beiderseits der Mitte frei, damit ein Bus samt Überhang
+## hindurchkommt; in Gassen, in denen er Hausecken ausweicht, noch weiter.
+const _LANE_HALF: float = 2.7
+const _ALLEY_HALF: float = 3.6
+## An Kreuzungen schwenkt die Front eines Busses über den Fahrbahnrand hinaus.
+const JUNCTION_CLEARANCE: float = 1.4
 
 var plot: Plot
 var random: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -44,7 +50,7 @@ func _init(world: WorldData, index: WorldIndex, p_plot: Plot) -> void:
 	random.seed = hash(plot.house.variation)
 	house = _local_box(plot.house.footprint)
 	built = house
-	for tile: Vector2i in _tiles_of(plot.bounds.grow(ROAD_CLEARANCE)):
+	for tile: Vector2i in _tiles_of(plot.bounds.grow(JUNCTION_CLEARANCE)):
 		_add_roadsides(tile)
 	for building: BuildingData in plot.buildings:
 		built = built.merge(_local_box(building.footprint))
@@ -66,14 +72,19 @@ static func _tiles_of(box: Rect2) -> Array[Vector2i]:
 
 
 func _add_roadsides(tile: Vector2i) -> void:
-	var near: Rect2 = plot.bounds.grow(ROAD_CLEARANCE)
+	var near: Rect2 = plot.bounds.grow(JUNCTION_CLEARANCE)
 	var outlines: Array[PackedVector2Array] = []
 	for part: Vector3i in WorldIndex.items(_index.roads, tile):
 		var geometry: RoadGeometry = _index.geometries[part.x]
 		if geometry.segment.is_drivable() and not geometry.segment.tunnel:
-			outlines.append(RoadCorridors.of_road(geometry, part.y, part.z, 0.0, ROAD_CLEARANCE))
+			var narrowest: float = geometry.halves[part.y]
+			for step: int in range(part.y, part.z + 1):
+				narrowest = minf(narrowest, geometry.halves[step])
+			outlines.append(RoadCorridors.of_road(
+				geometry, part.y, part.z, 0.0, maxf(ROAD_CLEARANCE, _free_half(narrowest) - narrowest)
+			))
 	for junction: RoadJunction in WorldIndex.items(_index.junctions, tile):
-		outlines.append_array(RoadCorridors.of_junction(junction, 0.0, ROAD_CLEARANCE))
+		outlines.append_array(RoadCorridors.of_junction(junction, 0.0, JUNCTION_CLEARANCE))
 	for outline: PackedVector2Array in outlines:
 		if RoadCorridors.bounds_of(outline).intersects(near):
 			_roadsides.append(outline)
@@ -81,11 +92,26 @@ func _add_roadsides(tile: Vector2i) -> void:
 
 ## Wie weit eine Einfriedung von der Grundstücksgrenze abrücken muss, damit neben der Fahrbahn
 ## genug Platz bleibt.
-func road_setback(place: Vector2) -> float:
-	var spot: RoadSpot = _index.road_spot(place, 12.0)
+func road_setback(from: Vector2, to: Vector2) -> float:
+	const REACH: float = 12.0
+	const SHARES: Array[float] = [0.02, 0.25, 0.75, 0.98]
+	var spot: RoadSpot = _index.road_spot((from + to) * 0.5, REACH)
 	if spot == null:
 		return 0.0
-	return ROAD_CLEARANCE - (absf(spot.offset) - spot.half())
+	var result: float = spot.half() + ROAD_CLEARANCE - absf(spot.offset)
+	# In einer Biegung kommt die Fahrbahn den Enden näher als der Mitte.
+	for share: float in SHARES:
+		var beside: RoadSpot = _index.road_spot(from.lerp(to, share), REACH)
+		if beside != null:
+			result = maxf(result, _free_half(beside.half()) - absf(beside.offset))
+	return result
+
+
+## Freie Breite ab der Straßenmitte, je nach halber Breite der Fahrbahn.
+static func _free_half(half: float) -> float:
+	const ALLEY: float = 1.5
+	const STREET: float = 1.9
+	return lerpf(_ALLEY_HALF, _LANE_HALF, clampf(inverse_lerp(ALLEY, STREET, half), 0.0, 1.0))
 
 
 func _local_box(outline: PackedVector2Array) -> Rect2:
@@ -130,22 +156,13 @@ func openings_of(model: BuildingModel, kind: BuildingModel.Opening) -> Array[Ope
 ## Wege vor den Türen der Geschäfte ringsum in Weltkoordinaten; dort steht keine Einfriedung.
 func shop_ways() -> Array[PackedVector2Array]:
 	const LENGTH: float = 7.0
-	const BESIDE: float = 0.45
 	var result: Array[PackedVector2Array] = []
-	for building: BuildingData in _index.buildings_in(plot.bounds.grow(1.0)):
+	for building: BuildingData in _index.buildings_in(plot.bounds.grow(LENGTH)):
 		if not InteriorPlan.is_enterable(building):
 			continue
-		var door: BuildingModel.WallPanel = InteriorPlan.entrance_of(model_of(building))
-		if door == null:
-			continue
-		var way: PackedVector2Array = []
-		for corner: Vector2 in [
-			Vector2(-BESIDE, 0.0), Vector2(door.size.x + BESIDE, 0.0),
-			Vector2(door.size.x + BESIDE, LENGTH), Vector2(-BESIDE, LENGTH)
-		] as Array[Vector2]:
-			var place: Vector3 = door.at(corner.x, 0.0, corner.y)
-			way.append(Vector2(place.x, place.z))
-		result.append(way)
+		var way: PackedVector2Array = InteriorPlan.way_to(model_of(building), LENGTH)
+		if not way.is_empty():
+			result.append(way)
 	return result
 
 
@@ -180,7 +197,7 @@ func front_gap() -> float:
 func is_paved(local: Vector2) -> bool:
 	var place: Vector2 = plot.to_world(local)
 	for patch: Plot.Patch in plot.patches:
-		if Geometry2D.is_point_in_polygon(place, patch.corners):
+		if Polygons.contains(patch.corners, place):
 			return true
 	return false
 
@@ -260,7 +277,7 @@ func is_built_over(outline: PackedVector2Array) -> bool:
 
 ## Ob an einer Stelle (Weltkoordinaten) Platz für etwas mit diesem Radius ist.
 func is_free(place: Vector2, radius: float) -> bool:
-	if not plot.contains(place):
+	if not plot.contains(place) or is_on_lane(place):
 		return false
 	for edge: Plot.Edge in plot.sides:
 		if _distance(place, edge.from, edge.to) < radius * 0.8:
@@ -283,7 +300,17 @@ func take(place: Vector2, radius: float) -> void:
 	_taken.append(Vector3(place.x, place.y, radius))
 
 
+## Ob eine Stelle auf einer Fahrbahn oder dicht daneben liegt.
+func is_on_lane(place: Vector2) -> bool:
+	return _roadsides.any(func(outline: PackedVector2Array) -> bool:
+		return Geometry2D.is_point_in_polygon(place, outline)
+	)
+
+
+## Auf Fahrbahnen wächst nichts; manches Grundstück reicht über seine Straße hinweg.
 func add_plant(species: TreeSpecies.Id, place: Vector2, size: float) -> void:
+	if is_on_lane(place):
+		return
 	var plant: Plot.Plant = Plot.Plant.new()
 	plant.species = species
 	plant.place = place
@@ -317,7 +344,7 @@ static func _distance(place: Vector2, a: Vector2, b: Vector2) -> float:
 
 ## Abstand zu einem Vieleck; 0 im Inneren.
 static func _polygon_distance(place: Vector2, outline: PackedVector2Array) -> float:
-	if Geometry2D.is_point_in_polygon(place, outline):
+	if Polygons.contains(outline, place):
 		return 0.0
 	var best: float = INF
 	for index: int in outline.size():

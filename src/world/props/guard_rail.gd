@@ -214,13 +214,14 @@ func _foot(distance: float, side: float) -> Vector3:
 ## Abstand der Planke vom Fahrbahnrand. In schmalen Mittelstreifen teilen sich beide Seiten den Platz.
 func gap_at(distance: float, side: float) -> float:
 	const BEYOND: float = 1.5
+	const REACH: float = 10.0
 	const APART: float = 0.1
 	if side > 0.0 or not _is_motorway(_geometry):
 		return _GAP
 	var half: float = _geometry.half_at(distance)
 	var place: Vector3 = _geometry.sample(distance, side * (half + BEYOND))
-	var spot: RoadSpot = _index.road_spot(Vector2(place.x, place.z), BEYOND, WorldTypes.RoadClass.MOTORWAY)
-	if spot == null or spot.geometry == _geometry:
+	var spot: RoadSpot = _index.road_spot(Vector2(place.x, place.z), REACH, WorldTypes.RoadClass.MOTORWAY)
+	if spot == null or spot.geometry == _geometry or absf(spot.offset) > spot.half():
 		return _GAP
 	var edge: Vector3 = _geometry.sample(distance, side * half)
 	var opposite: Vector3 = spot.at(0.0, signf(spot.offset) * spot.half())

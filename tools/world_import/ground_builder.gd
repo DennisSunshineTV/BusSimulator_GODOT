@@ -111,27 +111,59 @@ func grade_roads(segments: Array[RoadSegment], junctions: Array[RoadJunction]) -
 ## Senkt das Gelände, wo es nach dem Einebnen der Höfe noch über einen Weg ragt. Reicht das nicht,
 ## steigt der Weg.
 func clear_paths(segments: Array[RoadSegment]) -> void:
-	const SPACING: float = 1.5
-	const CLEARANCE: float = 0.04
 	const DEEPEST: float = 0.45
 	var lowest: PackedFloat32Array = heights.duplicate()
 	for cell: int in lowest.size():
 		lowest[cell] -= DEEPEST
 	for segment: RoadSegment in segments:
-		if segment.is_drivable() or segment.bridge or segment.tunnel:
-			continue
-		var path: RoadGeometry = RoadGeometry.create(segment)
-		for index: int in range(1, path.points.size()):
-			var steps: int = maxi(1, ceili(path.points[index - 1].distance_to(path.points[index]) / SPACING))
-			for step: int in steps + 1:
-				var share: float = step / float(steps)
-				var middle: Vector3 = path.points[index - 1].lerp(path.points[index], share)
-				var across: Vector3 = path.sides[index - 1].lerp(path.sides[index], share) * segment.width
-				for side: float in [-0.5, 0.0, 0.5] as Array[float]:
-					lower_to(middle + across * side - Vector3.UP * CLEARANCE, lowest, _is_roadbed)
+		if not (segment.is_drivable() or segment.bridge or segment.tunnel):
+			_clear(segment, lowest, _is_roadbed)
 	for segment: RoadSegment in segments:
 		if not (segment.is_drivable() or segment.bridge or segment.tunnel):
 			_lift_path(segment)
+
+
+## Ganz zum Schluss: Dämme von Teichen und Bächen dürfen keine Fahrbahn verschütten.
+func clear_roads(segments: Array[RoadSegment]) -> void:
+	const DEEPEST: float = 1.0
+	var lowest: PackedFloat32Array = heights.duplicate()
+	for cell: int in lowest.size():
+		lowest[cell] -= DEEPEST
+	var fixed: PackedByteArray = []
+	fixed.resize(heights.size())
+	for segment: RoadSegment in segments:
+		if segment.is_drivable() and not (segment.bridge or segment.tunnel):
+			_clear(segment, lowest, fixed)
+
+
+func _clear(segment: RoadSegment, lowest: PackedFloat32Array, fixed: PackedByteArray) -> void:
+	const SPACING: float = 1.5
+	const CLEARANCE: float = 0.04
+	var path: RoadGeometry = RoadGeometry.create(segment)
+	for index: int in range(1, path.points.size()):
+		var steps: int = maxi(1, ceili(path.points[index - 1].distance_to(path.points[index]) / SPACING))
+		for step: int in steps + 1:
+			var share: float = step / float(steps)
+			var middle: Vector3 = path.points[index - 1].lerp(path.points[index], share)
+			var half: float = lerpf(path.halves[index - 1], path.halves[index], share)
+			var across: Vector3 = path.sides[index - 1].lerp(path.sides[index], share) * half
+			for side: float in [-1.0, 0.0, 1.0] as Array[float]:
+				var limit: Vector3 = middle + across * side - Vector3.UP * CLEARANCE
+				lower_to(limit, lowest, fixed)
+				if segment.is_drivable():
+					_lower_cell(limit, lowest)
+
+
+## Senkt alle vier Ecken eines Rasterfelds, wenn die gewölbte Fläche dazwischen zu hoch liegt.
+func _lower_cell(limit: Vector3, lowest: PackedFloat32Array) -> void:
+	var excess: float = height_at(Vector2(limit.x, limit.z)) - limit.y
+	if excess <= 0.0:
+		return
+	var first: Vector2i = Vector2i(((Vector2(limit.x, limit.z) - raster.origin) / raster.step).floor())
+	for corner: Vector2i in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.ONE] as Array[Vector2i]:
+		var place: Vector2i = (first + corner).clamp(Vector2i.ZERO, raster.size - Vector2i.ONE)
+		var cell: int = place.y * raster.size.x + place.x
+		heights[cell] = maxf(heights[cell] - excess, lowest[cell])
 
 
 ## Hebt die Punkte eines Wegs an, über denen noch Gelände liegt. Seine Enden bleiben an der Straße.
@@ -233,7 +265,7 @@ func _mark_inside(footprint: PackedVector2Array) -> void:
 	var high: Vector2i = Vector2i(((bounds.end - raster.origin) / raster.step).ceil())
 	for row: int in range(maxi(low.y, 0), mini(high.y, raster.size.y - 1) + 1):
 		for column: int in range(maxi(low.x, 0), mini(high.x, raster.size.x - 1) + 1):
-			if Geometry2D.is_point_in_polygon(raster.position_of(column, row), footprint):
+			if Polygons.contains(footprint, raster.position_of(column, row)):
 				ground[row * raster.size.x + column] |= WorldData.OCCUPIED_BIT
 
 

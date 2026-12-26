@@ -50,7 +50,7 @@ func find(place: Vector2, except: int = -1) -> int:
 	for number: int in _cells.get(Vector2i((place / _CELL).floor()), PackedInt32Array()) as PackedInt32Array:
 		if (
 			number != except and bounds[number].has_point(place)
-			and Geometry2D.is_point_in_polygon(place, outlines[number])
+			and Polygons.contains(outlines[number], place)
 		):
 			return number
 	return -1

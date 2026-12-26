@@ -91,6 +91,23 @@ static func create(plan: InteriorPlan) -> RoomStyle:
 			style.warmth = 0.4
 			style.lamp_pitch = Vector2(3.125, 3.125)
 			style.lamp_half = Vector2(0.31, 0.31)
+		InteriorPlan.Kind.SHOWROOM:
+			style.brightness = 1.1
+			style.warmth = 0.2
+			if plan.building.trade in ["Autohaus", "Autovermietung", "Motorräder", "Badstudio", "Fliesen"]:
+				style.floor_color = Color(0.62, 0.62, 0.61)
+				style.floor_gloss = 0.85
+			else:
+				style._use_planks(Color(0.57, 0.46, 0.34))
+		InteriorPlan.Kind.GYM:
+			style.floor_look = InteriorCanvas.Look.CARPET
+			style.floor_color = Color(0.17, 0.18, 0.19)
+			style.floor_gloss = 0.05
+			style.wall_color = Color(0.62, 0.63, 0.64)
+			style.dado_height = 1.1
+			style.dado_color = style.accent
+			style.lamp_pitch = Vector2(3.1, 2.5)
+			style.lamp_half = Vector2(0.075, 0.86)
 		_:
 			if random.randf() < 0.5:
 				style._use_planks(Color(0.52, 0.39, 0.26))
@@ -111,6 +128,14 @@ static func _accent_of(plan: InteriorPlan, random: RandomNumberGenerator) -> Col
 		"Lidl": Color(0.05, 0.22, 0.55), "Netto": Color(0.8, 0.12, 0.1), "KiK": Color(0.78, 0.09, 0.12),
 		"Sparkasse": Color(0.78, 0.07, 0.08), "Volksbank": Color(0.04, 0.24, 0.5), "Aral": Color(0.05, 0.36, 0.68),
 		"Apotheke": Color(0.72, 0.08, 0.1), "Raiffeisen": Color(0.1, 0.42, 0.2), "Feuerwehr": Color(0.72, 0.08, 0.06),
+		"EDEKA": Color(0.1, 0.25, 0.55), "REWE": Color(0.72, 0.06, 0.1), "Kaufland": Color(0.78, 0.08, 0.1),
+		"Norma": Color(0.75, 0.1, 0.1), "ROSSMANN": Color(0.72, 0.05, 0.08), "Rossmann": Color(0.72, 0.05, 0.08),
+		"dm Drogerie": Color(0.12, 0.2, 0.5), "Decathlon": Color(0.1, 0.25, 0.65), "H&M": Color(0.75, 0.05, 0.08),
+		"C&A": Color(0.1, 0.25, 0.55), "Woolworth": Color(0.75, 0.08, 0.1), "Action": Color(0.1, 0.3, 0.62),
+		"Vodafone": Color(0.8, 0.05, 0.08), "Telekom": Color(0.78, 0.05, 0.42), "Deichmann": Color(0.05, 0.4, 0.28),
+		"Fressnapf": Color(0.2, 0.5, 0.15), "JYSK": Color(0.1, 0.2, 0.45), "Bauhaus": Color(0.72, 0.08, 0.1),
+		"Roller": Color(0.78, 0.1, 0.08), "Intersport": Color(0.08, 0.22, 0.55), "Hilti": Color(0.75, 0.05, 0.08),
+		"Post": Color(0.8, 0.62, 0.05),
 	}
 	const OTHERS: PackedColorArray = [
 		Color(0.16, 0.36, 0.3), Color(0.5, 0.16, 0.14), Color(0.17, 0.29, 0.47), Color(0.5, 0.37, 0.2),

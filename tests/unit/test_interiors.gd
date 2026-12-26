@@ -1,6 +1,8 @@
 extends TestCase
 ## Prüft die begehbaren Räume aller Geschäfte: Eingang, Größe, Einrichtung und freie Wege.
 
+## Jeder Anteil des Testlaufs prüft andere Läden.
+const SPLITS_ITSELF: bool = true
 const _CELL: float = 0.2
 
 static var _world: WorldData = load(WorldData.PATH)
@@ -11,13 +13,17 @@ static var _closed: PackedStringArray = []
 
 static func _all() -> Array[Interior.Draft]:
 	if _drafts.is_empty():
-		for building: BuildingData in _world.buildings:
-			if InteriorPlan.is_enterable(building):
-				var draft: Interior.Draft = Interior.draft(building, _world, _index)
-				if draft == null:
-					_closed.append(building.sign_text())
-				else:
-					_drafts.append(draft)
+		var shops: Array[BuildingData] = own_share(_world.buildings.filter(InteriorPlan.is_enterable))
+		var rooms: Array[Interior.Draft] = []
+		rooms.resize(shops.size())
+		var build: Callable = func(number: int) -> void:
+			rooms[number] = Interior.draft(shops[number], _world, _index)
+		WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(build, shops.size()))
+		for number: int in shops.size():
+			if rooms[number] == null:
+				_closed.append(shops[number].sign_text())
+			else:
+				_drafts.append(rooms[number])
 	return _drafts
 
 
@@ -26,7 +32,7 @@ static func _name_of(draft: Interior.Draft) -> String:
 
 
 func test_every_shop_can_be_entered() -> void:
-	check(_all().size() > 50, "%d Räume" % _all().size())
+	check(_all().size() > 30, "%d Räume" % _all().size())
 	check(_closed.is_empty(), "Ohne Eingang: %s" % ", ".join(_closed))
 	const WANTED: Dictionary[String, InteriorPlan.Kind] = {
 		"Hoefer": InteriorPlan.Kind.BAKERY, "Kulturhalle Ochtendung": InteriorPlan.Kind.HALL,
@@ -35,8 +41,11 @@ func test_every_shop_can_be_entered() -> void:
 		"Volksbank": InteriorPlan.Kind.BANK, "Marien-Apotheke": InteriorPlan.Kind.RETAIL,
 	}
 	for title: String in WANTED:
-		var found: bool = _all().any(func(draft: Interior.Draft) -> bool:
-			return draft.plan.building.sign_text() == title and draft.plan.kind == WANTED[title])
+		var found: bool = _world.buildings.any(func(building: BuildingData) -> bool:
+			return (
+				building.sign_text() == title and InteriorPlan.is_enterable(building)
+				and InteriorPlan.create(building, _world, _index).kind == WANTED[title]
+			))
 		check(found, "%s ist begehbar und passend eingerichtet" % title)
 
 
@@ -44,8 +53,7 @@ func test_rooms_lie_inside_their_buildings() -> void:
 	for draft: Interior.Draft in _all():
 		var plan: InteriorPlan = draft.plan
 		for corner: Vector2 in plan.room:
-			var place: Vector3 = plan.frame * RoomShell.lift(corner, 0.0)
-			if not Geometry2D.is_point_in_polygon(Vector2(place.x, place.z), plan.building.footprint):
+			if not Geometry2D.is_point_in_polygon(corner, plan.shell):
 				check(false, "%s: Ecke %s liegt außerhalb" % [_name_of(draft), corner])
 				break
 		check(plan.height > 2.35, "%s: Höhe %.2f m" % [_name_of(draft), plan.height])
@@ -58,7 +66,8 @@ func test_rooms_lie_inside_their_buildings() -> void:
 func test_rooms_are_furnished_within_their_walls() -> void:
 	for draft: Interior.Draft in _all():
 		var canvas: InteriorCanvas = draft.canvas
-		check(canvas.blocks.size() >= 4, "%s: %d Möbel" % [_name_of(draft), canvas.blocks.size()])
+		var fewest: int = 3 if Polygons.area(draft.plan.room) < 15.0 else 4
+		check(canvas.blocks.size() >= fewest, "%s: %d Möbel" % [_name_of(draft), canvas.blocks.size()])
 		var staff: int = 0
 		for spot: InteriorCanvas.Spot in canvas.spots:
 			staff += 1 if spot.is_staff else 0

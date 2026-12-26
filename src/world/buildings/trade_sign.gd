@@ -29,7 +29,7 @@ static func add(canvas: PartCanvas, model: BuildingModel) -> LabelSpec:
 		return null
 	var look: int = absi(model.building.variation)
 	var is_hall: bool = model.style.kind == WorldTypes.BuildingKind.INDUSTRIAL
-	var height: float = 0.85 if is_hall else 0.46
+	var height: float = _hall_height(model, front) if is_hall else 0.46
 	var width: float = clampf(
 		model.building.sign_text().length() * height * _LETTER_WIDTH * 0.62 + height * 1.4, 1.4,
 		front.length - 0.8
@@ -59,9 +59,46 @@ static func add(canvas: PartCanvas, model: BuildingModel) -> LabelSpec:
 		_add_spotlights(canvas, center + Vector3.UP * height * 0.5, right * width, out)
 	if model.building.trade in _AWNINGS and (look >> 6) % 5 < 3:
 		_add_awnings(canvas, model)
+	elif is_hall and model.building.has_shop:
+		_add_canopy(canvas, model, _BOARDS[kind])
 	return LabelSpec.create(
 		model.building.sign_text(), center + out * 0.072, basis, height * 0.5, width - height * 0.5, _INKS[kind]
 	)
+
+
+## An langen Hallen ist das Schild so groß, dass es über den Parkplatz hinweg zu lesen ist.
+static func _hall_height(model: BuildingModel, front: BuildingModel.Wall) -> float:
+	const LEAST: float = 0.85
+	const MOST: float = 2.4
+	const SHARE: float = 0.09
+	const ABOVE_DOORS: float = 4.2
+	return clampf(minf(front.length * SHARE, model.style.eaves - ABOVE_DOORS), LEAST, MOST)
+
+
+## Vordach in der Farbe des Schilds über allen Schaufenstern einer Halle.
+static func _add_canopy(canvas: PartCanvas, model: BuildingModel, color: Color) -> void:
+	const DEPTH: float = 1.3
+	const LEAST_DEPTH: float = 0.4
+	const HEIGHT: float = 0.34
+	const BESIDE: float = 0.5
+	const ABOVE: float = 0.3
+	var panels: Array[BuildingModel.WallPanel] = _shop_panels(model)
+	if panels.is_empty():
+		return
+	var first: Vector3 = panels[0].at(-BESIDE, panels[0].size.y)
+	var last: Vector3 = panels[-1].at(panels[-1].size.x + BESIDE, panels[-1].size.y)
+	var right: Vector3 = panels[0].right
+	var out: Vector3 = right.cross(Vector3.UP)
+	var depth: float = DEPTH
+	for place: Vector3 in [first, (first + last) * 0.5, last] as Array[Vector3]:
+		depth = minf(depth, model.overhang_before(place, out, DEPTH))
+	if depth < LEAST_DEPTH:
+		return
+	var center: Vector3 = (first + last) * 0.5 + out * depth * 0.5
+	center.y = maxf(first.y, last.y) + ABOVE + HEIGHT * 0.5
+	canvas.painted_box(center, Basis(
+		right * (last - first).dot(right) * 0.5, Vector3.UP * HEIGHT * 0.5, out * depth * 0.5
+	), color)
 
 
 ## Mitte des Schilds entlang der Wand: möglichst mittig, aber nicht hinter einem Vordach.

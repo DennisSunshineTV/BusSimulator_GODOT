@@ -133,7 +133,19 @@ func _add_cars() -> void:
 				spot -= _CAR_LENGTH + 0.9
 
 
+## Vor einer Ladentür parkt niemand, und kein Wagen ragt auf den Gehweg.
 func _add_car(place: Vector2, direction: Vector2) -> void:
+	const SAMPLES: Array[Vector2] = [
+		Vector2(0.0, 0.0), Vector2(2.2, 0.95), Vector2(2.2, -0.95), Vector2(-2.2, 0.95), Vector2(-2.2, -0.95),
+		Vector2(0.0, 0.95), Vector2(0.0, -0.95), Vector2(2.2, 0.0), Vector2(-2.2, 0.0)
+	]
+	for sample: Vector2 in SAMPLES:
+		var corner: Vector2 = place + direction * sample.x + direction.orthogonal() * sample.y
+		if _site.is_on_lane(corner):
+			return
+		for way: PackedVector2Array in _site.shop_ways():
+			if Polygons.contains(way, corner):
+				return
 	var car: Plot.Car = Plot.Car.new()
 	car.place = place
 	car.heading = -direction if _site.chance(0.3) else direction

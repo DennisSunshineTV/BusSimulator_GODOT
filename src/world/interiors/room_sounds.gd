@@ -31,7 +31,7 @@ static func create(plan: InteriorPlan, door: RoomDoor) -> RoomSounds:
 	var depth: float = plan.extent().end.y
 	node._hum = SoundSource.create(
 		node, Vector3(0.0, 2.0, -depth * (0.8 if is_market else 0.5)),
-		SoundLibrary.FRIDGES if is_market or plan.kind == InteriorPlan.Kind.BAKERY else SoundLibrary.VENTILATION,
+		SoundLibrary.FRIDGES if plan.has_fridges() else SoundLibrary.VENTILATION,
 		SoundMixer.ROOMS, 6.0
 	)
 	node._murmur = SoundSource.create(node, Vector3(0.0, 1.6, -depth * 0.5), SoundLibrary.MURMUR, SoundMixer.ROOMS, 5.0)

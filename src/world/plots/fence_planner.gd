@@ -29,12 +29,16 @@ const _FRONT_CLEARANCE: float = 1.1
 const _SETBACK: float = 0.18
 const _HEDGE_SETBACK: float = 0.5
 const _NO_FENCE: int = -1
+## So nah an einer Lücke muss ein Zaun verlaufen, um sie freizulassen.
+const _GAP_REACH: float = 1.4
 
 var _site: PlotSite
 var _gaps: Array[Gap] = []
 var _shop_ways: Array[PackedVector2Array] = []
 var _front_kind: int = _NO_FENCE
 var _front_height: float = 0.9
+## So weit steht der Zaun gerade hinter der Grundstücksgrenze, an der die Zufahrten beginnen.
+var _inset: float = 0.0
 var _look: int
 
 
@@ -107,10 +111,10 @@ func _fence_street(edge: Plot.Edge) -> void:
 	var kind: Plot.Fence = _front_kind as Plot.Fence
 	var setback: float = _HEDGE_SETBACK if kind == Plot.Fence.HEDGE else _SETBACK
 	const ROUNDING: float = 0.03
-	var inset: Vector2 = _into_plot(edge) * maxf(
-		setback, _site.road_setback((edge.from + edge.to) * 0.5) + ROUNDING
-	)
+	_inset = maxf(setback, _site.road_setback(edge.from, edge.to) + ROUNDING)
+	var inset: Vector2 = _into_plot(edge) * _inset
 	_add_run(edge.from + inset, edge.to + inset, kind, _front_height, _FRONT_CLEARANCE, _look)
+	_inset = 0.0
 
 
 ## Die Grenze zum Nachbarn baut nur einer von beiden.
@@ -193,7 +197,7 @@ func _add_between_gaps(
 	var spans: Array[Vector2] = [Vector2(0.0, length)]
 	for gap: Gap in _gaps:
 		var at: float = (gap.center - from).dot(direction)
-		if absf((gap.center - from).cross(direction)) > 1.4:
+		if absf((gap.center - from).cross(direction)) > _GAP_REACH + _inset:
 			continue
 		var near: float = at - gap.half_width - 0.05
 		var far: float = at + gap.half_width + 0.05

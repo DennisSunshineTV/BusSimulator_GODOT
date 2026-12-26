@@ -1,22 +1,34 @@
 extends WalkCase
-## Alle Läden in Ochtendung sind durch ihre Tür zu betreten.
+## Alle Läden der Spielwelt sind durch ihre Tür zu betreten.
+
+## Der Testlauf teilt nicht die Datei, sondern die Läden auf: [code]--share=2/8[/code] ist das zweite Achtel.
+const SPLITS_ITSELF: bool = true
+## Läden eines Streifens dieser Breite folgen aufeinander, damit die Kacheln geladen bleiben.
+const _STRIP: float = 400.0
 
 
 ## Von der Straße durch die Tür bis in den Laden und zurück, mit echter Kollision.
-func test_every_shop_in_ochtendung_opens_its_door() -> void:
+func test_every_shop_opens_its_door() -> void:
 	await _setup(BusSpec.Id.SOLO, GameSession.start_points()[0])
 	await _toggle()
-	const NEAR: float = 1400.0
-	var middle: Vector2 = Vector2(-1500.0, 60.0)
-	var visited: int = 0
-	for building: BuildingData in _fixture.world.buildings:
-		if not InteriorPlan.is_enterable(building) or building.bounds.get_center().distance_to(middle) > NEAR:
-			continue
+	var shops: Array[BuildingData] = _own_shops()
+	for building: BuildingData in shops:
 		await _visit(building)
-		visited += 1
-	check(visited > 30, "%d Läden besucht" % visited)
+	check(shops.size() > 30, "%d Läden besucht" % shops.size())
 	check(not _outing().interiors.is_inside, "Am Ende wieder draußen")
 	_drive.free()
+
+
+## Der Anteil dieses Testlaufs an allen Läden, nach Lage geordnet.
+func _own_shops() -> Array[BuildingData]:
+	var all: Array[BuildingData] = _fixture.world.buildings.filter(InteriorPlan.is_enterable)
+	all.sort_custom(func(a: BuildingData, b: BuildingData) -> bool: return _rank(a) < _rank(b))
+	return own_share(all)
+
+
+func _rank(building: BuildingData) -> float:
+	var place: Vector2 = building.bounds.get_center()
+	return floorf(place.x / _STRIP) * 100000.0 + place.y
 
 
 func _visit(building: BuildingData) -> void:
@@ -42,6 +54,9 @@ func _visit(building: BuildingData) -> void:
 		check(false, "%s: Raum entsteht" % title)
 		return
 	await _seconds(0.4)
+	# Nach dem Ortswechsel laden Nachbarkacheln nach; so lange steht der Fahrer still.
+	while not _drive.is_ground_firm() and Time.get_ticks_msec() < deadline:
+		await get_tree().physics_frame
 	var is_in: bool = await _walk_to(plan.frame * Vector3(0.0, 0.0, -1.3), 5.0)
 	await _seconds(0.1)
 	check(is_in and stage.is_inside, "%s: Fahrer kommt hinein" % title)
@@ -59,7 +74,7 @@ func _climb(plan: InteriorPlan, title: String) -> void:
 	var top: Vector3 = Vector3(0.0, 0.0, minf(0.6, plan.landing_depth * 0.5))
 	var foot: Vector3 = Vector3(0.0, plan.threshold, 1.0 + run)
 	if plan.steps_go_sideways:
-		foot = Vector3(plan.door.width() * 0.5 + 0.25 + run, plan.threshold, top.z)
+		foot = Vector3((plan.door.width() * 0.5 + 0.25 + run) * plan.steps_side, plan.threshold, top.z)
 	# Steht etwas davor, etwa ein Haltestellenmast, geht es daran vorbei.
 	var is_down: bool = await _walk_to(plan.frame * foot, 6.0)
 	for side: float in [-0.7, 0.7] as Array[float]:

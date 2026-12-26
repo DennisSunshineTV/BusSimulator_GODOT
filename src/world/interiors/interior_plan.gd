@@ -6,7 +6,7 @@ extends RefCounted
 ## x nach rechts (von außen gesehen), y nach oben, z nach draußen. Grundrisse stehen als
 ## (x, Tiefe), Tiefe zählt in den Raum hinein.
 
-enum Kind { MARKET, RETAIL, BAKERY, CLOTHES, BANK, GASTRO, SALON, OFFICE, WORKSHOP, HALL }
+enum Kind { MARKET, RETAIL, BAKERY, CLOTHES, BANK, GASTRO, SALON, OFFICE, WORKSHOP, HALL, SHOWROOM, GYM }
 
 
 ## Durchbruch in der Außenwand: Ladentür, Schaufenster oder Fenster.
@@ -34,23 +34,39 @@ const _MOST_GAPS: int = 24
 const _KINDS: Dictionary[String, Kind] = {
 	"Supermarkt": Kind.MARKET, "Getränkemarkt": Kind.MARKET, "Lebensmittel": Kind.MARKET,
 	"Baumarkt": Kind.MARKET, "Landhandel": Kind.MARKET, "Großhandel": Kind.MARKET, "Drogerie": Kind.MARKET,
+	"Kaufhaus": Kind.MARKET, "Sonderposten": Kind.MARKET, "Spielwaren": Kind.MARKET, "Tierbedarf": Kind.MARKET,
+	"Babymarkt": Kind.MARKET, "Gartencenter": Kind.MARKET, "Baustoffe": Kind.MARKET, "Bastelbedarf": Kind.MARKET,
 	"Bäckerei": Kind.BAKERY, "Metzgerei": Kind.BAKERY, "Mode": Kind.CLOTHES, "Schuhe": Kind.CLOTHES,
+	"Sport": Kind.CLOTHES, "Outdoor": Kind.CLOTHES,
 	"Bank": Kind.BANK, "Postfiliale": Kind.BANK, "Friseur": Kind.SALON, "Kosmetik": Kind.SALON,
+	"Massage": Kind.SALON, "Tattoo": Kind.SALON, "Hundesalon": Kind.SALON,
 	"Café": Kind.GASTRO, "Eiscafé": Kind.GASTRO, "Imbiss": Kind.GASTRO, "Restaurant": Kind.GASTRO,
 	"Gaststätte": Kind.GASTRO, "Bar": Kind.GASTRO, "Pizzeria": Kind.GASTRO, "Ristorante": Kind.GASTRO,
 	"Taverne": Kind.GASTRO, "Gasthaus": Kind.GASTRO, "Kebap-Haus": Kind.GASTRO,
-	"Asia-Restaurant": Kind.GASTRO, "Hotel": Kind.GASTRO, "Pension": Kind.GASTRO,
+	"Asia-Restaurant": Kind.GASTRO, "Hotel": Kind.GASTRO, "Pension": Kind.GASTRO, "Biergarten": Kind.GASTRO,
+	"Catering": Kind.GASTRO,
 	"Kulturhalle": Kind.HALL, "Kulturscheune": Kind.HALL, "Bürgerhaus": Kind.HALL,
+	"Tanzschule": Kind.HALL,
 	"Versicherung": Kind.OFFICE, "Reisebüro": Kind.OFFICE, "Arztpraxis": Kind.OFFICE,
 	"Zahnarztpraxis": Kind.OFFICE, "Praxisklinik": Kind.OFFICE, "Tierarztpraxis": Kind.OFFICE,
 	"Rathaus": Kind.OFFICE, "Fahrschule": Kind.OFFICE, "Praxis": Kind.OFFICE,
 	"Steuerberatung": Kind.OFFICE, "Rechtsanwälte": Kind.OFFICE, "Immobilien": Kind.OFFICE,
 	"Schule": Kind.OFFICE, "Kindertagesstätte": Kind.OFFICE,
+	"Volkshochschule": Kind.OFFICE, "Verwaltung": Kind.OFFICE, "Jobcenter": Kind.OFFICE, "Hausbau": Kind.OFFICE,
+	"Physiotherapie": Kind.OFFICE,
+	"Möbel": Kind.SHOWROOM, "Küchen": Kind.SHOWROOM, "Betten": Kind.SHOWROOM, "Fahrräder": Kind.SHOWROOM,
+	"Motorräder": Kind.SHOWROOM, "Autohaus": Kind.SHOWROOM, "Autovermietung": Kind.SHOWROOM,
+	"Kaminöfen": Kind.SHOWROOM, "Badstudio": Kind.SHOWROOM, "Fliesen": Kind.SHOWROOM,
+	"Bodenbeläge": Kind.SHOWROOM, "Sonnenschutz": Kind.SHOWROOM, "Museum": Kind.SHOWROOM,
+	"Fitnessstudio": Kind.GYM,
 	"KFZ-Werkstatt": Kind.WORKSHOP, "Reifenservice": Kind.WORKSHOP, "Gase": Kind.WORKSHOP,
-	"Autohaus": Kind.WORKSHOP, "Autowäsche": Kind.WORKSHOP, "Feuerwehr": Kind.WORKSHOP,
+	"Prüfstelle": Kind.WORKSHOP, "Autowäsche": Kind.WORKSHOP, "Feuerwehr": Kind.WORKSHOP,
 	"Schreinerei": Kind.WORKSHOP, "Stuckateur": Kind.WORKSHOP, "Gartenbau": Kind.WORKSHOP,
 	"Elektrotechnik": Kind.WORKSHOP, "Sanitär": Kind.WORKSHOP, "Malerbetrieb": Kind.WORKSHOP,
-	"Dachdecker": Kind.WORKSHOP, "Messebau": Kind.WORKSHOP,
+	"Dachdecker": Kind.WORKSHOP, "Messebau": Kind.WORKSHOP, "Heizung & Sanitär": Kind.WORKSHOP,
+	"Metallbau": Kind.WORKSHOP, "Bauunternehmen": Kind.WORKSHOP, "Gebäudereinigung": Kind.WORKSHOP,
+	"Zaunbau": Kind.WORKSHOP, "Lagerräume": Kind.WORKSHOP, "Werkzeugverleih": Kind.WORKSHOP,
+	"Anhänger": Kind.WORKSHOP,
 }
 ## Größte Breite und Tiefe sowie gewünschte Höhe je Art; Häuser sind niedriger.
 const _SIZES: Dictionary[Kind, Vector3] = {
@@ -59,6 +75,7 @@ const _SIZES: Dictionary[Kind, Vector3] = {
 	Kind.BANK: Vector3(15.0, 11.0, 3.0), Kind.GASTRO: Vector3(13.0, 11.0, 3.0),
 	Kind.SALON: Vector3(12.0, 9.0, 3.0), Kind.OFFICE: Vector3(12.0, 9.0, 3.0),
 	Kind.WORKSHOP: Vector3(20.0, 16.0, 4.4), Kind.HALL: Vector3(34.0, 34.0, 6.0),
+	Kind.SHOWROOM: Vector3(32.0, 24.0, 3.8), Kind.GYM: Vector3(24.0, 18.0, 3.6),
 }
 
 var building: BuildingData
@@ -66,6 +83,8 @@ var kind: Kind
 var seed_value: int
 ## Lage des Raums in der Welt.
 var frame: Transform3D
+## Außenwände des ganzen Gebäudes.
+var shell: PackedVector2Array = []
 ## Umriss der Innenwände.
 var room: PackedVector2Array
 var height: float
@@ -75,6 +94,8 @@ var gaps: Array[Gap] = []
 var threshold: float = 0.0
 ## Bei engen Straßen führen die Stufen seitlich hinab; dann ist das Podest nur so tief.
 var steps_go_sideways: bool = false
+## 1 nach rechts vom Gebäude aus gesehen, -1 nach links.
+var steps_side: float = 1.0
 var landing_depth: float = 1.0
 
 
@@ -84,6 +105,11 @@ static func is_enterable(source: BuildingData) -> bool:
 
 static func kind_of(trade: String) -> Kind:
 	return _KINDS.get(trade, Kind.RETAIL)
+
+
+## Ob Kühlregale brummen.
+func has_fridges() -> bool:
+	return kind == Kind.BAKERY or building.trade in ["Supermarkt", "Lebensmittel", "Getränkemarkt"]
 
 
 ## [code]null[/code], wenn das Gebäude keinen Eingang zu ebener Erde hat.
@@ -101,17 +127,20 @@ static func create(source: BuildingData, world: WorldData, index: WorldIndex) ->
 		Basis(entrance.right, Vector3.UP, out), entrance.at(entrance.size.x * 0.5, 0.0)
 	)
 	var size: Vector3 = _SIZES[plan.kind]
-	plan.room = plan._cut_room(source.footprint, size)
+	for corner: Vector2 in model.plan.ring:
+		plan.shell.append(plan.to_plan(corner))
+	plan.room = plan._cut_room(size)
 	if plan.room.is_empty():
 		return null
 	plan.height = _height_of(model, entrance.origin.y, size.z)
 	plan._collect_gaps(model, entrance)
-	var before: Vector3 = plan.frame * Vector3(0.0, 0.0, 1.3)
-	plan.threshold = model.ground_at(Vector2(before.x, before.z)) - entrance.origin.y
-	var needed: float = 1.0 + 0.3 * (ceilf(maxf(-plan.threshold, 0.0) / 0.17) - 1.0)
-	var free: float = model.room_before(plan.frame.origin, out, needed)
-	plan.steps_go_sideways = free < needed
-	plan.landing_depth = clampf(free, BuildingDetailMesher.LEAST_SHOP_LANDING, 1.0)
+	var steps: DoorSteps = DoorSteps.before(
+		model, plan.frame.origin, entrance.right, entrance.size.x * 0.5 + 0.25
+	)
+	plan.threshold = -steps.drop
+	plan.steps_go_sideways = steps.goes_sideways
+	plan.steps_side = steps.side
+	plan.landing_depth = clampf(steps.room, BuildingDetailMesher.LEAST_SHOP_LANDING, 1.0)
 	return plan
 
 
@@ -151,6 +180,22 @@ static func entrance_of(model: BuildingModel) -> BuildingModel.WallPanel:
 	return result
 
 
+## Der Weg vor der Ladentür, von der Wand [param length] Meter nach außen, in Weltkoordinaten;
+## leer ohne Tür.
+static func way_to(model: BuildingModel, length: float) -> PackedVector2Array:
+	const BESIDE: float = 0.45
+	var result: PackedVector2Array = []
+	var entrance: BuildingModel.WallPanel = entrance_of(model)
+	if entrance != null:
+		for corner: Vector2 in [
+			Vector2(-BESIDE, 0.0), Vector2(entrance.size.x + BESIDE, 0.0),
+			Vector2(entrance.size.x + BESIDE, length), Vector2(-BESIDE, length)
+		] as Array[Vector2]:
+			var place: Vector3 = entrance.at(corner.x, 0.0, corner.y)
+			result.append(Vector2(place.x, place.z))
+	return result
+
+
 static func _height_of(model: BuildingModel, floor_level: float, wanted: float) -> float:
 	var style: BuildingStyle = model.style
 	var is_hall: bool = style.kind in [WorldTypes.BuildingKind.INDUSTRIAL, WorldTypes.BuildingKind.PUBLIC]
@@ -166,17 +211,14 @@ func to_plan(place: Vector2) -> Vector2:
 	return Vector2(local.x, -local.z)
 
 
-func _cut_room(footprint: PackedVector2Array, size: Vector3) -> PackedVector2Array:
-	var outline: PackedVector2Array = []
-	for corner: Vector2 in footprint:
-		outline.append(to_plan(corner))
+func _cut_room(size: Vector3) -> PackedVector2Array:
 	var box: PackedVector2Array = [
 		Vector2(-size.x * 0.5, -2.0), Vector2(size.x * 0.5, -2.0), Vector2(size.x * 0.5, size.y),
 		Vector2(-size.x * 0.5, size.y),
 	]
 	var inside: Vector2 = Vector2(0.0, WALL + 0.6)
-	for shell: PackedVector2Array in Polygons.offset(outline, -WALL):
-		for piece: PackedVector2Array in Polygons.intersect(shell, box):
+	for lining: PackedVector2Array in Polygons.offset(shell, -WALL):
+		for piece: PackedVector2Array in Polygons.intersect(lining, box):
 			if Geometry2D.is_point_in_polygon(inside, piece):
 				return _without_slivers(piece)
 	return []

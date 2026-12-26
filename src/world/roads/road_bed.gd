@@ -52,7 +52,7 @@ static func around(index: WorldIndex, points: PackedVector3Array) -> RoadBed:
 ## Ob an dieser Stelle Fahrbahn liegt.
 func has(place: Vector2) -> bool:
 	for number: int in _shapes_at.get(_cell_of(place), PackedInt32Array()) as PackedInt32Array:
-		if Geometry2D.is_point_in_polygon(place, _shapes[number]):
+		if Polygons.contains(_shapes[number], place):
 			return true
 	return false
 

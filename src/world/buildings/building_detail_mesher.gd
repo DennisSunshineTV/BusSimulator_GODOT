@@ -8,9 +8,9 @@ const RAILED_DEPTH: float = 0.75
 ## So tief ist das Podest vor einem Laden mindestens, selbst wenn es bis an die Fahrbahn reicht.
 const LEAST_SHOP_LANDING: float = 0.6
 
-const _STEP_HEIGHT: float = 0.17
-const _STEP_DEPTH: float = 0.3
-const _LANDING_DEPTH: float = 1.0
+const _STEP_HEIGHT: float = DoorSteps.HEIGHT
+const _STEP_DEPTH: float = DoorSteps.DEPTH
+const _LANDING_DEPTH: float = DoorSteps.LANDING
 const _GUTTER_RADIUS: float = 0.065
 const _ZINC: Color = Color(0.45, 0.46, 0.48)
 const _SILL: Color = Color(0.8, 0.79, 0.76)
@@ -137,19 +137,19 @@ func _add_sill(panel: BuildingModel.WallPanel) -> void:
 
 ## Podest vor der Tür, davor so viele Stufen, wie das Gelände verlangt.
 func _add_steps(panel: BuildingModel.WallPanel) -> void:
+	const HIGHEST: float = 4.2
 	var out: Vector3 = _out_of(panel)
 	var middle: Vector3 = panel.at(panel.size.x * 0.5, 0.0)
 	var half: float = panel.size.x * 0.5 + 0.25
-	var foot: Vector3 = middle + out * 1.3
-	var drop: float = middle.y - _model.ground_at(Vector2(foot.x, foot.z))
-	if drop < 0.08 or drop > 3.0:
+	var plan: DoorSteps = DoorSteps.before(_model, middle, panel.right, half)
+	var drop: float = plan.drop
+	if drop < 0.08 or drop > HIGHEST:
 		return
 	var steps: int = ceili(drop / _STEP_HEIGHT) - 1
-	var room: float = _model.room_before(middle, out, _LANDING_DEPTH + steps * _STEP_DEPTH)
 	var bottom: float = -drop - 0.4
-	if room < _LANDING_DEPTH + steps * _STEP_DEPTH:
+	if plan.goes_sideways:
 		var least: float = 0.0 if _model.building.trade.is_empty() else LEAST_SHOP_LANDING
-		_add_side_steps(panel, middle, half, clampf(room, least, _LANDING_DEPTH), steps, bottom)
+		_add_side_steps(panel, middle, half, clampf(plan.room, least, _LANDING_DEPTH), steps, bottom, plan.side)
 		return
 	var near: float = 0.0
 	for step: int in steps + 1:
@@ -190,11 +190,13 @@ func _add_handrail(from: Vector3, to: Vector3) -> void:
 ## Enge Straße: Die Stufen führen seitlich an der Wand hinab statt auf die Fahrbahn.
 func _add_side_steps(
 	panel: BuildingModel.WallPanel, middle: Vector3, half: float, depth: float, steps: int,
-	bottom: float
+	bottom: float, side: float
 ) -> void:
-	if depth < 0.3:
+	const LEAST_DEPTH: float = 0.25
+	if depth < LEAST_DEPTH:
 		return
 	var out: Vector3 = _out_of(panel)
+	var aside: Vector3 = panel.right * side
 	var near: float = -half
 	for step: int in steps + 1:
 		var width: float = half * 2.0 if step == 0 else _STEP_DEPTH
@@ -202,7 +204,7 @@ func _add_side_steps(
 		if top <= bottom:
 			return
 		_add_step(
-			middle + panel.right * (near + width * 0.5) + out * depth * 0.5
+			middle + aside * (near + width * 0.5) + out * depth * 0.5
 			+ Vector3.UP * (top + bottom) * 0.5,
 			Basis(panel.right * width * 0.5, Vector3.UP * (top - bottom) * 0.5, out * depth * 0.5)
 		)
@@ -210,10 +212,10 @@ func _add_side_steps(
 	if steps < 3 or depth < RAILED_DEPTH:
 		return
 	var edge: Vector3 = middle + out * (depth - 0.06)
-	var blind: Vector3 = panel.right * (0.06 - half)
+	var blind: Vector3 = aside * (0.06 - half)
 	_add_handrail(middle + blind + out * 0.06, edge + blind)
-	_add_handrail(edge + blind, edge + panel.right * half)
-	_add_handrail(edge + panel.right * half, edge + panel.right * (near - 0.1) + Vector3.DOWN * steps * _STEP_HEIGHT)
+	_add_handrail(edge + blind, edge + aside * half)
+	_add_handrail(edge + aside * half, edge + aside * (near - 0.1) + Vector3.DOWN * steps * _STEP_HEIGHT)
 
 
 func _add_porch(panel: BuildingModel.WallPanel) -> void:
@@ -332,7 +334,7 @@ func _add_downpipe(at: Vector3, out: Vector3) -> void:
 	const RADIUS: float = 0.045
 	var wall: Vector3 = at - out * (_style.eave_reach - 0.08)
 	# Wo Dachflächen aneinanderstoßen, endet eine Traufe über dem Haus statt vor seiner Wand.
-	if Geometry2D.is_point_in_polygon(Vector2(wall.x, wall.z), _model.building.footprint):
+	if Polygons.contains(_model.building.footprint, Vector2(wall.x, wall.z)):
 		return
 	var ground: float = _model.ground_at(Vector2(wall.x, wall.z)) - 0.1
 	var top: float = at.y - 0.06

@@ -3,7 +3,8 @@ extends Node
 ##
 ## Aufruf: [code]godot --headless --path . res://tests/test_runner.tscn -- --tests[/code]
 ## Mit [code]--suite=unit[/code] oder [code]--suite=integration[/code] läuft nur ein Teil, mit
-## [code]--share=2/3[/code] nur jede dritte Datei, beginnend bei der zweiten.
+## [code]--share=2/3[/code] nur jede dritte Datei, beginnend bei der zweiten. Eine Datei mit der Konstanten
+## [code]SPLITS_ITSELF[/code] läuft in jedem Anteil und teilt ihre Arbeit selbst auf.
 ## Die Fahrtests ([code]driving[/code]) laufen mit [code]--fixed-fps 20[/code] so schnell wie möglich.
 ## Die Gruppe [code]rendering[/code] braucht eine Grafikkarte und läuft ohne [code]--headless[/code].
 
@@ -41,8 +42,14 @@ func _run_suite(directory: String) -> void:
 		if file_name.begins_with("test_") and file_name.ends_with(".gd") and (only.is_empty() or only in file_name):
 			files.append(file_name)
 	for number: int in files.size():
-		if share.size() < 2 or number % share[1].to_int() == share[0].to_int() - 1:
-			await _run_file(directory.path_join(files[number]))
+		var path: String = directory.path_join(files[number])
+		if share.size() < 2 or number % share[1].to_int() == share[0].to_int() - 1 or _splits_itself(path):
+			await _run_file(path)
+
+
+func _splits_itself(path: String) -> bool:
+	var script: GDScript = load(path) as GDScript
+	return script != null and script.get_script_constant_map().has("SPLITS_ITSELF")
 
 
 func _run_file(path: String) -> void:

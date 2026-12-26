@@ -100,14 +100,16 @@ static func _add_steps(body: StaticBody3D, plan: InteriorPlan) -> void:
 	var landing: float = plan.landing_depth if plan.steps_go_sideways else _LANDING
 	_add_box(body, Vector3(0.0, -_THICK * 0.5, landing * 0.5), Vector3(half * 2.0, _THICK, landing))
 	if plan.steps_go_sideways:
+		var edge: float = half * plan.steps_side
+		var run: float = (count - 1) * _TREAD * plan.steps_side
 		_add_ramp(
-			body, Vector3(half, 0.0, landing), Vector3(half, 0.0, 0.0),
-			Vector3(maxf(count - 1, 1.0) * _TREAD, -drop, 0.0)
+			body, Vector3(edge, 0.0, landing), Vector3(edge, 0.0, 0.0),
+			Vector3(maxf(count - 1, 1.0) * _TREAD * plan.steps_side, -drop, 0.0)
 		)
 		if count > 3 and landing >= BuildingDetailMesher.RAILED_DEPTH:
-			_add_rail(body, Vector3(-half, 0.0, 0.0), Vector3(-half, 0.0, landing))
-			_add_rail(body, Vector3(-half, 0.0, landing), Vector3(half, 0.0, landing))
-			_add_rail(body, Vector3(half, 0.0, landing), Vector3(half + (count - 1) * _TREAD, -drop, landing))
+			_add_rail(body, Vector3(-edge, 0.0, 0.0), Vector3(-edge, 0.0, landing))
+			_add_rail(body, Vector3(-edge, 0.0, landing), Vector3(edge, 0.0, landing))
+			_add_rail(body, Vector3(edge, 0.0, landing), Vector3(edge + run, -drop, landing))
 	else:
 		_add_ramp(
 			body, Vector3(-half, 0.0, landing), Vector3(half, 0.0, landing),

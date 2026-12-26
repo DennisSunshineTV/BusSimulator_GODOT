@@ -27,6 +27,12 @@ const _LINE_COLORS: Dictionary[String, Color] = {
 	"356": Color(0.93, 0.38, 0.36),
 	"301": Color(0.68, 0.5, 0.95),
 	"331": Color(0.2, 0.75, 0.76),
+	"332": Color(0.98, 0.55, 0.24),
+	"330": Color(0.92, 0.47, 0.72),
+	"300": Color(0.6, 0.8, 0.3),
+	"30": Color(0.45, 0.72, 0.95),
+	"14": Color(0.8, 0.62, 0.45),
+	"357": Color(0.76, 0.72, 0.35),
 }
 const _FROST: Shader = preload("res://src/ui/widgets/frost.gdshader")
 
@@ -123,10 +129,14 @@ static func _style_variations(target: Theme) -> void:
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"] as Array[StringName]:
 		target.get_stylebox(state, &"Segment").content_margin_left = 8.0
 		target.get_stylebox(state, &"Segment").content_margin_right = 8.0
-	for state: StringName in [&"font_pressed_color", &"font_hover_color", &"font_hover_pressed_color"] as Array[StringName]:
+	for state: StringName in [
+		&"font_pressed_color", &"font_hover_color", &"font_hover_pressed_color"
+	] as Array[StringName]:
 		target.set_color(state, &"Segment", TEXT)
 	for type: StringName in [&"Card", &"Tile", &"Row"] as Array[StringName]:
-		_style_button(target, type, SURFACE if type != &"Row" else clear, Color(1.0, 1.0, 1.0, 0.11), Color(1.0, 1.0, 1.0, 0.2), TEXT)
+		_style_button(
+			target, type, SURFACE if type != &"Row" else clear, Color(1.0, 1.0, 1.0, 0.11), Color(1.0, 1.0, 1.0, 0.2), TEXT
+		)
 		for state: StringName in [&"pressed", &"hover_pressed"] as Array[StringName]:
 			target.set_stylebox(state, type, _chosen_box(type != &"Tile"))
 

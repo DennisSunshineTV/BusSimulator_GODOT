@@ -103,7 +103,9 @@ func test_no_departure_leaves_people_behind() -> void:
 			var counts: Vector2i = Vector2i.ZERO
 			for route: LineRoute in LineNetwork.shared().routes:
 				for departure: int in route.departures:
-					var demand: Demand = Demand.create(Trip.create(route, departure), map.spec.seats, Weather.create(kind))
+					var demand: Demand = Demand.create(
+						Trip.create(route, departure), map.spec.seats, map.places.size(), Weather.create(kind)
+					)
 					counts += _ride(map, route, demand, shapes)
 			var allowed: int = floori(counts.x * RARELY) if kind == Weather.Kind.DOWNPOUR else 0
 			check(counts.x > 2500, "%s: %d Fahrgäste am Tag" % [map.spec.title(), counts.x])

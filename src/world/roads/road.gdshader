@@ -24,6 +24,8 @@ const float STYLE_THROUGH = 5.0;
 const int STYLE_RAMP = 7;
 // Band mit einer Randlinie, das wie die Bänder der Hauptstraßen auf der Decke liegt.
 const int STYLE_RAMP_EDGE = 8;
+// Autobahnähnliche Bundesstraße: wie STYLE_MOTORWAY, aber ohne Standstreifen.
+const int STYLE_TRUNK = 9;
 // Steht als Vielfaches von MIDDLE_STEP im selben Wert: was zwischen den inneren Linien liegt.
 const float MIDDLE_STEP = 16.0;
 const int MIDDLE_CLOSED = 0;
@@ -31,9 +33,9 @@ const int MIDDLE_FORWARD = 1;
 const int MIDDLE_BACKWARD = 2;
 const int MIDDLE_OPEN = 3;
 
-const float MOTORWAY_LANE = 3.75;
-const float MOTORWAY_STRIP = 1.0;
-const float MOTORWAY_SHOULDER = 2.5;
+// Randstreifen, Fahrstreifen und rechter Rand wie in RoadLanes.
+const vec3 MOTORWAY = vec3(1.0, 3.75, 2.5);
+const vec3 TRUNK = vec3(0.35, 3.5, 0.5);
 // Schmalere Rampen haben nur einen Fahrstreifen.
 const float TWO_LANE_RAMP = 7.0;
 
@@ -53,6 +55,7 @@ varying vec4 road;
 varying vec2 mouths;
 varying vec2 inner;
 varying flat int middle;
+varying flat vec3 section;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -61,6 +64,11 @@ void vertex() {
 	middle = int(road.y / MIDDLE_STEP + 0.01);
 	road.y -= float(middle) * MIDDLE_STEP;
 	inner = UV2;
+	section = MOTORWAY;
+	if (road.y > float(STYLE_TRUNK) - 0.5) {
+		road.y = float(STYLE_MOTORWAY);
+		section = TRUNK;
+	}
 	if ((road.y > 3.5 && road.y < float(STYLE_RAMP) - 0.5) || road.y > float(STYLE_RAMP_EDGE) - 0.5) {
 		// Stellplätze und Bänder liegen auf der Decke; etwas näher am Betrachter flimmern sie nicht.
 		vec3 toward = MAIN_CAM_INV_VIEW_MATRIX[3].xyz - world_position;
@@ -98,20 +106,20 @@ float inner_lines(vec2 uv, vec2 pixel, float dash, vec2 slant) {
 
 // Fahrstreifen zählen vom linken Rand; was rechts übrig bleibt, ist der Standstreifen.
 float motorway_lanes() {
-	return max(1.0, floor((road.x * 2.0 - MOTORWAY_STRIP - MOTORWAY_SHOULDER) / MOTORWAY_LANE + 0.5));
+	return max(1.0, floor((road.x * 2.0 - section.x - section.z) / section.y + 0.5));
 }
 
 float motorway_lines(vec2 uv, vec2 pixel) {
-	float left_edge = MOTORWAY_STRIP - road.x;
-	float right_edge = road.x - MOTORWAY_SHOULDER;
+	float left_edge = section.x - road.x;
+	float right_edge = road.x - section.z;
 	float paint = max(line(uv.x - right_edge, 0.3, pixel.x), line(uv.x - left_edge, 0.15, pixel.x));
-	float position = (uv.x - left_edge) / MOTORWAY_LANE;
+	float position = (uv.x - left_edge) / section.y;
 	float nearest = round(position);
 	if (nearest > 0.5 && nearest < motorway_lanes() - 0.5) {
 		// Ein- und Ausfädelungsstreifen trennt ein kurzer Breitstrich ab.
 		bool is_outer = nearest > 1.5;
 		float strokes = is_outer ? dashes(uv.y, 6.0, 6.0, pixel.y) : dashes(uv.y, 6.0, 12.0, pixel.y);
-		paint = max(paint, line((position - nearest) * MOTORWAY_LANE, is_outer ? 0.3 : 0.15, pixel.x) * strokes);
+		paint = max(paint, line((position - nearest) * section.y, is_outer ? 0.3 : 0.15, pixel.x) * strokes);
 	}
 	return paint;
 }
@@ -153,8 +161,8 @@ float markings(vec2 uv, vec2 pixel) {
 float from_lane_center(float side) {
 	int style = int(road.y + 0.5);
 	if (style == STYLE_MOTORWAY) {
-		float place = (side + road.x - MOTORWAY_STRIP) / MOTORWAY_LANE;
-		return (place - clamp(floor(place), 0.0, motorway_lanes() - 1.0) - 0.5) * MOTORWAY_LANE;
+		float place = (side + road.x - section.x) / section.y;
+		return (place - clamp(floor(place), 0.0, motorway_lanes() - 1.0) - 0.5) * section.y;
 	}
 	if (style == STYLE_RAMP && road.x * 2.0 > TWO_LANE_RAMP) {
 		return abs(side) - road.x * 0.5;

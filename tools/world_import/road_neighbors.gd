@@ -80,6 +80,22 @@ func level(eagerness: float = 1.0) -> void:
 			)
 
 
+## Hebt zum Schluss die tiefere von zwei gleich wichtigen Fahrbahnen an, wo zwischen ihnen noch eine
+## Stufe steht. Liefert die Zahl der angehobenen Punkte.
+func close_steps() -> int:
+	const STEP: float = 0.25
+	var heights: PackedFloat32Array = _profile.heights
+	var raised: Dictionary[int, float] = {}
+	for group: Group in _groups:
+		for pair: Pair in group.mutual:
+			var beside: float = lerpf(heights[pair.from], heights[pair.to], pair.share)
+			if beside - heights[pair.sample] > pair.room + STEP:
+				raised[pair.sample] = maxf(raised.get(pair.sample, heights[pair.sample]) as float, beside - pair.room)
+	for sample: int in raised:
+		heights[sample] = raised[sample]
+	return raised.size()
+
+
 ## Gleich wichtige Straßen kommen einander entgegen. Alle gehen von den Höhen davor aus; der Reihe
 ## nach zögen sich die Fahrbahnen Punkt für Punkt hin und her und bekämen Wellen.
 static func _meet(heights: PackedFloat32Array, pairs: Array[Pair], eagerness: float) -> void:
@@ -257,8 +273,10 @@ func _room_to_part(pair: Pair) -> float:
 	return (_CROSSING_REACH - nearest) * GRADIENT
 
 
-## Kreuzungen, die von einem Stützpunkt aus auf der Straße bald folgen, mit ihrer Entfernung.
+## Kreuzungen, die von einem Stützpunkt aus auf der Straße bald folgen, mit ihrer Entfernung. Ein
+## Fußweg, der von der Straße abzweigt und unter ihr hindurchführt, gehört nicht dazu.
 func _crossings_from(start: int) -> Dictionary[int, float]:
+	var is_road: bool = _profile.links_at(start).any(_is_drivable)
 	var result: Dictionary[int, float] = {}
 	var distances: Dictionary[int, float] = {start: 0.0}
 	var open: PackedInt32Array = [start]
@@ -270,9 +288,15 @@ func _crossings_from(start: int) -> Dictionary[int, float]:
 			if not result.has(number):
 				result[number] = distances[sample]
 		for link: RoadProfile.Link in _profile.links_at(sample):
+			if is_road and not _is_drivable(link):
+				continue
 			var other: int = link.other(sample)
 			var distance: float = distances[sample] + link.length
 			if distance < _CROSSING_REACH and not distances.has(other):
 				distances[other] = distance
 				open.append(other)
 	return result
+
+
+static func _is_drivable(link: RoadProfile.Link) -> bool:
+	return WorldTypes.is_drivable(link.road_class)

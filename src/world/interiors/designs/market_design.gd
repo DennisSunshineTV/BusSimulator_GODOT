@@ -17,10 +17,26 @@ const _HARDWARE: Array[Assortment.Topic] = [
 ]
 const _COUNTRY: Array[Assortment.Topic] = [_Topic.GARDEN, _Topic.TOOLS, _Topic.GROCERY, _Topic.GARDEN, _Topic.HOUSEHOLD]
 const _BEVERAGES: Array[Assortment.Topic] = [_Topic.DRINKS, _Topic.SPIRITS, _Topic.DRINKS, _Topic.SWEETS]
+## Sortimente der Fachmärkte; alle übrigen führen Lebensmittel.
+const _SPECIAL: Dictionary[String, Array] = {
+	"Getränkemarkt": _BEVERAGES, "Baumarkt": _HARDWARE, "Großhandel": _HARDWARE, "Landhandel": _COUNTRY,
+	"Gartencenter": [_Topic.GARDEN, _Topic.GARDEN, _Topic.TOOLS, _Topic.WARES],
+	"Baustoffe": [_Topic.PAINT, _Topic.TOOLS, _Topic.PAINT, _Topic.ELECTRIC],
+	"Bastelbedarf": [_Topic.PAINT, _Topic.BOOKS, _Topic.WARES, _Topic.TOYS],
+	"Spielwaren": [_Topic.TOYS, _Topic.TOYS, _Topic.BOOKS, _Topic.SPORT],
+	"Babymarkt": [_Topic.TOYS, _Topic.FOLDED, _Topic.HOUSEHOLD, _Topic.TOYS],
+	"Tierbedarf": [_Topic.PET, _Topic.PET, _Topic.TOYS, _Topic.HOUSEHOLD],
+	"Drogerie": [_Topic.COSMETIC, _Topic.HOUSEHOLD, _Topic.MEDICINE, _Topic.COSMETIC, _Topic.SWEETS],
+	"Kaufhaus": [_Topic.FOLDED, _Topic.WARES, _Topic.TOYS, _Topic.COSMETIC, _Topic.SHOES, _Topic.BOOKS],
+	"Sonderposten": [_Topic.WARES, _Topic.HOUSEHOLD, _Topic.TOYS, _Topic.SWEETS, _Topic.TOOLS, _Topic.PAINT],
+}
 const _SIGNS: Dictionary[Assortment.Topic, String] = {
 	_Topic.GROCERY: "Lebensmittel", _Topic.SWEETS: "Süßes & Knabbern", _Topic.DRINKS: "Getränke",
 	_Topic.HOUSEHOLD: "Haushalt", _Topic.COSMETIC: "Drogerie", _Topic.SPIRITS: "Wein & Spirituosen",
 	_Topic.TOOLS: "Werkzeug", _Topic.ELECTRIC: "Elektro", _Topic.GARDEN: "Garten",
+	_Topic.TOYS: "Spielwaren", _Topic.PET: "Tierfutter", _Topic.PAINT: "Farben & Lacke", _Topic.SPORT: "Sport",
+	_Topic.WARES: "Haushaltswaren", _Topic.FOLDED: "Textilien", _Topic.BOOKS: "Bücher & Papier",
+	_Topic.SHOES: "Schuhe", _Topic.MEDICINE: "Gesundheit",
 }
 
 var _canvas: InteriorCanvas
@@ -39,15 +55,7 @@ static func furnish(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPl
 	design._style = style
 	var trade: String = plan.building.trade
 	design._is_grocer = trade in ["Supermarkt", "Lebensmittel"]
-	match trade:
-		"Getränkemarkt":
-			design._topics = _BEVERAGES
-		"Baumarkt", "Großhandel":
-			design._topics = _HARDWARE
-		"Landhandel":
-			design._topics = _COUNTRY
-		_:
-			design._topics = _FOOD
+	design._topics = topics_of(trade)
 	design._add_checkouts()
 	if not plan.building.annex_brand.is_empty() or not plan.building.annex.is_empty():
 		design._add_annex()
@@ -55,6 +63,12 @@ static func furnish(canvas: InteriorCanvas, layout: RoomLayout, plan: InteriorPl
 		design._add_produce()
 	design._add_walls()
 	design._add_gondolas()
+
+
+static func topics_of(trade: String) -> Array[Assortment.Topic]:
+	var result: Array[Assortment.Topic] = []
+	result.assign(_SPECIAL.get(trade, _FOOD) as Array)
+	return result
 
 
 ## Kassen neben dem Eingang, auf der Seite mit mehr Platz.
@@ -82,6 +96,8 @@ func _add_checkouts() -> void:
 				_canvas.spot(seat, Vector3.ZERO, false, true)
 				_canvas.spot(place, Vector3(0.62, 0.0, -0.3), true)
 		_layout.keep_free(Rect2(turn * 1.0 - 3.5, 4.6, 7.0, 1.6))
+	if placed == 0:
+		BoothDesign.add_spare_till(_canvas, _layout, _style)
 
 
 ## Bäcker oder anderer Untermieter mit eigener Theke gleich vorn.
@@ -212,6 +228,10 @@ func _add_promotions(first: float) -> void:
 ## Stellt ein Regalstück, wenn ringsum ein Gang frei bleibt.
 func _stand(center: Vector2, topic: Assortment.Topic, other: Assortment.Topic, is_cold: bool) -> bool:
 	const FACING: Vector2 = Vector2(1.0, 0.0)
+	# Auch vor den Enden der Reihe führt ein Gang an den Wandregalen vorbei.
+	const BEYOND: float = 1.5
+	if not _layout.is_inside(center, Vector2(_MODULE.x + BEYOND * 2.0, _MODULE.y), FACING):
+		return false
 	if not _layout.fits(center, Vector2(_MODULE.x, _MODULE.y + _AISLE * 1.4), FACING):
 		return false
 	_layout.claim(center, _MODULE, FACING)

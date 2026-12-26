@@ -45,6 +45,7 @@ class Link:
 const _SMOOTHING_PASSES: int = 120
 const _CROSSING_ROUNDS: int = 10
 const _ROUNDING_ROUNDS: int = 16
+const _CLOSING_ROUNDS: int = 8
 const _RAMP_PER_METER: float = 30.0
 const _MAX_GRADIENTS: Dictionary[WorldTypes.RoadClass, float] = {
 	WorldTypes.RoadClass.MOTORWAY: 0.06,
@@ -178,6 +179,14 @@ func solve(all_crossings: Array[Crossing]) -> void:
 		limiter.limit(heights)
 		entries.level()
 		neighbors.level(1.0 - (round_index + 1.0) / _ROUNDING_ROUNDS)
+	# Wo eine lichte Höhe nur eine von zwei benachbarten Fahrbahnen hebt, zieht die andere nach.
+	for _round: int in _CLOSING_ROUNDS:
+		if neighbors.close_steps() == 0:
+			break
+		limiter.limit(heights)
+		entries.level()
+		neighbors.level(0.0)
+	RoadIroner.iron(self)
 
 
 ## Ob zwei Straßen bis zu ihrer Kreuzung auf verschiedene Höhen kommen können. Treppen dicht neben

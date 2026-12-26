@@ -37,3 +37,14 @@ func check_eventually(condition: Callable, seconds: float, message: String) -> v
 			return
 		await get_tree().process_frame
 	check(true, message)
+
+
+## Der Anteil dieses Testlaufs ([code]--share=2/8[/code]) an einer langen Liste.
+static func own_share(all: Array) -> Array:
+	var share: PackedStringArray = LaunchOptions.current().share.split("/")
+	if share.size() < 2:
+		return all
+	var number: int = share[0].to_int()
+	var count: int = share[1].to_int()
+	@warning_ignore("integer_division")
+	return all.slice(all.size() * (number - 1) / count, all.size() * number / count)

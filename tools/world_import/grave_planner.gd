@@ -69,7 +69,7 @@ func _add_graves(area: OsmExtract.Area) -> void:
 ## Ob ein Grab samt Abstand auf freiem Rasen liegt.
 func _has_room(spot: Vector2, outline: PackedVector2Array, half: float) -> bool:
 	const LENGTH: float = 1.5
-	if not Geometry2D.is_point_in_polygon(spot, outline):
+	if not Polygons.contains(outline, spot):
 		return false
 	for index: int in outline.size():
 		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(

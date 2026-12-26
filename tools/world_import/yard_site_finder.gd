@@ -118,7 +118,7 @@ func _add_estate(area: OsmExtract.Area) -> void:
 		var building: BuildingData = _buildings[number]
 		if _is_settled[number] == 1 or building.kind in WorldTypes.DWELLINGS:
 			continue
-		if not Geometry2D.is_point_in_polygon(_houses.bounds[number].get_center(), area.outer):
+		if not Polygons.contains(area.outer, _houses.bounds[number].get_center()):
 			continue
 		_is_settled[number] = 1
 		var surface: float = Polygons.area(building.footprint)

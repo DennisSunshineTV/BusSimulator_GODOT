@@ -152,7 +152,7 @@ func _plan_industrial() -> void:
 			var middle: float = bay_center(wall, bay, count)
 			var room: float = (wall.length - 2.0 * MARGIN) / count
 			# An langen Hallen steigt der Hof mit, jedes Tor liegt auf seiner Höhe.
-			var ground: float = _model.ground_at(wall.point(middle, 0.6)) - _model.floor_height + 0.04
+			var ground: float = _model.surface_at(wall.point(middle, 0.6)) - _model.floor_height + 0.04
 			if _style.eaves - ground < 3.2:
 				continue
 			if wall.is_front and bay % 2 == 1 and not _model.building.has_shop:
@@ -166,6 +166,9 @@ func _plan_industrial() -> void:
 			var is_glazed: bool = wall.is_front and (bay == 0 or _model.building.has_shop)
 			if is_glazed:
 				add_shop(wall, middle, ground, Vector2(minf(3.2, room - 0.5), 2.5))
+				# Über den Schaufenstern großer Läden ist Platz für Vordach und Schild.
+				if _model.building.has_shop:
+					continue
 			for level: int in range(1 if is_glazed else 0, _style.levels):
 				var bottom: float = level * _style.level_height + SILL
 				if _style.area > 1500.0 and not wall.is_front or bottom < ground + 0.6:

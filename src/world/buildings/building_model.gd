@@ -123,6 +123,27 @@ func ground_at(place: Vector2) -> float:
 	return height if _index.yard_at(place) == null else height + YardDeck.LIFT
 
 
+## Wie [method ground_at], doch auf Gehwegen und Haltestellen zählt deren Pflaster statt des groben
+## Geländes darunter.
+func surface_at(place: Vector2) -> float:
+	const NEAR: float = 9.0
+	# Gleich dahinter fällt der Boden noch nicht ab.
+	const BEHIND: float = 0.6
+	var spot: RoadSpot = _index.road_spot(place, NEAR)
+	var beyond: float = 0.0 if spot == null else absf(spot.offset) - spot.half()
+	if spot == null or beyond < 0.0:
+		return ground_at(place)
+	var segment: RoadSegment = spot.geometry.segment
+	var walk: float = segment.sidewalk_right if spot.offset > 0.0 else segment.sidewalk_left
+	for platform: StopPlatform in WorldIndex.items(_index.platforms, WorldStreamer.tile_of(place)):
+		if platform.number == spot.number and platform.side * spot.offset > 0.0:
+			walk = maxf(walk, platform.width_at(spot.distance))
+	if walk <= 0.0 or beyond > walk + BEHIND:
+		return ground_at(place)
+	# Die Absenkung vor Einfahrten hängt selbst von den Häusern ab; hier zählt der volle Bord.
+	return maxf(ground_at(place), spot.at(0.0, 0.0).y + RoadsideMesher.walk_height(walk, 1.0, minf(beyond, walk)))
+
+
 ## An engen Straßen sind die Dachüberstände knapp. Hohe Dächer stören niemanden.
 func _trim_eaves() -> void:
 	const TALL: float = 4.4
@@ -149,17 +170,38 @@ func _trim_eaves() -> void:
 func room_before(place: Vector3, out: Vector3, wanted: float) -> float:
 	const PROBE: float = 0.25
 	const MARGIN: float = 0.2
+	# So weit bleibt auch in engen Gassen beiderseits der Mitte frei, damit ein Bus hindurchkommt.
+	const LEAST_HALF: float = 1.75
 	var nearest: RoadSpot = _index.road_spot(Vector2(place.x, place.z), 8.0)
-	if nearest == null or absf(nearest.offset) - nearest.half() - MARGIN > wanted:
+	if nearest == null or absf(nearest.offset) - maxf(nearest.half() + MARGIN, LEAST_HALF) > wanted:
 		return wanted
 	var room: float = 0.0
 	while room < wanted:
 		var probe: Vector3 = place + out * (room + PROBE)
 		var spot: RoadSpot = _index.road_spot(Vector2(probe.x, probe.z), 8.0)
-		if spot != null and absf(spot.offset) < spot.half() + MARGIN:
+		if spot != null and absf(spot.offset) < maxf(spot.half() + MARGIN, LEAST_HALF):
 			return room
 		room += PROBE
 	return wanted
+
+
+## Ob hier ein Fußweg auf anderer Höhe als [param place] verläuft.
+func is_on_path(place: Vector3) -> bool:
+	const MARGIN: float = 0.15
+	const HIDDEN: float = 0.3
+	const REACH: float = 3.0
+	var path: RoadSpot = _index.road_spot(Vector2(place.x, place.z), REACH, WorldTypes.RoadClass.STEPS)
+	return (
+		path != null and not path.geometry.segment.is_drivable()
+		and absf(path.offset) < path.half() + MARGIN and absf(path.at(0.0, 0.0).y - place.y) > HIDDEN
+	)
+
+
+## Ob an einer Stelle ein Nachbarhaus steht.
+func is_beside_house(place: Vector2) -> bool:
+	return _neighbors.any(
+		func(other: BuildingData) -> bool: return Polygons.contains(other.footprint, place)
+	)
 
 
 ## So weit darf etwas über Kopfhöhe vor die Wand ragen, höchstens [param wanted] Meter.
@@ -200,7 +242,21 @@ func _create_walls(index: WorldIndex) -> void:
 		WorldTypes.BuildingKind.PUBLIC
 	]:
 		# Tore und Kirchenportale liegen ebenerdig.
-		floor_height = ground_at(front.point(front.length * 0.5, 0.6)) + 0.06
+		floor_height = surface_at(front.point(front.length * 0.5, 0.6)) + 0.06
+	elif not building.trade.is_empty():
+		_lift_shop(front)
+
+
+## Am Hang läge die Ladentür sonst unter der Erde.
+func _lift_shop(front: Wall) -> void:
+	const HIDDEN: float = 0.2
+	const MOST: float = 1.6
+	var highest: float = -INF
+	for share: float in [0.3, 0.5, 0.7] as Array[float]:
+		for out: float in [0.4, 1.3] as Array[float]:
+			highest = maxf(highest, surface_at(front.point(front.length * share, out)))
+	if highest - floor_height > HIDDEN:
+		floor_height = minf(highest + 0.04, floor_height + MOST)
 
 
 ## Freie Abschnitte einer Wand zwischen ihren Strebepfeilern, jeweils von–bis.
@@ -232,17 +288,20 @@ func is_blocked(wall: Wall, along: float, height: float) -> bool:
 	var probe: Vector2 = wall.point(along, 0.6)
 	for other: BuildingData in _neighbors:
 		var top: float = other.floor_height + other.levels * 2.7 + 0.8
-		if top > floor_height + height and Geometry2D.is_point_in_polygon(probe, other.footprint):
+		if top > floor_height + height and Polygons.contains(other.footprint, probe):
 			return true
 	return false
 
 
-## Setzt eine Öffnung um [param middle] in die Wand; [code]null[/code], wo ein Nachbar anschließt.
+## Setzt eine Öffnung um [param middle] in die Wand; [code]null[/code], wo ein Nachbar anschließt oder
+## die Wand zu kurz ist.
 func add_panel(
 	wall: Wall, kind: Opening, middle: float, bottom: float, width: float, height: float
 ) -> WallPanel:
 	if (
-		is_blocked(wall, middle - width * 0.4, bottom)
+		middle < width * 0.5
+		or middle + width * 0.5 > wall.length
+		or is_blocked(wall, middle - width * 0.4, bottom)
 		or is_blocked(wall, middle + width * 0.4, bottom)
 	):
 		return null

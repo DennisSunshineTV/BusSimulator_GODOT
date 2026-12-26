@@ -101,7 +101,7 @@ static func _add_piece(
 	const NO_YIELD: float = 1000.0
 	var style: RoadMarkings.Style = RoadMarkings.Style.NONE
 	if segment.road_class == WorldTypes.RoadClass.MOTORWAY:
-		style = RoadMarkings.Style.MOTORWAY
+		style = RoadMarkings.style_of(segment)
 	elif RoadLanes.has_centre_line(segment):
 		style = RoadMarkings.Style.TOWN if is_town else RoadMarkings.Style.RURAL
 	elif segment.oneway and not is_town:
